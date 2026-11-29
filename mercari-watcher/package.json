@@ -8,5 +8,8 @@
   },
   "dependencies": {
     "@libsql/client": "^0.17.2"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.19.0"
   }
 }

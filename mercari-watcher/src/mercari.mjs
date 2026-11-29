@@ -6,9 +6,7 @@ const SESSION_TTL_MS = 30 * 60 * 1000;
 
 const b64u = (buf) => Buffer.from(buf).toString("base64url");
 
-const SORT_MAP = { created_time: "SORT_CREATED_TIME" };
-const ORDER_MAP = { asc: "ORDER_ASC", desc: "ORDER_DESC" };
-const ITEM_TYPE_MAP = { mercari: "ITEM_TYPE_MERCARI", beyond: "ITEM_TYPE_BEYOND" };
+export { parseMercariSearchUrl } from "./search_condition.mjs";
 
 const keyPairPromise = crypto.subtle.generateKey(
   { name: "ECDSA", namedCurve: "P-256" },
@@ -67,46 +65,6 @@ export function rotateSessionIfNeeded(nowMs = Date.now()) {
   }
 }
 
-export function parseMercariSearchUrl(rawUrl) {
-  const parsed = new URL(rawUrl);
-  const p = parsed.searchParams;
-  const condition = {
-    keyword: p.get("keyword") || "",
-    excludeKeyword: "",
-    sort: SORT_MAP[p.get("sort")] || "SORT_CREATED_TIME",
-    order: ORDER_MAP[p.get("order")] || "ORDER_DESC",
-    status: [],
-    sizeId: [],
-    categoryId: [],
-    brandId: [],
-    sellerId: [],
-    priceMin: p.has("price_min") ? Number(p.get("price_min")) : 0,
-    priceMax: p.has("price_max") ? Number(p.get("price_max")) : 0,
-    itemConditionId: (p.get("item_condition_id") || "")
-      .split(",")
-      .filter(Boolean)
-      .map(Number)
-      .filter((n) => Number.isFinite(n)),
-    shippingPayerId: [],
-    shippingFromArea: [],
-    shippingMethod: [],
-    colorId: [],
-    hasCoupon: false,
-    attributes: [],
-    itemTypes: (p.get("item_types") || "")
-      .split(",")
-      .filter((t) => ITEM_TYPE_MAP[t])
-      .map((t) => ITEM_TYPE_MAP[t]),
-    skuIds: [],
-    shopIds: [],
-    excludeShippingMethodIds: [],
-  };
-  if (!condition.keyword) {
-    throw new Error("URL search Mercari phải có ?keyword=...");
-  }
-  return condition;
-}
-
 export function buildSearchBody(condition, { pageSize = 60 } = {}) {
   return JSON.stringify({
     userId: "",
@@ -118,28 +76,8 @@ export function buildSearchBody(condition, { pageSize = 60 } = {}) {
     indexRouting: "INDEX_ROUTING_UNSPECIFIED",
     thumbnailTypes: [],
     searchCondition: {
-      keyword: condition.keyword,
-      excludeKeyword: condition.excludeKeyword,
-      sort: condition.sort,
-      order: condition.order,
-      status: condition.status,
-      sizeId: condition.sizeId,
-      categoryId: condition.categoryId,
-      brandId: condition.brandId,
-      sellerId: condition.sellerId,
-      priceMin: condition.priceMin,
-      priceMax: condition.priceMax,
-      itemConditionId: condition.itemConditionId,
-      shippingPayerId: condition.shippingPayerId,
-      shippingFromArea: condition.shippingFromArea,
-      shippingMethod: condition.shippingMethod,
-      colorId: condition.colorId,
-      hasCoupon: condition.hasCoupon,
-      attributes: condition.attributes,
-      itemTypes: condition.itemTypes,
-      skuIds: condition.skuIds,
-      shopIds: condition.shopIds,
-      excludeShippingMethodIds: condition.excludeShippingMethodIds,
+      ...condition,
+      sort: condition.sort === "SORT_DEFAULT" ? "SORT_SCORE" : condition.sort,
     },
     serviceFrom: SERVICE_FROM,
     withItemBrand: true,

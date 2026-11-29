@@ -1,0 +1,50 @@
+{
+  "config": {
+    "responseToggles": [
+      "QUERY_SUGGESTION_WEB_1"
+    ]
+  },
+  "pageSize": 120,
+  "pageToken": "",
+  "source": "BaseSerp",
+  "indexRouting": "INDEX_ROUTING_UNSPECIFIED",
+  "thumbnailTypes": [],
+  "searchCondition": {
+    "keyword": "MacBook Pro M5 Max 64GB/2TB",
+    "excludeKeyword": "",
+    "sort": "SORT_SCORE",
+    "order": "ORDER_DESC",
+    "status": [],
+    "sizeId": [],
+    "categoryId": [],
+    "brandId": [],
+    "sellerId": [],
+    "priceMin": 0,
+    "priceMax": 872675,
+    "itemConditionId": [],
+    "shippingPayerId": [],
+    "shippingFromArea": [],
+    "shippingMethod": [],
+    "colorId": [],
+    "hasCoupon": false,
+    "attributes": [],
+    "itemTypes": [],
+    "skuIds": [],
+    "shopIds": [],
+    "excludeShippingMethodIds": []
+  },
+  "serviceFrom": "suruga",
+  "withItemBrand": true,
+  "withItemSize": false,
+  "withItemPromotions": true,
+  "withItemSizes": true,
+  "withShopname": false,
+  "useDynamicAttribute": true,
+  "withSuggestedItems": true,
+  "withOfferPricePromotion": true,
+  "withProductSuggest": true,
+  "withParentProducts": false,
+  "withProductArticles": true,
+  "withSearchConditionId": false,
+  "withAuction": true
+}
