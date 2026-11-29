@@ -24,7 +24,7 @@ watcherRoutes.use("*", requireAuth, requireAdmin);
 
 export const watcherPageRoute = new Hono();
 
-watcherPageRoute.use("*", requireAuth, requireAdmin);
+watcherPageRoute.use("/watcher.html", requireAuth, requireAdmin);
 
 watcherPageRoute.get("/watcher.html", (c) =>
   c.html(WATCHER_PAGE_HTML),
