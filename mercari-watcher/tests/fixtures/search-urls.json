@@ -1,0 +1,12 @@
+[
+  { "id": "dat-macbook", "url": "https://jp.mercari.com/search?keyword=MacBook%20Pro%20M5%20Max%2064GB%2F2TB&price_max=872675" },
+  { "id": "live-watch", "url": "https://jp.mercari.com/search?keyword=magic%20keyboard&item_condition_id=1%2C2%2C3%2C4&price_min=5000&price_max=40000&sort=created_time&item_types=mercari%2Cbeyond&order=desc" },
+  { "id": "sort-price-asc", "url": "https://jp.mercari.com/search?keyword=test&sort=price&order=asc" },
+  { "id": "sold-out", "url": "https://jp.mercari.com/search?keyword=test&status=sold_out" },
+  { "id": "on-sale-trading", "url": "https://jp.mercari.com/search?keyword=test&status=on_sale%7Ctrading" },
+  { "id": "facet-ids", "url": "https://jp.mercari.com/search?keyword=test&category_id=5%2C186&brand_id=1276&size_id=g751%2Cg752&color_id=1%2C2%2C3" },
+  { "id": "shipping", "url": "https://jp.mercari.com/search?keyword=test&shipping_payer_id=2&shipping_method=anonymous%2Cjapan_post&shipping_from_area=13%2C14" },
+  { "id": "exclusions", "url": "https://jp.mercari.com/search?keyword=%E3%82%B1%E3%83%BC%E3%82%B9&exclude_keyword=%E3%82%B1%E3%83%BC%E3%82%B9&has_coupon=true&seller_id=1%2C2&shop_ids=9&sku_ids=77" },
+  { "id": "attributes", "url": "https://jp.mercari.com/search?keyword=test&6a1d5f5e-0b3a-4c3e-9a1f-2d4c6b8e0a11=10%2C20&date=3" },
+  { "id": "keyword-only", "url": "https://jp.mercari.com/search?keyword=switch" }
+]

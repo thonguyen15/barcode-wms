@@ -1,0 +1,64 @@
+{
+  "config": {
+    "responseToggles": [
+      "QUERY_SUGGESTION_WEB_1"
+    ]
+  },
+  "pageSize": 120,
+  "pageToken": "",
+  "source": "BaseSerp",
+  "indexRouting": "INDEX_ROUTING_UNSPECIFIED",
+  "thumbnailTypes": [],
+  "searchCondition": {
+    "keyword": "test",
+    "excludeKeyword": "",
+    "sort": "SORT_SCORE",
+    "order": "ORDER_DESC",
+    "status": [],
+    "sizeId": [],
+    "categoryId": [],
+    "brandId": [],
+    "sellerId": [],
+    "priceMin": 0,
+    "priceMax": 0,
+    "itemConditionId": [],
+    "shippingPayerId": [],
+    "shippingFromArea": [],
+    "shippingMethod": [],
+    "colorId": [],
+    "hasCoupon": false,
+    "attributes": [
+      {
+        "id": "6a1d5f5e-0b3a-4c3e-9a1f-2d4c6b8e0a11",
+        "values": [
+          "10",
+          "20"
+        ]
+      },
+      {
+        "id": "date",
+        "values": [
+          "3"
+        ]
+      }
+    ],
+    "itemTypes": [],
+    "skuIds": [],
+    "shopIds": [],
+    "excludeShippingMethodIds": []
+  },
+  "serviceFrom": "suruga",
+  "withItemBrand": true,
+  "withItemSize": false,
+  "withItemPromotions": true,
+  "withItemSizes": true,
+  "withShopname": false,
+  "useDynamicAttribute": true,
+  "withSuggestedItems": true,
+  "withOfferPricePromotion": true,
+  "withProductSuggest": true,
+  "withParentProducts": false,
+  "withProductArticles": true,
+  "withSearchConditionId": false,
+  "withAuction": true
+}

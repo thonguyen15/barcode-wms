@@ -112,6 +112,7 @@ async function seedEnvWatches() {
   for (const url of raw.split("|").map((s) => s.trim()).filter(Boolean)) {
     try {
       const condition = parseMercariSearchUrl(url);
+      if (!condition.keyword) throw new Error("URL search Mercari phải có ?keyword=...");
       const created = await store.createWatch({
         name: condition.keyword,
         url,

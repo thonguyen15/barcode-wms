@@ -59,6 +59,9 @@ export async function handleCommand({ text, userId, store, searchMercari, poller
     } catch (err) {
       return { reply: `URL không hợp lệ: ${err.message}` };
     }
+    if (!condition.keyword) {
+      return { reply: "URL tìm kiếm Mercari phải có ?keyword=..." };
+    }
     let result;
     try {
       result = await searchMercari(condition);
