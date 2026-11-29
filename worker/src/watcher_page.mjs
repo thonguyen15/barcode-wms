@@ -290,8 +290,12 @@ $("addForm").addEventListener("submit", async (e) => {
     toast(\`Lỗi: \${err.message}\`);
   }
 });
+let lastAlertsJson = "";
 async function loadAlerts() {
   const data = await api("/api/watcher/alerts?limit=50");
+  const json = JSON.stringify(data.rows);
+  if (json === lastAlertsJson) return;
+  lastAlertsJson = json;
   $("alertsCard").innerHTML = data.rows.map((a) => {
     const src = thumbUrl(a.itemId);
     const media = src
@@ -313,7 +317,7 @@ async function refreshAll() {
     toast(\`Lỗi: \${err.message}\`);
   }
   setInterval(loadStatus, 5000);
-  setInterval(loadAlerts, 30000);
+  setInterval(loadAlerts, 5000);
 })();
 </script>
 </body>
