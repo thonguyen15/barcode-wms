@@ -19,6 +19,12 @@ export function conditionName(itemConditionId) {
 }
 
 const MAX_DESCRIPTION_LEN = 400;
+const DEFAULT_APP_LINK_BASE = "https://barcode-wms.quocdat029x.workers.dev/m";
+
+/** Build the Worker deep-link URL that opens an item directly in the Mercari app. */
+export function itemDeepLink(itemId, base = process.env.MERCARI_APP_LINK_BASE || DEFAULT_APP_LINK_BASE) {
+  return `${String(base).replace(/\/+$/, "")}/${itemId}`;
+}
 
 export function formatAlert(item, watchName, { defectsText } = {}) {
   const name = escapeHtml(item.name || "");
@@ -26,7 +32,7 @@ export function formatAlert(item, watchName, { defectsText } = {}) {
   const price = `¥${Number(item.price || 0).toLocaleString("ja-JP")}`;
   const ageMin = Math.max(0, Math.round((Date.now() / 1000 - Number(item.created)) / 60));
   const cond = conditionName(item.itemConditionId);
-  const itemUrl = `https://jp.mercari.com/item/${item.id}`;
+  const itemUrl = itemDeepLink(item.id);
   const rawDesc = String(item.description || "").trim();
   const attrs = Array.isArray(item.attributes) ? item.attributes : [];
   const attrsForDefect = attrs

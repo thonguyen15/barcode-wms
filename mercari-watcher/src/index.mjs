@@ -9,7 +9,7 @@ import {
   handleCommand,
   buildAuthorizedChecker,
   formatAlert,
-  alertKeyboard,
+  itemDeepLink,
   escapeHtml,
   buildMenuKeyboard,
   BTN_START,
@@ -127,14 +127,13 @@ async function alert(watch, items) {
   let payload;
   if (enrichedItems.length > 1) {
     const lines = enrichedItems.map(
-      (it) => `${escapeHtml(it.name)} — ¥${Number(it.price)} https://jp.mercari.com/item/${it.id}`,
+      (it) => `${escapeHtml(it.name)} — ¥${Number(it.price)} ${itemDeepLink(it.id)}`,
     );
     payload = { text: `🔔 ${escapeHtml(watch.name)}: ${enrichedItems.length} item mới\n${lines.join("\n")}` };
   } else {
     const item = enrichedItems[0];
     payload = {
       text: formatAlert(item, watch.name, { defectsText }),
-      keyboard: alertKeyboard(item),
       photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
     };
   }

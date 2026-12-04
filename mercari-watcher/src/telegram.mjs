@@ -46,7 +46,7 @@ export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, pla
     link_preview_options: { is_disabled: true },
   };
   const markup = keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {};
-  if (photoUrl && keyboard) {
+  if (photoUrl) {
     const photo = await telegram.sendPhoto({
       chat_id: chatId,
       photo: photoUrl,
