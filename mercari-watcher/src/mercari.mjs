@@ -141,9 +141,9 @@ export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetc
   return { items, numFound: Number(parsed.meta?.numFound ?? items.length) };
 }
 
-/** Fetch an item's description from Mercari item detail API. */
-export async function fetchItemDescription(itemId, { fetchImpl = fetch, countryCode } = {}) {
-  if (!itemId) return "";
+/** Fetch an item's description and UI attributes from Mercari item detail API. */
+export async function fetchItemDetail(itemId, { fetchImpl = fetch, countryCode } = {}) {
+  if (!itemId) return { description: "", attributes: [] };
   const nowMs = Date.now();
   const dpop = await buildDpopProof(ITEM_DETAIL_URL, "GET", nowMs);
   const headers = {
@@ -158,18 +158,34 @@ export async function fetchItemDescription(itemId, { fetchImpl = fetch, countryC
     "accept-language": "ja",
     ...(cookieJar.size ? { cookie: [...cookieJar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
   };
-  const url = `${ITEM_DETAIL_URL}?id=${encodeURIComponent(itemId)}`;
+  const url = `${ITEM_DETAIL_URL}?id=${encodeURIComponent(itemId)}&include_item_attributes=true`;
   const res = await fetchImpl(url, {
     method: "GET",
     headers,
     signal: AbortSignal.timeout(8000),
   });
   captureCookies(res);
-  if (res.status !== 200) return "";
+  if (res.status !== 200) return { description: "", attributes: [] };
   try {
     const parsed = JSON.parse(await res.text());
-    return String(parsed?.data?.description ?? "").trim();
+    const description = String(parsed?.data?.description ?? "").trim();
+    const rawAttrs = Array.isArray(parsed?.data?.item_attributes) ? parsed.data.item_attributes : [];
+    const attributes = [];
+    for (const a of rawAttrs) {
+      if (!a || a.show_on_ui === false || !a.text) continue;
+      const vals = Array.isArray(a.values)
+        ? a.values.map((v) => String(v?.text ?? "").trim()).filter(Boolean)
+        : [];
+      if (vals.length) attributes.push({ name: String(a.text).trim(), value: vals.join(", ") });
+    }
+    return { description, attributes };
   } catch {
-    return "";
+    return { description: "", attributes: [] };
   }
+}
+
+/** Fetch an item's description from Mercari item detail API. */
+export async function fetchItemDescription(itemId, opts = {}) {
+  const { description } = await fetchItemDetail(itemId, opts);
+  return description;
 }

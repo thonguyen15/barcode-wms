@@ -28,11 +28,19 @@ export function formatAlert(item, watchName, { defectsText } = {}) {
   const cond = conditionName(item.itemConditionId);
   const itemUrl = `https://jp.mercari.com/item/${item.id}`;
   const rawDesc = String(item.description || "").trim();
-  const info = extractItemInfo(`${item.name || ""}\n${rawDesc}`, { defectsText });
+  const attrs = Array.isArray(item.attributes) ? item.attributes : [];
+  const attrsForDefect = attrs
+    .filter((a) => a.value !== "なし")
+    .map((a) => `${a.name}: ${a.value}`)
+    .join("\n");
+  const info = extractItemInfo(`${item.name || ""}\n${rawDesc}\n${attrsForDefect}`, { defectsText });
   const metaParts = [];
   if (info.batteryPercent !== null) metaParts.push(`🔋 Pin ${info.batteryPercent}%`);
   if (info.defects.length > 0) metaParts.push(`⚠️ ${info.defects.map((d) => d.label).join(", ")}`);
   const metaLine = metaParts.length ? `\n${metaParts.join(" ｜ ")}` : "";
+  const attrLine = attrs.length
+    ? `\n📋 ${escapeHtml(attrs.map((a) => `${a.name}: ${a.value}`).join(" ｜ "))}`
+    : "";
   const clippedDesc =
     rawDesc.length > MAX_DESCRIPTION_LEN ? `${rawDesc.slice(0, MAX_DESCRIPTION_LEN)}…` : rawDesc;
   const descBlock = clippedDesc ? `\n📝 ${escapeHtml(clippedDesc)}\n` : "\n";
@@ -42,6 +50,7 @@ export function formatAlert(item, watchName, { defectsText } = {}) {
     `💰 ${price} ｜ 🏷 ${cond}\n` +
     `⏱ đăng ${ageMin} phút trước` +
     metaLine +
+    attrLine +
     descBlock +
     itemUrl
   );

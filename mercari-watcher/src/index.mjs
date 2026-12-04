@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createTursoClient, createStore } from "./store.mjs";
-import { searchMercari, parseMercariSearchUrl, fetchItemDescription } from "./mercari.mjs";
+import { searchMercari, parseMercariSearchUrl, fetchItemDetail } from "./mercari.mjs";
 import { matchesDescriptionFilter } from "./description_filter.mjs";
 import { createPoller } from "./poller.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
@@ -92,17 +92,21 @@ async function alert(watch, items) {
 
   for (const item of items) {
     let description = item.description || "";
+    let attributes = Array.isArray(item.attributes) ? item.attributes : [];
     if (!description && item.id && (items.length === 1 || hasFilter)) {
       try {
-        description = await fetchItemDescription(item.id, { countryCode });
+        const detail = await fetchItemDetail(item.id, { countryCode });
+        description = detail.description;
+        attributes = detail.attributes;
       } catch (err) {
-        log({ level: "warn", msg: "fetch_description_failed", itemId: item.id, err: err.message });
+        log({ level: "warn", msg: "fetch_detail_failed", itemId: item.id, err: err.message });
       }
     }
+    const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
     if (hasFilter) {
       const check = matchesDescriptionFilter({
         name: item.name,
-        description,
+        description: `${description}\n${attrText}`,
         includeKeywords,
         excludeKeywords,
         aliasesText,
@@ -113,7 +117,7 @@ async function alert(watch, items) {
         continue;
       }
     }
-    enrichedItems.push(description ? { ...item, description } : item);
+    enrichedItems.push(description || attributes.length ? { ...item, description, attributes } : item);
   }
 
   if (!enrichedItems.length) {
