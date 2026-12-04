@@ -40,6 +40,18 @@ export function formatAlert(item, watchName) {
   );
 }
 
+export const BTN_START = "🔔 Start";
+export const BTN_STOP = "🔕 Stop";
+
+/** Build persistent reply keyboard with a single Start/Stop toggle button. */
+export function buildMenuKeyboard({ subscribed }) {
+  return {
+    keyboard: [[{ text: subscribed ? BTN_STOP : BTN_START }]],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
 export function alertKeyboard(item) {
   return [[{ text: "📱 Mở trên Mercari", url: `https://jp.mercari.com/item/${item.id}` }]];
 }

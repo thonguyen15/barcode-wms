@@ -4,7 +4,16 @@ import { searchMercari, parseMercariSearchUrl, fetchItemDescription } from "./me
 import { createPoller } from "./poller.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
 import { createTelegram, sendAlertMessage } from "./telegram.mjs";
-import { handleCommand, buildAuthorizedChecker, formatAlert, alertKeyboard, escapeHtml } from "./commands.mjs";
+import {
+  handleCommand,
+  buildAuthorizedChecker,
+  formatAlert,
+  alertKeyboard,
+  escapeHtml,
+  buildMenuKeyboard,
+  BTN_START,
+  BTN_STOP,
+} from "./commands.mjs";
 
 const REQUIRED = ["TURSO_DATABASE_URL"];
 
@@ -161,27 +170,36 @@ async function pollTelegramLoop(gen) {
         const userId = msg.from?.id;
         const chatId = msg.chat?.id;
         const text = msg.text.trim();
-        if (text === "/start") {
+        if (text === "/start" || text === BTN_START) {
           await store.upsertSubscriber({ chatId, username: msg.from?.username, firstName: msg.from?.first_name });
           subscribers.add(String(chatId));
           const hello = await telegram.sendMessage({
             chat_id: chatId,
-            text: "🔔 Đã bật nhận cảnh báo item mới. Bạn sẽ nhận thông báo tự động khi có hàng mới.\nGửi /stop để dừng nhận.",
+            text: "🔔 Đã bật nhận cảnh báo item mới. Bạn sẽ nhận thông báo tự động khi có hàng mới.\nBấm nút Stop bên dưới để dừng nhận.",
+            reply_markup: buildMenuKeyboard({ subscribed: true }),
           });
           if (!hello.ok) log({ level: "warn", msg: "welcome_failed", chatId, description: hello.description });
           log({ level: "info", msg: "subscriber_added", chatId, userId });
           continue;
         }
-        if (text === "/stop") {
+        if (text === "/stop" || text === BTN_STOP) {
           await store.removeSubscriber(chatId);
           subscribers.delete(String(chatId));
-          await telegram.sendMessage({ chat_id: chatId, text: "Đã dừng nhận cảnh báo. Gửi /start để bật lại." });
+          await telegram.sendMessage({
+            chat_id: chatId,
+            text: "🔕 Đã dừng nhận cảnh báo. Bấm nút Start bên dưới để bật lại.",
+            reply_markup: buildMenuKeyboard({ subscribed: false }),
+          });
           log({ level: "info", msg: "subscriber_removed", chatId });
           continue;
         }
         if (!isAuthorizedUser(userId)) {
           log({ level: "info", msg: "unauthorized_command", userId, text: text.slice(0, 30) });
-          const hint = await telegram.sendMessage({ chat_id: chatId, text: "Lệnh này chỉ dành cho admin. Gửi /start để nhận cảnh báo item mới." });
+          const hint = await telegram.sendMessage({
+            chat_id: chatId,
+            text: "Lệnh này chỉ dành cho admin. Bấm nút bên dưới để bật/tắt cảnh báo item mới.",
+            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+          });
           if (!hint.ok) log({ level: "warn", msg: "hint_failed", chatId, description: hint.description });
           continue;
         }
@@ -192,7 +210,11 @@ async function pollTelegramLoop(gen) {
           searchMercari: searchMercariWithSettings,
           pollerStatus: poller.getStatus(),
         });
-        const sent = await telegram.sendMessage({ chat_id: chatId, text: reply });
+        const sent = await telegram.sendMessage({
+          chat_id: chatId,
+          text: reply,
+          reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+        });
         if (!sent.ok) log({ level: "warn", msg: "reply_failed", description: sent.description });
       }
     } catch (err) {
