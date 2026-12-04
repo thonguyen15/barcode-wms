@@ -5,6 +5,8 @@ import { tgFetch } from "../telegram.mjs";
 import { WATCHER_PAGE_HTML } from "../watcher_page.mjs";
 import { mercariItemUrl, maskSecret, parseMercariSearchUrl } from "../watcher_utils.mjs";
 
+import { DEFAULT_ALIASES_TEXT, DEFAULT_DEFECTS_TEXT } from "../../../mercari-watcher/src/description_filter.mjs";
+
 const SETTINGS_DEFAULTS = {
   alert_chat_id: "",
   admin_user_ids: "",
@@ -16,6 +18,8 @@ const SETTINGS_DEFAULTS = {
   quiet_hours_start: "1",
   quiet_hours_end: "6",
   quiet_timezone: "Asia/Ho_Chi_Minh",
+  normalize_aliases: DEFAULT_ALIASES_TEXT,
+  defect_keywords: DEFAULT_DEFECTS_TEXT,
 };
 
 export const watcherRoutes = new Hono();
@@ -53,6 +57,8 @@ const SETTINGS_VALIDATORS = {
       return false;
     }
   },
+  normalizeAliases: (v) => v.length <= 8000,
+  defectKeywords: (v) => v.length <= 8000,
 };
 
 /** Read the settings rows into a keyed map of values. */
@@ -81,6 +87,8 @@ function settingsResponse(values) {
     quietHoursStart: values.quiet_hours_start,
     quietHoursEnd: values.quiet_hours_end,
     quietTimezone: values.quiet_timezone,
+    normalizeAliases: values.normalize_aliases,
+    defectKeywords: values.defect_keywords,
   };
 }
 
@@ -152,22 +160,69 @@ watcherRoutes.get("/watcher/status", async (c) => {
   }
 });
 
-watcherRoutes.get("/watcher/watches", async (c) => {
-  const { rows } = await getDb(c.env).execute(
-    "SELECT id, name, url, params_json, enabled, interval_sec, last_run_at, last_error, created_at FROM mercari_watches ORDER BY id",
+function parseFilterJson(raw) {
+  try {
+    const obj = JSON.parse(raw || "{}");
+    return {
+      includeKeywords: typeof obj.include === "string" ? obj.include : "",
+      excludeKeywords: typeof obj.exclude === "string" ? obj.exclude : "",
+    };
+  } catch {
+    return { includeKeywords: "", excludeKeywords: "" };
+  }
+}
+
+async function readWatchFilters(env) {
+  const { rows } = await getDb(env).execute(
+    "SELECT key, value FROM mercari_settings WHERE key LIKE 'watch_filter:%'",
   );
+  const map = new Map();
+  for (const row of rows) {
+    const id = Number(String(row.key).slice("watch_filter:".length));
+    if (Number.isInteger(id)) map.set(id, parseFilterJson(row.value));
+  }
+  return map;
+}
+
+async function saveWatchFilter(env, id, includeKeywords, excludeKeywords, user) {
+  const key = `watch_filter:${id}`;
+  const value = JSON.stringify({
+    include: String(includeKeywords ?? "").trim(),
+    exclude: String(excludeKeywords ?? "").trim(),
+  });
+  await getDb(env).execute({
+    sql: `INSERT INTO mercari_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
+          updated_by = excluded.updated_by`,
+    args: [key, value, new Date().toISOString(), user || "admin"],
+  });
+}
+
+watcherRoutes.get("/watcher/watches", async (c) => {
+  const [{ rows }, filters] = await Promise.all([
+    getDb(c.env).execute(
+      "SELECT id, name, url, params_json, enabled, interval_sec, last_run_at, last_error, created_at FROM mercari_watches ORDER BY id",
+    ),
+    readWatchFilters(c.env),
+  ]);
   return c.json({
-    rows: rows.map((row) => ({
-      id: Number(row.id),
-      name: row.name,
-      url: row.url,
-      paramsJson: row.params_json,
-      enabled: Number(row.enabled) === 1,
-      intervalSec: Number(row.interval_sec),
-      lastRunAt: row.last_run_at || null,
-      lastError: row.last_error || null,
-      createdAt: row.created_at,
-    })),
+    rows: rows.map((row) => {
+      const id = Number(row.id);
+      const f = filters.get(id) || { includeKeywords: "", excludeKeywords: "" };
+      return {
+        id,
+        name: row.name,
+        url: row.url,
+        paramsJson: row.params_json,
+        enabled: Number(row.enabled) === 1,
+        intervalSec: Number(row.interval_sec),
+        lastRunAt: row.last_run_at || null,
+        lastError: row.last_error || null,
+        createdAt: row.created_at,
+        includeKeywords: f.includeKeywords,
+        excludeKeywords: f.excludeKeywords,
+      };
+    }),
   });
 });
 
@@ -200,7 +255,11 @@ watcherRoutes.post("/watcher/watches", async (c) => {
     sql: "INSERT INTO mercari_watches (name, url, params_json, enabled, interval_sec, created_at) VALUES (?, ?, ?, 1, 5, ?)",
     args: [condition.keyword, body.url, paramsJson, now],
   });
-  return c.json({ ok: true, id: Number(rs.lastInsertRowid) });
+  const newId = Number(rs.lastInsertRowid);
+  if (typeof body.includeKeywords === "string" || typeof body.excludeKeywords === "string") {
+    await saveWatchFilter(c.env, newId, body.includeKeywords || "", body.excludeKeywords || "", c.get("user"));
+  }
+  return c.json({ ok: true, id: newId });
 });
 
 watcherRoutes.patch("/watcher/watches/:id", async (c) => {
@@ -209,7 +268,7 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
   const sets = [];
   const args = [];
   for (const key of Object.keys(body)) {
-    if (!["enabled", "intervalSec", "name"].includes(key)) {
+    if (!["enabled", "intervalSec", "name", "includeKeywords", "excludeKeywords"].includes(key)) {
       return c.json({ error: `Trường không hợp lệ: ${key}` }, 400);
     }
   }
@@ -228,13 +287,23 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
     sets.push("name = ?");
     args.push(body.name);
   }
-  if (!sets.length) return c.json({ error: "Không có trường nào để cập nhật" }, 400);
-  args.push(id);
-  const rs = await getDb(c.env).execute({
-    sql: `UPDATE mercari_watches SET ${sets.join(", ")} WHERE id = ?`,
-    args,
-  });
-  if (rs.rowsAffected === 0) return c.json({ error: "Không tìm thấy watch" }, 404);
+  const hasFilterUpdate = typeof body.includeKeywords === "string" || typeof body.excludeKeywords === "string";
+  if (!sets.length && !hasFilterUpdate) return c.json({ error: "Không có trường nào để cập nhật" }, 400);
+  if (sets.length) {
+    args.push(id);
+    const rs = await getDb(c.env).execute({
+      sql: `UPDATE mercari_watches SET ${sets.join(", ")} WHERE id = ?`,
+      args,
+    });
+    if (rs.rowsAffected === 0) return c.json({ error: "Không tìm thấy watch" }, 404);
+  }
+  if (hasFilterUpdate) {
+    const existing = await readWatchFilters(c.env);
+    const cur = existing.get(Number(id)) || { includeKeywords: "", excludeKeywords: "" };
+    const nextInc = typeof body.includeKeywords === "string" ? body.includeKeywords : cur.includeKeywords;
+    const nextExc = typeof body.excludeKeywords === "string" ? body.excludeKeywords : cur.excludeKeywords;
+    await saveWatchFilter(c.env, id, nextInc, nextExc, c.get("user"));
+  }
   return c.json({ ok: true });
 });
 

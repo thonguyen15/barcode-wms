@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  normalizeJapaneseProductText,
+  extractItemInfo,
+  matchesDescriptionFilter,
+} from "../src/description_filter.mjs";
+
+test("normalizeJapaneseProductText unifies Japanese generation and full-width variants", () => {
+  const variants = [
+    "Apple Watch SE3 40mm",
+    "Apple Watch SE 第三世代 GPS",
+    "Apple Watch SE (第3世代)",
+    "Apple Watch SE 3rd gen",
+    "アップルウォッチ ＳＥ３",
+  ];
+  const query = normalizeJapaneseProductText("apple watch se3");
+  assert.equal(query, "apple watch se3");
+  for (const v of variants) {
+    const norm = normalizeJapaneseProductText(v);
+    assert.ok(norm.includes(query), `expected "${norm}" to include "${query}" (from "${v}")`);
+  }
+});
+
+test("extractItemInfo parses battery percent and defect flags", () => {
+  const good = extractItemInfo("バッテリー最大容量 94％ 美品");
+  assert.equal(good.batteryPercent, 94);
+  assert.equal(good.defects.length, 0);
+
+  const bad = extractItemInfo("ジャンク品 液晶割れ 最大容量: 78%");
+  assert.equal(bad.batteryPercent, 78);
+  assert.deepEqual(
+    bad.defects.map((d) => d.key),
+    ["ジャンク", "液晶割れ"],
+  );
+  assert.deepEqual(
+    bad.defects.map((d) => d.label),
+    ["ジャンク/Junk", "Nứt/vỡ màn"],
+  );
+});
+
+test("custom aliasesText and defectsText override defaults", () => {
+  const norm = normalizeJapaneseProductText("マック エアー M3", {
+    aliasesText: "マック エアー=macbook air",
+  });
+  assert.equal(norm, "macbook air m3");
+
+  const info = extractItemInfo("背面割れ あり", {
+    defectsText: "背面割れ=Vỡ mặt lưng",
+  });
+  assert.deepEqual(
+    info.defects.map((d) => d.label),
+    ["Vỡ mặt lưng"],
+  );
+});
+
+test("matchesDescriptionFilter enforces include, exclude, battery, and junk rules", () => {
+  const pass = matchesDescriptionFilter({
+    name: "アップルウォッチ SE 第三世代",
+    description: "バッテリー最大容量92% 動作良好",
+    includeKeywords: ["apple watch se3"],
+    excludeKeywords: ["44mm"],
+    minBattery: 85,
+    excludeJunk: true,
+  });
+  assert.equal(pass.matched, true);
+
+  const lowBat = matchesDescriptionFilter({
+    name: "Apple Watch SE 第3世代",
+    description: "最大容量 79%",
+    includeKeywords: ["apple watch se3"],
+    minBattery: 85,
+  });
+  assert.equal(lowBat.matched, false);
+  assert.equal(lowBat.reason, "low_battery:79");
+
+  const junk = matchesDescriptionFilter({
+    name: "Apple Watch SE3",
+    description: "ジャンク 電源が入らない",
+    includeKeywords: ["apple watch se3"],
+    excludeJunk: true,
+  });
+  assert.equal(junk.matched, false);
+  assert.equal(junk.reason, "defect:ジャンク");
+});

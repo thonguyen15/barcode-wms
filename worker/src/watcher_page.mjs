@@ -17,8 +17,10 @@ h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: #
 section.card { background: #161b24; border: 1px solid #232a36; border-radius: 10px; padding: 16px 18px; margin-bottom: 8px; }
 form.inline { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9aa5b5; }
-input { background: #0f1218; border: 1px solid #2b3444; color: #e2e6ee; border-radius: 6px; padding: 8px 10px; font-size: 14px; width: 220px; }
-input:focus { outline: none; border-color: #7ab8ff; }
+input, textarea { background: #0f1218; border: 1px solid #2b3444; color: #e2e6ee; border-radius: 6px; padding: 8px 10px; font-size: 14px; width: 220px; font-family: inherit; }
+textarea { width: 100%; min-height: 110px; resize: vertical; font-size: 13px; line-height: 1.45; }
+input:focus, textarea:focus { outline: none; border-color: #7ab8ff; }
+.full { flex: 1 1 100%; }
 button { background: #1d5fd6; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; font-size: 14px; cursor: pointer; }
 button:hover { background: #2a6fe6; }
 button.ghost { background: #232a36; color: #c8d0dc; }
@@ -94,6 +96,12 @@ tr:last-child td { border-bottom: none; }
       <label>Múi giờ nghỉ
         <input type="text" id="quietTimezone">
       </label>
+      <label class="full">Chuẩn hóa từ đồng nghĩa (mỗi dòng: từ_gốc=từ_chuẩn)
+        <textarea id="normalizeAliases" placeholder="アップルウォッチ=apple watch"></textarea>
+      </label>
+      <label class="full">Từ khóa cảnh báo lỗi / junk (mỗi dòng: từ_khóa=nhãn)
+        <textarea id="defectKeywords" placeholder="ジャンク=ジャンク/Junk"></textarea>
+      </label>
       <button type="submit">Lưu</button>
       <button type="button" class="ghost" id="testBtn">Gửi tin nhắn thử</button>
     </form>
@@ -105,6 +113,12 @@ tr:last-child td { border-bottom: none; }
     <form class="inline" id="addForm">
       <label>URL tìm kiếm Mercari
         <input type="url" id="watchUrl" style="width:440px" placeholder="https://jp.mercari.com/search?keyword=...">
+      </label>
+      <label>Lọc bắt buộc (dấu phẩy)
+        <input type="text" id="watchInclude" placeholder="apple watch se3, 40mm">
+      </label>
+      <label>Loại trừ (dấu phẩy)
+        <input type="text" id="watchExclude" placeholder="ジャンク, 液晶割れ">
       </label>
       <button type="submit">Thêm</button>
     </form>
@@ -182,6 +196,8 @@ async function loadSettings() {
   $("quietHoursStart").value = s.quietHoursStart || "";
   $("quietHoursEnd").value = s.quietHoursEnd || "";
   $("quietTimezone").value = s.quietTimezone || "";
+  $("normalizeAliases").value = s.normalizeAliases || "";
+  $("defectKeywords").value = s.defectKeywords || "";
 }
 $("settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -197,6 +213,8 @@ $("settingsForm").addEventListener("submit", async (e) => {
       quietHoursStart: $("quietHoursStart").value,
       quietHoursEnd: $("quietHoursEnd").value,
       quietTimezone: $("quietTimezone").value,
+      normalizeAliases: $("normalizeAliases").value,
+      defectKeywords: $("defectKeywords").value,
     };
     if ($("botToken").value) body.botToken = $("botToken").value;
     const s = await api("/api/watcher/settings", {
@@ -241,7 +259,14 @@ async function loadWatches() {
     <tr>
       <td>\${esc(w.id)}</td>
       <td>\${esc(w.name)}</td>
-      <td>\${esc(summarize(w.paramsJson))}</td>
+      <td>
+        <div>\${esc(summarize(w.paramsJson))}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+          <input type="text" data-inc="\${esc(w.id)}" value="\${esc(w.includeKeywords || "")}" placeholder="Lọc: kw1, kw2" style="width:160px;padding:4px 6px;font-size:12px">
+          <input type="text" data-exc="\${esc(w.id)}" value="\${esc(w.excludeKeywords || "")}" placeholder="Loại trừ: kw1, kw2" style="width:160px;padding:4px 6px;font-size:12px">
+          <button type="button" class="ghost" data-save-filter="\${esc(w.id)}" style="padding:4px 10px;font-size:12px">Lưu lọc</button>
+        </div>
+      </td>
       <td><label class="switch"><input type="checkbox" data-id="\${esc(w.id)}" \${w.enabled ? "checked" : ""}><span class="slider"></span></label></td>
       <td>\${esc(w.intervalSec)}</td>
       <td>\${esc(ago(w.lastRunAt))}</td>
@@ -264,6 +289,25 @@ $("watchesBody").addEventListener("change", async (e) => {
   }
 });
 $("watchesBody").addEventListener("click", async (e) => {
+  const saveId = e.target.dataset && e.target.dataset.saveFilter;
+  if (saveId) {
+    const incEl = $("watchesBody").querySelector(\`input[data-inc="\${saveId}"]\`);
+    const excEl = $("watchesBody").querySelector(\`input[data-exc="\${saveId}"]\`);
+    try {
+      await api(\`/api/watcher/watches/\${saveId}\`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          includeKeywords: incEl ? incEl.value.trim() : "",
+          excludeKeywords: excEl ? excEl.value.trim() : "",
+        }),
+      });
+      toast("Đã lưu bộ lọc keyword");
+    } catch (err) {
+      toast(\`Lỗi: \${err.message}\`);
+    }
+    return;
+  }
   const id = e.target.dataset && e.target.dataset.del;
   if (!id) return;
   if (!confirm(\`Xóa watch #\${id}?\`)) return;
@@ -281,9 +325,15 @@ $("addForm").addEventListener("submit", async (e) => {
     await api("/api/watcher/watches", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: $("watchUrl").value.trim() }),
+      body: JSON.stringify({
+        url: $("watchUrl").value.trim(),
+        includeKeywords: $("watchInclude").value.trim(),
+        excludeKeywords: $("watchExclude").value.trim(),
+      }),
     });
     $("watchUrl").value = "";
+    $("watchInclude").value = "";
+    $("watchExclude").value = "";
     toast("Đã thêm watch");
     loadWatches();
   } catch (err) {

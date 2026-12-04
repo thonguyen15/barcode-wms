@@ -1,0 +1,158 @@
+const KANJI_NUMS = {
+  一: "1",
+  二: "2",
+  三: "3",
+  四: "4",
+  五: "5",
+  六: "6",
+  七: "7",
+  八: "8",
+  九: "9",
+  十: "10",
+};
+
+export const DEFAULT_ALIASES_TEXT = [
+  "アップルウォッチ=apple watch",
+  "マックブック=macbook",
+  "アイパッド=ipad",
+  "アイフォーン=iphone",
+  "アイフォン=iphone",
+  "エアポッズ=airpods",
+  "アップルペンシル=apple pencil",
+].join("\n");
+
+export const DEFAULT_DEFECTS_TEXT = [
+  "ジャンク=ジャンク/Junk",
+  "junk=ジャンク/Junk",
+  "部品取り=ジャンク/Junk",
+  "液晶割れ=Nứt/vỡ màn",
+  "画面割れ=Nứt/vỡ màn",
+  "ガラス割れ=Nứt/vỡ màn",
+  "ひび割れ=Nứt/vỡ màn",
+  "ヒビ割れ=Nứt/vỡ màn",
+  "アクティベーションロック=Khóa iCloud/Lock",
+  "ロック解除不可=Khóa iCloud/Lock",
+  "パスコード不明=Khóa iCloud/Lock",
+  "水没=Vào nước",
+  "電源が入らない=Không lên nguồn",
+  "電源入らない=Không lên nguồn",
+  "起動しない=Không lên nguồn",
+  "通電しない=Không lên nguồn",
+  "不動品=Không lên nguồn",
+].join("\n");
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Parse newline-separated `from=to` alias rules into regex pairs. */
+export function parseAliasesText(text) {
+  const raw = typeof text === "string" ? text : DEFAULT_ALIASES_TEXT;
+  const rules = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const from = trimmed.slice(0, eq).trim().normalize("NFKC").toLowerCase();
+    const to = trimmed.slice(eq + 1).trim().normalize("NFKC").toLowerCase();
+    if (!from) continue;
+    rules.push([new RegExp(escapeRegExp(from), "g"), ` ${to} `]);
+  }
+  return rules;
+}
+
+/** Parse newline-separated `keyword=label` defect rules. */
+export function parseDefectsText(text) {
+  const raw = typeof text === "string" ? text : DEFAULT_DEFECTS_TEXT;
+  const rules = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    const kw = (eq > 0 ? trimmed.slice(0, eq) : trimmed).trim().normalize("NFKC");
+    const label = (eq > 0 ? trimmed.slice(eq + 1) : kw).trim();
+    if (!kw) continue;
+    rules.push({ key: kw.toLowerCase(), label: label || kw, re: new RegExp(escapeRegExp(kw), "i") });
+  }
+  return rules;
+}
+
+/** Normalize Japanese/English product text so generation and full-width variants match. */
+export function normalizeJapaneseProductText(input, { aliasesText } = {}) {
+  let s = String(input ?? "").normalize("NFKC").toLowerCase();
+  const aliases = parseAliasesText(aliasesText);
+  for (const [re, replacement] of aliases) {
+    s = s.replace(re, replacement);
+  }
+  s = s.replace(/第([一二三四五六七八九十])世代?/g, (_, k) => ` ${KANJI_NUMS[k] || k} `);
+  s = s.replace(/第\s*(\d{1,2})\s*世代?/g, " $1 ");
+  s = s.replace(/(\d{1,2})\s*(?:st|nd|rd|th)(?:\s*gen(?:eration)?)?/g, " $1 ");
+  s = s.replace(/gen(?:eration)?\s*(\d{1,2})/g, " $1 ");
+  s = s.replace(/[()[\]{}（）【】「」『』/／・,、。:：\-_]+/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  s = s.replace(/\b([a-z]+)\s+(\d{1,2})\b/g, "$1$2");
+  return s;
+}
+
+/** Extract structured battery percentage and defect flags from item text. */
+export function extractItemInfo(input, { defectsText } = {}) {
+  const nfkc = String(input ?? "").normalize("NFKC");
+  let batteryPercent = null;
+  const batteryMatch = nfkc.match(/(?:バッテリー|最大容量|電池残量|battery)[^\d%\n]{0,16}(\d{2,3})\s*%/i);
+  if (batteryMatch) {
+    const val = Number(batteryMatch[1]);
+    if (Number.isInteger(val) && val >= 1 && val <= 100) {
+      batteryPercent = val;
+    }
+  }
+  const seenLabels = new Set();
+  const defects = [];
+  for (const rule of parseDefectsText(defectsText)) {
+    if (rule.re.test(nfkc) && !seenLabels.has(rule.label)) {
+      seenLabels.add(rule.label);
+      defects.push(rule);
+    }
+  }
+  return { batteryPercent, defects };
+}
+
+/** Check whether an item's title and description match normalized filter criteria. */
+export function matchesDescriptionFilter({
+  name = "",
+  description = "",
+  includeKeywords = [],
+  excludeKeywords = [],
+  minBattery = null,
+  excludeJunk = false,
+  aliasesText,
+  defectsText,
+} = {}) {
+  const combinedRaw = `${name}\n${description}`;
+  const normalized = normalizeJapaneseProductText(combinedRaw, { aliasesText });
+  const info = extractItemInfo(combinedRaw, { defectsText });
+
+  for (const kw of includeKeywords) {
+    const normKw = normalizeJapaneseProductText(kw, { aliasesText });
+    if (normKw && !normalized.includes(normKw)) {
+      return { matched: false, reason: `missing_keyword:${kw}`, info };
+    }
+  }
+
+  for (const kw of excludeKeywords) {
+    const normKw = normalizeJapaneseProductText(kw, { aliasesText });
+    if (normKw && normalized.includes(normKw)) {
+      return { matched: false, reason: `excluded_keyword:${kw}`, info };
+    }
+  }
+
+  if (excludeJunk && info.defects.length > 0) {
+    return { matched: false, reason: `defect:${info.defects[0].key}`, info };
+  }
+
+  if (minBattery !== null && minBattery !== undefined && info.batteryPercent !== null && info.batteryPercent < Number(minBattery)) {
+    return { matched: false, reason: `low_battery:${info.batteryPercent}`, info };
+  }
+
+  return { matched: true, reason: null, info };
+}

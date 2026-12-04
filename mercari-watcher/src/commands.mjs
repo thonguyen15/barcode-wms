@@ -1,4 +1,5 @@
 import { parseMercariSearchUrl } from "./mercari.mjs";
+import { extractItemInfo } from "./description_filter.mjs";
 
 const CONDITION_NAMES = {
   1: "新品・未使用",
@@ -19,7 +20,7 @@ export function conditionName(itemConditionId) {
 
 const MAX_DESCRIPTION_LEN = 400;
 
-export function formatAlert(item, watchName) {
+export function formatAlert(item, watchName, { defectsText } = {}) {
   const name = escapeHtml(item.name || "");
   const watchLabel = escapeHtml(watchName);
   const price = `¥${Number(item.price || 0).toLocaleString("ja-JP")}`;
@@ -27,6 +28,11 @@ export function formatAlert(item, watchName) {
   const cond = conditionName(item.itemConditionId);
   const itemUrl = `https://jp.mercari.com/item/${item.id}`;
   const rawDesc = String(item.description || "").trim();
+  const info = extractItemInfo(`${item.name || ""}\n${rawDesc}`, { defectsText });
+  const metaParts = [];
+  if (info.batteryPercent !== null) metaParts.push(`🔋 Pin ${info.batteryPercent}%`);
+  if (info.defects.length > 0) metaParts.push(`⚠️ ${info.defects.map((d) => d.label).join(", ")}`);
+  const metaLine = metaParts.length ? `\n${metaParts.join(" ｜ ")}` : "";
   const clippedDesc =
     rawDesc.length > MAX_DESCRIPTION_LEN ? `${rawDesc.slice(0, MAX_DESCRIPTION_LEN)}…` : rawDesc;
   const descBlock = clippedDesc ? `\n📝 ${escapeHtml(clippedDesc)}\n` : "\n";
@@ -35,6 +41,7 @@ export function formatAlert(item, watchName) {
     `${name}\n` +
     `💰 ${price} ｜ 🏷 ${cond}\n` +
     `⏱ đăng ${ageMin} phút trước` +
+    metaLine +
     descBlock +
     itemUrl
   );

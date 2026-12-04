@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { createTursoClient, createStore } from "./store.mjs";
 import { searchMercari, parseMercariSearchUrl, fetchItemDescription } from "./mercari.mjs";
+import { matchesDescriptionFilter } from "./description_filter.mjs";
 import { createPoller } from "./poller.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
 import { createTelegram, sendAlertMessage } from "./telegram.mjs";
@@ -59,29 +60,77 @@ function alertRecipients() {
   return [...ids];
 }
 
+function splitCsvKeywords(raw) {
+  return String(raw || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+async function getWatchFilter(watchId) {
+  try {
+    const all = await store.getAllSettings();
+    const raw = all[`watch_filter:${watchId}`];
+    if (!raw) return { includeKeywords: [], excludeKeywords: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      includeKeywords: splitCsvKeywords(parsed.include),
+      excludeKeywords: splitCsvKeywords(parsed.exclude),
+    };
+  } catch {
+    return { includeKeywords: [], excludeKeywords: [] };
+  }
+}
+
 async function alert(watch, items) {
-  let payload;
-  if (items.length > 1) {
-    const lines = items.map(
-      (it) => `${escapeHtml(it.name)} — ¥${Number(it.price)} https://jp.mercari.com/item/${it.id}`,
-    );
-    payload = { text: `🔔 ${escapeHtml(watch.name)}: ${items.length} item mới\n${lines.join("\n")}` };
-  } else {
-    const item = items[0];
+  const { includeKeywords, excludeKeywords } = await getWatchFilter(watch.id);
+  const aliasesText = settings.get("normalize_aliases") ?? undefined;
+  const defectsText = settings.get("defect_keywords") ?? undefined;
+  const countryCode = settings.get("country_code") || undefined;
+  const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0;
+  const enrichedItems = [];
+
+  for (const item of items) {
     let description = item.description || "";
-    if (!description && item.id) {
+    if (!description && item.id && (items.length === 1 || hasFilter)) {
       try {
-        description = await fetchItemDescription(item.id, {
-          countryCode: settings.get("country_code") || undefined,
-        });
+        description = await fetchItemDescription(item.id, { countryCode });
       } catch (err) {
         log({ level: "warn", msg: "fetch_description_failed", itemId: item.id, err: err.message });
       }
     }
-    const enriched = description ? { ...item, description } : item;
+    if (hasFilter) {
+      const check = matchesDescriptionFilter({
+        name: item.name,
+        description,
+        includeKeywords,
+        excludeKeywords,
+        aliasesText,
+        defectsText,
+      });
+      if (!check.matched) {
+        log({ level: "info", msg: "alert_filtered_out", watchId: watch.id, itemId: item.id, reason: check.reason });
+        continue;
+      }
+    }
+    enrichedItems.push(description ? { ...item, description } : item);
+  }
+
+  if (!enrichedItems.length) {
+    return { ok: true, mode: "filtered" };
+  }
+
+  let payload;
+  if (enrichedItems.length > 1) {
+    const lines = enrichedItems.map(
+      (it) => `${escapeHtml(it.name)} — ¥${Number(it.price)} https://jp.mercari.com/item/${it.id}`,
+    );
+    payload = { text: `🔔 ${escapeHtml(watch.name)}: ${enrichedItems.length} item mới\n${lines.join("\n")}` };
+  } else {
+    const item = enrichedItems[0];
     payload = {
-      text: formatAlert(enriched, watch.name),
-      keyboard: alertKeyboard(enriched),
+      text: formatAlert(item, watch.name, { defectsText }),
+      keyboard: alertKeyboard(item),
       photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
     };
   }
