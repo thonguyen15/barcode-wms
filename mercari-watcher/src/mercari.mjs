@@ -162,7 +162,7 @@ export async function fetchItemDetail(itemId, { fetchImpl = fetch, countryCode }
   const res = await fetchImpl(url, {
     method: "GET",
     headers,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(2500),
   });
   captureCookies(res);
   if (res.status !== 200) return { description: "", attributes: [] };

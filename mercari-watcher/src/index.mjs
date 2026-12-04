@@ -60,6 +60,10 @@ function alertRecipients() {
   return [...ids];
 }
 
+const WATCH_FILTER_TTL_MS = 10000;
+let watchFilterCache = new Map();
+let watchFilterLoadedAt = 0;
+
 function splitCsvKeywords(raw) {
   return String(raw || "")
     .split(",")
@@ -68,18 +72,69 @@ function splitCsvKeywords(raw) {
 }
 
 async function getWatchFilter(watchId) {
-  try {
-    const all = await store.getAllSettings();
-    const raw = all[`watch_filter:${watchId}`];
-    if (!raw) return { includeKeywords: [], excludeKeywords: [] };
-    const parsed = JSON.parse(raw);
-    return {
-      includeKeywords: splitCsvKeywords(parsed.include),
-      excludeKeywords: splitCsvKeywords(parsed.exclude),
-    };
-  } catch {
-    return { includeKeywords: [], excludeKeywords: [] };
+  const nowMs = Date.now();
+  if (nowMs - watchFilterLoadedAt > WATCH_FILTER_TTL_MS) {
+    try {
+      const all = await store.getAllSettings();
+      const next = new Map();
+      for (const [k, v] of Object.entries(all)) {
+        if (!k.startsWith("watch_filter:")) continue;
+        try {
+          const parsed = JSON.parse(v);
+          next.set(k.slice("watch_filter:".length), {
+            includeKeywords: splitCsvKeywords(parsed.include),
+            excludeKeywords: splitCsvKeywords(parsed.exclude),
+          });
+        } catch {}
+      }
+      watchFilterCache = next;
+      watchFilterLoadedAt = nowMs;
+    } catch {}
   }
+  return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [] };
+}
+
+async function enrichAndFilterItem(item, { watchId, includeKeywords, excludeKeywords, aliasesText, defectsText, countryCode, needDetail }) {
+  if (excludeKeywords.length > 0) {
+    const titleCheck = matchesDescriptionFilter({
+      name: item.name,
+      description: "",
+      excludeKeywords,
+      aliasesText,
+      defectsText,
+    });
+    if (!titleCheck.matched) {
+      log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: titleCheck.reason });
+      return null;
+    }
+  }
+  let description = item.description || "";
+  let attributes = Array.isArray(item.attributes) ? item.attributes : [];
+  if (!description && item.id && needDetail) {
+    try {
+      const detail = await fetchItemDetail(item.id, { countryCode });
+      description = detail.description;
+      attributes = detail.attributes;
+    } catch (err) {
+      log({ level: "warn", msg: "fetch_detail_failed", itemId: item.id, err: err.message });
+    }
+  }
+  const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
+  if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
+    const check = matchesDescriptionFilter({
+      name: item.name,
+      description: `${description}\n${attrText}`,
+      includeKeywords,
+      excludeKeywords,
+      aliasesText,
+      defectsText,
+    });
+    if (!check.matched) {
+      log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
+      return null;
+    }
+  }
+  return description || attributes.length ? { ...item, description, attributes } : item;
 }
 
 async function alert(watch, items) {
@@ -88,37 +143,22 @@ async function alert(watch, items) {
   const defectsText = settings.get("defect_keywords") ?? undefined;
   const countryCode = settings.get("country_code") || undefined;
   const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0;
-  const enrichedItems = [];
+  const needDetail = items.length === 1 || hasFilter;
 
-  for (const item of items) {
-    let description = item.description || "";
-    let attributes = Array.isArray(item.attributes) ? item.attributes : [];
-    if (!description && item.id && (items.length === 1 || hasFilter)) {
-      try {
-        const detail = await fetchItemDetail(item.id, { countryCode });
-        description = detail.description;
-        attributes = detail.attributes;
-      } catch (err) {
-        log({ level: "warn", msg: "fetch_detail_failed", itemId: item.id, err: err.message });
-      }
-    }
-    const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
-    if (hasFilter) {
-      const check = matchesDescriptionFilter({
-        name: item.name,
-        description: `${description}\n${attrText}`,
+  const results = await Promise.all(
+    items.map((item) =>
+      enrichAndFilterItem(item, {
+        watchId: watch.id,
         includeKeywords,
         excludeKeywords,
         aliasesText,
         defectsText,
-      });
-      if (!check.matched) {
-        log({ level: "info", msg: "alert_filtered_out", watchId: watch.id, itemId: item.id, reason: check.reason });
-        continue;
-      }
-    }
-    enrichedItems.push(description || attributes.length ? { ...item, description, attributes } : item);
-  }
+        countryCode,
+        needDetail,
+      }),
+    ),
+  );
+  const enrichedItems = results.filter(Boolean);
 
   if (!enrichedItems.length) {
     return { ok: true, mode: "filtered" };
@@ -137,17 +177,21 @@ async function alert(watch, items) {
       photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
     };
   }
+  const recipients = alertRecipients();
+  if (!recipients.length) return { ok: false, mode: "failed", description: "no recipients" };
+  const primaryId = String(settings.get("alert_chat_id"));
   let primaryRes = { ok: false, mode: "failed", description: "no recipients" };
   let firstOk = null;
-  for (const chatId of alertRecipients()) {
-    const res = await sendAlertMessage(telegram, { ...payload, chatId });
+  const sendResults = await Promise.all(
+    recipients.map(async (chatId) => ({ chatId, res: await sendAlertMessage(telegram, { ...payload, chatId }) })),
+  );
+  for (const { chatId, res } of sendResults) {
     if (!res.ok) {
       log({ level: "warn", msg: "alert_send_rejected", watchId: watch.id, chatId, mode: res.mode, description: res.description });
     } else if (!firstOk) {
       firstOk = res;
     }
-    if (String(chatId) === String(settings.get("alert_chat_id"))) primaryRes = res;
-    await new Promise((r) => setTimeout(r, 60));
+    if (String(chatId) === primaryId) primaryRes = res;
   }
   return firstOk || primaryRes;
 }
