@@ -17,6 +17,11 @@ export const pageGuard = createMiddleware(async (c, next) => {
   if (!pathname.endsWith(".html")) return next();
   const user = await resolveUser(c.env, getCookie(c, SESSION_COOKIE));
   if (!user) return c.redirect(LOGIN_PAGE, 302);
+  if (pathname === "/watcher.html") {
+    const superAdmin = c.env.SUPER_ADMIN_USER || c.env.ADMIN_USER;
+    if (user.role !== "admin" || user.username !== superAdmin) return c.redirect(LIST_PAGE, 302);
+    return next();
+  }
   const redirect = user.role !== "admin" ? ADMIN_PAGES.get(pathname) : undefined;
   if (redirect) return c.redirect(redirect, 302);
   return next();

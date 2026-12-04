@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requireAuth, requireAdmin } from "../auth.mjs";
+import { requireAuth, requireSuperAdmin } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { tgFetch } from "../telegram.mjs";
 import { WATCHER_PAGE_HTML } from "../watcher_page.mjs";
@@ -20,11 +20,11 @@ const SETTINGS_DEFAULTS = {
 
 export const watcherRoutes = new Hono();
 
-watcherRoutes.use("*", requireAuth, requireAdmin);
+watcherRoutes.use("*", requireAuth, requireSuperAdmin);
 
 export const watcherPageRoute = new Hono();
 
-watcherPageRoute.use("/watcher.html", requireAuth, requireAdmin);
+watcherPageRoute.use("/watcher.html", requireAuth, requireSuperAdmin);
 
 watcherPageRoute.get("/watcher.html", (c) =>
   c.html(WATCHER_PAGE_HTML),

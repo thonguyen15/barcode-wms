@@ -684,11 +684,11 @@
 <body>
   <div class="no-print topbar">
     <div class="nav">
-      <a href="/create.html" id="navCreate">Create</a>
       <a href="/list.html" id="navList">List</a>
       <a href="/reconcile.html" id="navReconcile" class="active">Đối chiếu</a>
       <a href="/scan.html" id="navScan">Scan</a>
       <a href="/inventory.html" id="navInventory">Inventory</a>
+      <a href="/watcher.html" id="navWatcher" style="display:none">Watcher</a>
       <a href="/settings.html" id="navSettings" style="display:none">Settings</a>
     </div>
     <button class="logout-btn" onclick="logout()">Logout</button>
@@ -961,6 +961,7 @@
         return;
       }
       if (j.user === 'tho') {
+        document.getElementById("navWatcher").style.display = "inline-block";
         document.getElementById("navSettings").style.display = "inline-block";
       }
 

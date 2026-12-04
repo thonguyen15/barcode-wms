@@ -163,6 +163,9 @@ app.use((req, res, next) => {
 
   // nếu request file html mà chưa login -> redirect login
   if (p.endsWith(".html")) {
+    if (p === "/create.html") {
+      return res.redirect("/list.html");
+    }
     if (process.env.BYPASS_AUTH === "true") {
       return next();
     }

@@ -96,11 +96,11 @@
 <body>
   <div class="no-print topbar">
     <div class="nav">
-      <a href="/create.html" id="navCreate">Create</a>
       <a href="/list.html" id="navList">List</a>
       <a href="/reconcile.html" id="navReconcile" style="display:none">Đối chiếu</a>
       <a href="/scan.html" id="navScan">Scan</a>
       <a href="/inventory.html" id="navInventory">Inventory</a>
+      <a href="/watcher.html" id="navWatcher" style="display:none">Watcher</a>
       <a href="/settings.html" id="navSettings" style="display:none">Settings</a>
     </div>
     <button class="logout-btn" onclick="logout()">Logout</button>
@@ -185,7 +185,10 @@
       const r = await fetch("/api/me"); const j = await r.json();
       if (j.role === 'admin') {
         const navRec = document.getElementById("navReconcile"); if (navRec) navRec.style.display = "inline-block";
-        const nav = document.getElementById("navSettings"); if (nav) nav.style.display = "inline-block";
+        if (j.user === 'tho') {
+          const navWatch = document.getElementById("navWatcher"); if (navWatch) navWatch.style.display = "inline-block";
+          const nav = document.getElementById("navSettings"); if (nav) nav.style.display = "inline-block";
+        }
       }
     }
     checkAdmin();
