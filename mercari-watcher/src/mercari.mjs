@@ -1,6 +1,7 @@
 import { webcrypto as crypto } from "node:crypto";
 
 const SEARCH_URL = "https://api.mercari.jp/v2/entities:search";
+const ITEM_DETAIL_URL = "https://api.mercari.jp/items/get";
 const SERVICE_FROM = "suruga";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 
@@ -138,4 +139,37 @@ export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetc
   }
   const items = Array.isArray(parsed.items) ? parsed.items : [];
   return { items, numFound: Number(parsed.meta?.numFound ?? items.length) };
+}
+
+/** Fetch an item's description from Mercari item detail API. */
+export async function fetchItemDescription(itemId, { fetchImpl = fetch, countryCode } = {}) {
+  if (!itemId) return "";
+  const nowMs = Date.now();
+  const dpop = await buildDpopProof(ITEM_DETAIL_URL, "GET", nowMs);
+  const headers = {
+    accept: "application/json, text/plain, */*",
+    "X-Platform": "web",
+    "X-Country-Code": countryCode || process.env.MERCARI_COUNTRY_CODE || "VN",
+    DPoP: dpop,
+    origin: "https://jp.mercari.com",
+    referer: `https://jp.mercari.com/item/${encodeURIComponent(itemId)}`,
+    "user-agent":
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "accept-language": "ja",
+    ...(cookieJar.size ? { cookie: [...cookieJar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+  };
+  const url = `${ITEM_DETAIL_URL}?id=${encodeURIComponent(itemId)}`;
+  const res = await fetchImpl(url, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(8000),
+  });
+  captureCookies(res);
+  if (res.status !== 200) return "";
+  try {
+    const parsed = JSON.parse(await res.text());
+    return String(parsed?.data?.description ?? "").trim();
+  } catch {
+    return "";
+  }
 }

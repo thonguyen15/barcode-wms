@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createTursoClient, createStore } from "./store.mjs";
-import { searchMercari, parseMercariSearchUrl } from "./mercari.mjs";
+import { searchMercari, parseMercariSearchUrl, fetchItemDescription } from "./mercari.mjs";
 import { createPoller } from "./poller.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
 import { createTelegram, sendAlertMessage } from "./telegram.mjs";
@@ -59,9 +59,20 @@ async function alert(watch, items) {
     payload = { text: `🔔 ${escapeHtml(watch.name)}: ${items.length} item mới\n${lines.join("\n")}` };
   } else {
     const item = items[0];
+    let description = item.description || "";
+    if (!description && item.id) {
+      try {
+        description = await fetchItemDescription(item.id, {
+          countryCode: settings.get("country_code") || undefined,
+        });
+      } catch (err) {
+        log({ level: "warn", msg: "fetch_description_failed", itemId: item.id, err: err.message });
+      }
+    }
+    const enriched = description ? { ...item, description } : item;
     payload = {
-      text: formatAlert(item, watch.name),
-      keyboard: alertKeyboard(item),
+      text: formatAlert(enriched, watch.name),
+      keyboard: alertKeyboard(enriched),
       photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
     };
   }

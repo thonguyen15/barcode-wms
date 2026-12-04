@@ -17,6 +17,8 @@ export function conditionName(itemConditionId) {
   return CONDITION_NAMES[key] || String(itemConditionId);
 }
 
+const MAX_DESCRIPTION_LEN = 400;
+
 export function formatAlert(item, watchName) {
   const name = escapeHtml(item.name || "");
   const watchLabel = escapeHtml(watchName);
@@ -24,11 +26,16 @@ export function formatAlert(item, watchName) {
   const ageMin = Math.max(0, Math.round((Date.now() / 1000 - Number(item.created)) / 60));
   const cond = conditionName(item.itemConditionId);
   const itemUrl = `https://jp.mercari.com/item/${item.id}`;
+  const rawDesc = String(item.description || "").trim();
+  const clippedDesc =
+    rawDesc.length > MAX_DESCRIPTION_LEN ? `${rawDesc.slice(0, MAX_DESCRIPTION_LEN)}…` : rawDesc;
+  const descBlock = clippedDesc ? `\n📝 ${escapeHtml(clippedDesc)}\n` : "\n";
   return (
     `🔔 <b>${watchLabel}</b>\n` +
     `${name}\n` +
     `💰 ${price} ｜ 🏷 ${cond}\n` +
-    `⏱ đăng ${ageMin} phút trước\n` +
+    `⏱ đăng ${ageMin} phút trước` +
+    descBlock +
     itemUrl
   );
 }
