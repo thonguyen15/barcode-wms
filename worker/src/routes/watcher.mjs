@@ -34,6 +34,40 @@ watcherPageRoute.get("/watcher.html", (c) =>
   c.html(WATCHER_PAGE_HTML),
 );
 
+watcherPageRoute.get("/m/:id", (c) => {
+  const id = String(c.req.param("id") || "").trim();
+  if (!/^m\d{5,}$/i.test(id)) return c.text("Invalid Mercari item id", 400);
+  const appUrl = `mercari://item/openDetail?id=${id}`;
+  const webUrl = `https://jp.mercari.com/item/${id}`;
+  const html = `<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mở ${id} trên Mercari</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1218;color:#e2e6ee;font-family:-apple-system,sans-serif;text-align:center;padding:24px}
+.box{max-width:340px;width:100%}
+a.btn{display:block;padding:14px 18px;border-radius:10px;text-decoration:none;font-weight:700;margin:10px 0}
+a.primary{background:#ef4444;color:#fff}
+a.secondary{background:#232a36;color:#cbd5e1}
+</style>
+</head>
+<body>
+<div class="box">
+  <p>Đang mở <b>${id}</b> trong app Mercari...</p>
+  <a class="btn primary" href="${appUrl}">📱 Mở App Mercari</a>
+  <a class="btn secondary" href="${webUrl}">🌐 Mở bản Web</a>
+</div>
+<script>
+window.location.replace(${JSON.stringify(appUrl)});
+setTimeout(function(){ if (!document.hidden) window.location.replace(${JSON.stringify(webUrl)}); }, 1200);
+</script>
+</body>
+</html>`;
+  return c.html(html);
+});
+
 function isIntIn(v, min, max) {
   return Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max;
 }
