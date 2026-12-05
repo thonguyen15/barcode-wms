@@ -44,6 +44,7 @@ export function createPoller({
       s = {
         intervalMs: watch.intervalSec * 1000,
         nextRunAt: 0,
+        lastPollAt: 0,
         consecutiveEmpty: 0,
         pausedUntil: 0,
         lastErrorAlertAt: 0,
@@ -216,8 +217,10 @@ export function createPoller({
     const ts = now();
     const watches = await store.listWatches();
     const quiet = isQuietHour(ts);
-    for (const watch of watches) {
-      if (!watch.enabled) continue;
+    const dueWatches = watches
+      .filter((watch) => watch.enabled)
+      .sort((a, b) => getState(a).lastPollAt - getState(b).lastPollAt);
+    for (const watch of dueWatches) {
       const s = getState(watch);
       if (ts < s.pausedUntil) continue;
       if (ts < s.nextRunAt) continue;
@@ -229,6 +232,7 @@ export function createPoller({
         s.nextRunAt = ts + 1000;
         continue;
       }
+      s.lastPollAt = ts;
       await pollWatch(watch, ts);
       s.nextRunAt = now() + s.intervalMs;
     }
