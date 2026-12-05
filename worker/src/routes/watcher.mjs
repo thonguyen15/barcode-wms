@@ -36,12 +36,11 @@ watcherPageRoute.get("/watcher.html", (c) =>
 
 watcherPageRoute.get("/m/:id", (c) => {
   const id = String(c.req.param("id") || "").trim();
-  if (/^[A-Za-z0-9_-]{8,64}$/.test(id) && !/^m\d{5,}$/i.test(id)) {
-    return c.redirect(`https://jp.mercari.com/shops/product/${id}`, 302);
-  }
-  if (!/^m\d{5,}$/i.test(id)) return c.text("Invalid Mercari item id", 400);
-  const appUrl = `mercari://item/openDetail?id=${id}`;
-  const webUrl = `https://jp.mercari.com/item/${id}`;
+  const isRegular = /^m\d{5,}$/i.test(id);
+  const isShop = !isRegular && /^[A-Za-z0-9_-]{8,64}$/.test(id);
+  if (!isRegular && !isShop) return c.text("Invalid Mercari item id", 400);
+  const appUrl = isShop ? `mercari://shops/product/${id}` : `mercari://item/openDetail?id=${id}`;
+  const webUrl = isShop ? `https://jp.mercari.com/shops/product/${id}` : `https://jp.mercari.com/item/${id}`;
   const html = `<!doctype html>
 <html lang="vi">
 <head>
