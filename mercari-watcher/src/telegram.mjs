@@ -33,7 +33,11 @@ export function createTelegram(token, { fetchImpl = fetch } = {}) {
     return apiCall("sendPhoto", payload);
   }
 
-  return { getUpdates, sendMessage, sendPhoto };
+  async function answerCallbackQuery(payload) {
+    return apiCall("answerCallbackQuery", payload);
+  }
+
+  return { getUpdates, sendMessage, sendPhoto, answerCallbackQuery };
 }
 
 export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, plain = false, chatId }) {

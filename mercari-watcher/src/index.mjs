@@ -10,6 +10,7 @@ import {
   buildAuthorizedChecker,
   formatAlert,
   itemDeepLink,
+  blockSellerKeyboard,
   escapeHtml,
   buildMenuKeyboard,
   BTN_START,
@@ -52,6 +53,7 @@ function searchMercariWithSettings(condition, opts = {}) {
 }
 
 const subscribers = new Set();
+const blockedSellers = new Set();
 
 function alertRecipients() {
   const ids = new Set(subscribers);
@@ -95,6 +97,11 @@ async function getWatchFilter(watchId) {
 }
 
 async function enrichAndFilterItem(item, { watchId, includeKeywords, excludeKeywords, aliasesText, defectsText, countryCode, needDetail }) {
+  const sellerId = String(item?.sellerId || "").trim();
+  if (sellerId && blockedSellers.has(sellerId)) {
+    log({ level: "info", msg: "alert_blocked_seller", watchId, itemId: item.id, sellerId });
+    return null;
+  }
   if (excludeKeywords.length > 0) {
     const titleCheck = matchesDescriptionFilter({
       name: item.name,
@@ -174,6 +181,7 @@ async function alert(watch, items) {
     const item = enrichedItems[0];
     payload = {
       text: formatAlert(item, watch.name, { defectsText }),
+      keyboard: blockSellerKeyboard(item),
       photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
     };
   }
@@ -261,6 +269,38 @@ async function pollTelegramLoop(gen) {
       telegramLastError = null;
       for (const update of res.result) {
         offset = update.update_id + 1;
+        const cb = update.callback_query;
+        if (cb && cb.data && cb.data.startsWith("block_seller:")) {
+          const cbUserId = cb.from?.id;
+          const cbChatId = cb.message?.chat?.id;
+          if (!isAuthorizedUser(cbUserId)) {
+            await telegram.answerCallbackQuery({
+              callback_query_id: cb.id,
+              text: "Chỉ admin mới có quyền block người bán.",
+              show_alert: true,
+            });
+            continue;
+          }
+          const [, sellerId, itemId] = cb.data.split(":");
+          if (sellerId) {
+            await store.blockSeller({ sellerId, itemId, blockedBy: cbUserId });
+            blockedSellers.add(sellerId);
+            await telegram.answerCallbackQuery({
+              callback_query_id: cb.id,
+              text: `🚫 Đã block người bán ${sellerId}`,
+            });
+            if (cbChatId) {
+              await telegram.sendMessage({
+                chat_id: cbChatId,
+                text: `🚫 Đã block người bán <code>${escapeHtml(sellerId)}</code> (từ item ${escapeHtml(itemId || "")}).\nGửi <code>/unblock ${escapeHtml(sellerId)}</code> để bỏ chặn.`,
+                parse_mode: "HTML",
+                reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+              });
+            }
+            log({ level: "info", msg: "seller_blocked", sellerId, itemId, by: cbUserId });
+          }
+          continue;
+        }
         const msg = update.message;
         if (!msg || !msg.text) continue;
         const userId = msg.from?.id;
@@ -297,6 +337,26 @@ async function pollTelegramLoop(gen) {
             reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
           });
           if (!hint.ok) log({ level: "warn", msg: "hint_failed", chatId, description: hint.description });
+          continue;
+        }
+        if (text === "/blocked") {
+          const list = [...blockedSellers];
+          await telegram.sendMessage({
+            chat_id: chatId,
+            text: list.length ? `🚫 Danh sách seller đang block (${list.length}):\n${list.join("\n")}` : "Chưa block người bán nào.",
+            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+          });
+          continue;
+        }
+        if (text.startsWith("/unblock ")) {
+          const sellerId = text.slice("/unblock ".length).trim();
+          const ok = sellerId ? await store.unblockSeller(sellerId) : false;
+          if (ok) blockedSellers.delete(sellerId);
+          await telegram.sendMessage({
+            chat_id: chatId,
+            text: ok ? `✅ Đã bỏ block người bán ${sellerId}.` : `Không tìm thấy người bán ${sellerId} trong danh sách block.`,
+            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+          });
           continue;
         }
         const { reply } = await handleCommand({
@@ -397,6 +457,13 @@ async function main() {
   });
   settings.start();
   await seedEnvWatches();
+  try {
+    const blocked = await store.listBlockedSellers();
+    for (const id of blocked) blockedSellers.add(id);
+    log({ level: "info", msg: "blocked_sellers_loaded", count: blockedSellers.size });
+  } catch (err) {
+    log({ level: "error", msg: "blocked_sellers_load_failed", err: err.message });
+  }
   const alertCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   try {
     const removed = await store.pruneAlerts(alertCutoff);

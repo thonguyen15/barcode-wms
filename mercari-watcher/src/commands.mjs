@@ -79,6 +79,14 @@ export function alertKeyboard(item) {
   return [[{ text: "📱 Mở trên Mercari", url: `https://jp.mercari.com/item/${item.id}` }]];
 }
 
+/** Build inline keyboard with a Block seller button when sellerId is available. */
+export function blockSellerKeyboard(item) {
+  const sellerId = String(item?.sellerId || "").trim();
+  if (!sellerId) return undefined;
+  const itemId = String(item?.id || "").slice(0, 24);
+  return [[{ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` }]];
+}
+
 export function buildAuthorizedChecker(authorizedIdsEnv) {
   const allowed = new Set(
     (authorizedIdsEnv || "")

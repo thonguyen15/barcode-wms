@@ -48,6 +48,12 @@ export function createStore(client) {
       first_name TEXT,
       subscribed_at TEXT NOT NULL
     )`);
+    await client.execute(`CREATE TABLE IF NOT EXISTS mercari_blocked_sellers (
+      seller_id TEXT PRIMARY KEY,
+      item_id TEXT,
+      blocked_at TEXT NOT NULL,
+      blocked_by TEXT
+    )`);
   }
 
   async function listWatches() {
@@ -210,6 +216,29 @@ export function createStore(client) {
     return rs.rows.map((r) => String(r.chat_id));
   }
 
+  async function blockSeller({ sellerId, itemId = null, blockedBy = null }) {
+    const now = new Date().toISOString();
+    await client.execute({
+      sql: `INSERT INTO mercari_blocked_sellers (seller_id, item_id, blocked_at, blocked_by)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(seller_id) DO UPDATE SET item_id = excluded.item_id, blocked_at = excluded.blocked_at, blocked_by = excluded.blocked_by`,
+      args: [String(sellerId), itemId ? String(itemId) : null, now, blockedBy ? String(blockedBy) : null],
+    });
+  }
+
+  async function unblockSeller(sellerId) {
+    const rs = await client.execute({
+      sql: "DELETE FROM mercari_blocked_sellers WHERE seller_id = ?",
+      args: [String(sellerId)],
+    });
+    return rs.rowsAffected > 0;
+  }
+
+  async function listBlockedSellers() {
+    const rs = await client.execute("SELECT seller_id FROM mercari_blocked_sellers ORDER BY blocked_at DESC");
+    return rs.rows.map((r) => String(r.seller_id));
+  }
+
   return {
     init,
     listWatches,
@@ -231,6 +260,9 @@ export function createStore(client) {
     upsertSubscriber,
     removeSubscriber,
     listSubscribers,
+    blockSeller,
+    unblockSeller,
+    listBlockedSellers,
   };
 }
 
