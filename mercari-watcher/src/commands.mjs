@@ -21,9 +21,13 @@ export function conditionName(itemConditionId) {
 const MAX_DESCRIPTION_LEN = 400;
 const DEFAULT_APP_LINK_BASE = "https://barcode-wms.quocdat029x.workers.dev/m";
 
-/** Build the Worker deep-link URL that opens an item directly in the Mercari app. */
+/** Build the link URL for a Mercari item (Worker deep link) or Mercari Shops product. */
 export function itemDeepLink(itemId, base = process.env.MERCARI_APP_LINK_BASE || DEFAULT_APP_LINK_BASE) {
-  return `${String(base).replace(/\/+$/, "")}/${itemId}`;
+  const id = String(itemId || "").trim();
+  if (!/^m\d{5,}$/i.test(id)) {
+    return `https://jp.mercari.com/shops/product/${id}`;
+  }
+  return `${String(base).replace(/\/+$/, "")}/${id}`;
 }
 
 export function formatAlert(item, watchName, { defectsText } = {}) {

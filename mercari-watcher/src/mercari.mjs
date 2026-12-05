@@ -93,7 +93,7 @@ export function buildSearchBody(condition, { pageSize = 60 } = {}) {
     withParentProducts: false,
     withProductArticles: true,
     withSearchConditionId: false,
-    withAuction: true,
+    withAuction: false,
     laplaceDeviceUuid: deviceUuid,
   });
 }
@@ -137,13 +137,14 @@ export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetc
     err.status = 200;
     throw err;
   }
-  const items = Array.isArray(parsed.items) ? parsed.items : [];
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const items = rawItems.filter((it) => !it?.auction);
   return { items, numFound: Number(parsed.meta?.numFound ?? items.length) };
 }
 
 /** Fetch an item's description and UI attributes from Mercari item detail API. */
 export async function fetchItemDetail(itemId, { fetchImpl = fetch, countryCode } = {}) {
-  if (!itemId) return { description: "", attributes: [] };
+  if (!itemId || !/^m\d{5,}$/i.test(String(itemId))) return { description: "", attributes: [] };
   const nowMs = Date.now();
   const dpop = await buildDpopProof(ITEM_DETAIL_URL, "GET", nowMs);
   const headers = {
