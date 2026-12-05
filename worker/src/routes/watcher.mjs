@@ -39,8 +39,9 @@ watcherPageRoute.get("/m/:id", (c) => {
   const isRegular = /^m\d{5,}$/i.test(id);
   const isShop = !isRegular && /^[A-Za-z0-9_-]{8,64}$/.test(id);
   if (!isRegular && !isShop) return c.text("Invalid Mercari item id", 400);
-  const appUrl = isShop ? `mercari://shops/product/${id}` : `mercari://item/openDetail?id=${id}`;
-  const webUrl = isShop ? `https://jp.mercari.com/shops/product/${id}` : `https://jp.mercari.com/item/${id}`;
+  if (isShop) return c.redirect(`https://jp.mercari.com/shops/product/${id}`, 302);
+  const appUrl = `mercari://item/openDetail?id=${id}`;
+  const webUrl = `https://jp.mercari.com/item/${id}`;
   const html = `<!doctype html>
 <html lang="vi">
 <head>
