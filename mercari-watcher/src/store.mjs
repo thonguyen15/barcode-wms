@@ -54,6 +54,12 @@ export function createStore(client) {
       blocked_at TEXT NOT NULL,
       blocked_by TEXT
     )`);
+    await client.execute(`CREATE TABLE IF NOT EXISTS mercari_vip_sellers (
+      seller_id TEXT PRIMARY KEY,
+      item_id TEXT,
+      added_at TEXT NOT NULL,
+      added_by TEXT
+    )`);
   }
 
   async function listWatches() {
@@ -239,6 +245,29 @@ export function createStore(client) {
     return rs.rows.map((r) => String(r.seller_id));
   }
 
+  async function addVipSeller({ sellerId, itemId = null, addedBy = null }) {
+    const now = new Date().toISOString();
+    await client.execute({
+      sql: `INSERT INTO mercari_vip_sellers (seller_id, item_id, added_at, added_by)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(seller_id) DO UPDATE SET item_id = excluded.item_id, added_at = excluded.added_at, added_by = excluded.added_by`,
+      args: [String(sellerId), itemId ? String(itemId) : null, now, addedBy ? String(addedBy) : null],
+    });
+  }
+
+  async function removeVipSeller(sellerId) {
+    const rs = await client.execute({
+      sql: "DELETE FROM mercari_vip_sellers WHERE seller_id = ?",
+      args: [String(sellerId)],
+    });
+    return rs.rowsAffected > 0;
+  }
+
+  async function listVipSellers() {
+    const rs = await client.execute("SELECT seller_id FROM mercari_vip_sellers ORDER BY added_at DESC");
+    return rs.rows.map((r) => String(r.seller_id));
+  }
+
   return {
     init,
     listWatches,
@@ -263,6 +292,9 @@ export function createStore(client) {
     blockSeller,
     unblockSeller,
     listBlockedSellers,
+    addVipSeller,
+    removeVipSeller,
+    listVipSellers,
   };
 }
 

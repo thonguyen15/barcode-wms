@@ -106,6 +106,11 @@ export function extractItemInfo(input, { defectsText } = {}) {
       batteryPercent = val;
     }
   }
+  let storage = null;
+  const storageMatch = nfkc.match(/\b(16|32|64|128|256|512)\s*gb\b|\b([1248])\s*tb\b/i);
+  if (storageMatch) {
+    storage = storageMatch[1] ? `${storageMatch[1]}GB` : `${storageMatch[2]}TB`;
+  }
   const seenLabels = new Set();
   const defects = [];
   for (const rule of parseDefectsText(defectsText)) {
@@ -114,7 +119,7 @@ export function extractItemInfo(input, { defectsText } = {}) {
       defects.push(rule);
     }
   }
-  return { batteryPercent, defects };
+  return { batteryPercent, storage, defects };
 }
 
 /** Check whether an item's title and description match normalized filter criteria. */

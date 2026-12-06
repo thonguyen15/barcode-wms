@@ -1,4 +1,4 @@
-name: Deploy mercari-watcher (self-hosted on Synology)
+name: Deploy mercari-watcher (VPS Tokyo via SSH)
 
 on:
   push:
@@ -14,26 +14,49 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: self-hosted
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build & deploy
+      - name: Setup SSH
         env:
-          ENV_FILE: /tmp/runner-work/.env
-        run: bash mercari-watcher/deploy.sh
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          [ -n "$VPS_HOST" ] || { echo "❌ Thiếu secret VPS_HOST"; exit 1; }
+          [ -n "$VPS_SSH_KEY" ] || { echo "❌ Thiếu secret VPS_SSH_KEY"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Upload & deploy on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          [ -n "$VPS_USER" ] || { echo "❌ Thiếu secret VPS_USER"; exit 1; }
+          tar --exclude='mercari-watcher/node_modules' -czf - mercari-watcher | \
+            ssh -i ~/.ssh/deploy_key "${VPS_USER}@${VPS_HOST}" \
+              "rm -rf /opt/mercari-watcher/app && mkdir -p /opt/mercari-watcher/app && tar -xzf - -C /opt/mercari-watcher/app"
+          ssh -i ~/.ssh/deploy_key "${VPS_USER}@${VPS_HOST}" \
+            "ENV_FILE=/opt/mercari-watcher/.env bash /opt/mercari-watcher/app/mercari-watcher/deploy.sh"
 
       - name: Smoke test (healthz qua container)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          for i in $(seq 1 15); do
-            if docker exec mercari-watcher node -e \
-              "fetch('http://127.0.0.1:8788/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
-              echo "✓ healthy (lần $i)"; exit 0
-            fi
-            echo "  lần $i: chưa sẵn sàng, đợi..."; sleep 2
-          done
-          echo "❌ smoke test thất bại — log container:"; docker logs --tail 40 mercari-watcher; exit 1
+          ssh -i ~/.ssh/deploy_key "${VPS_USER}@${VPS_HOST}" '
+            for i in $(seq 1 15); do
+              if docker exec mercari-watcher node -e "fetch(\"http://127.0.0.1:8788/healthz\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
+                echo "✓ healthy (lần $i)"; exit 0
+              fi
+              echo "  lần $i: chưa sẵn sàng, đợi..."; sleep 2
+            done
+            echo "❌ smoke test thất bại — log container:"; docker logs --tail 40 mercari-watcher; exit 1
+          '
 
       - name: Notify Telegram
         if: always()
@@ -44,4 +67,4 @@ jobs:
           [ -z "$TG_TOKEN" ] && { echo "(chưa set TELEGRAM secrets — bỏ qua notify)"; exit 0; }
           curl -s --max-time 10 "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             -d "chat_id=${TG_CHAT}" \
-            -d "text=🚀 mercari-watcher deploy ${{ job.status }} | commit ${{ github.sha }}" >/dev/null || true
+            -d "text=🚀 mercari-watcher deploy (VPS JP) ${{ job.status }} | commit ${{ github.sha }}" >/dev/null || true

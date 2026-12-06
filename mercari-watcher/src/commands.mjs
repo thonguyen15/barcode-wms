@@ -27,37 +27,37 @@ export function itemDeepLink(itemId, base = process.env.MERCARI_APP_LINK_BASE ||
   return `${String(base).replace(/\/+$/, "")}/${id}`;
 }
 
-export function formatAlert(item, watchName, { defectsText } = {}) {
+export function formatAlert(item, watchName, { defectsText, isVip = false } = {}) {
   const name = escapeHtml(item.name || "");
-  const watchLabel = escapeHtml(watchName);
   const price = `¥${Number(item.price || 0).toLocaleString("ja-JP")}`;
   const ageMin = Math.max(0, Math.round((Date.now() / 1000 - Number(item.created)) / 60));
   const cond = conditionName(item.itemConditionId);
   const itemUrl = itemDeepLink(item.id);
   const rawDesc = String(item.description || "").trim();
   const attrs = Array.isArray(item.attributes) ? item.attributes : [];
+  const attrsAllText = attrs.map((a) => `${a.name}: ${a.value}`).join("\n");
   const attrsForDefect = attrs
     .filter((a) => a.value !== "なし")
     .map((a) => `${a.name}: ${a.value}`)
     .join("\n");
   const info = extractItemInfo(`${item.name || ""}\n${rawDesc}\n${attrsForDefect}`, { defectsText });
-  const metaParts = [];
-  if (info.batteryPercent !== null) metaParts.push(`🔋 Pin ${info.batteryPercent}%`);
-  if (info.defects.length > 0) metaParts.push(`⚠️ ${info.defects.map((d) => d.label).join(", ")}`);
-  const metaLine = metaParts.length ? `\n${metaParts.join(" ｜ ")}` : "";
-  const attrLine = attrs.length
-    ? `\n📋 ${escapeHtml(attrs.map((a) => `${a.name}: ${a.value}`).join(" ｜ "))}`
-    : "";
+  const storageInfo = info.storage || extractItemInfo(attrsAllText, { defectsText }).storage;
+
+  const topParts = [];
+  if (isVip || item.isVip) topParts.push("⭐VIP");
+  topParts.push(`<b>${price}</b>`);
+  if (info.batteryPercent !== null) topParts.push(`🔋${info.batteryPercent}%`);
+  if (storageInfo) topParts.push(`💾${storageInfo}`);
+  if (info.defects.length > 0) topParts.push(`⚠️${info.defects.map((d) => d.label).join(", ")}`);
+  if (name) topParts.push(name);
+  const topLine = topParts.join(" | ");
+
   const clippedDesc =
     rawDesc.length > MAX_DESCRIPTION_LEN ? `${rawDesc.slice(0, MAX_DESCRIPTION_LEN)}…` : rawDesc;
   const descBlock = clippedDesc ? `\n📝 ${escapeHtml(clippedDesc)}\n` : "\n";
   return (
-    `🔔 <b>${watchLabel}</b>\n` +
-    `${name}\n` +
-    `💰 ${price} ｜ 🏷 ${cond}\n` +
-    `⏱ đăng ${ageMin} phút trước` +
-    metaLine +
-    attrLine +
+    `${topLine}\n` +
+    `🏷 ${cond} | ⏱ ${ageMin}p` +
     descBlock +
     itemUrl
   );
@@ -79,12 +79,16 @@ export function alertKeyboard(item) {
   return [[{ text: "📱 Mở trên Mercari", url: `https://jp.mercari.com/item/${item.id}` }]];
 }
 
-/** Build inline keyboard with a Block seller button when sellerId is available. */
-export function blockSellerKeyboard(item) {
-  const sellerId = String(item?.sellerId || "").trim();
+/** Build inline keyboard with Save/Remove VIP seller and Block seller buttons. */
+export function blockSellerKeyboard(item, { isVip = false } = {}) {
+  const sellerId = String(item?.sellerId || item?.shopId || "").trim().slice(0, 24);
   if (!sellerId) return undefined;
-  const itemId = String(item?.id || "").slice(0, 24);
-  return [[{ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` }]];
+  const itemId = String(item?.id || "").slice(0, 22);
+  const vipBtn = isVip
+    ? { text: "⭐ Bỏ lưu Seller", callback_data: `unvip_seller:${sellerId}` }
+    : { text: "⭐ Lưu Seller", callback_data: `vip_seller:${sellerId}:${itemId}` };
+  const blockBtn = { text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` };
+  return [[vipBtn, blockBtn]];
 }
 
 export function buildAuthorizedChecker(authorizedIdsEnv) {

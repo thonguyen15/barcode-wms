@@ -1,0 +1,181 @@
+import { matchesDescriptionFilter } from "./description_filter.mjs";
+import { sendAlertMessage } from "./telegram.mjs";
+import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
+
+const WATCH_FILTER_TTL_MS = 10000;
+
+function splitCsvKeywords(raw) {
+  return String(raw || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Create the item enrichment, filtering, and Telegram alert dispatcher. */
+export function createAlertDispatcher({
+  store,
+  settings,
+  getTelegram,
+  subscribers,
+  blockedSellers,
+  vipSellers,
+  fetchItemDetail,
+  log = () => {},
+}) {
+  let watchFilterCache = new Map();
+  let watchFilterLoadedAt = 0;
+
+  function alertRecipients() {
+    const ids = new Set(subscribers);
+    const primary = settings.get("alert_chat_id");
+    if (primary) ids.add(primary);
+    return [...ids];
+  }
+
+  async function getWatchFilter(watchId) {
+    if (!watchId) return { includeKeywords: [], excludeKeywords: [] };
+    const nowMs = Date.now();
+    if (nowMs - watchFilterLoadedAt > WATCH_FILTER_TTL_MS) {
+      try {
+        const all = await store.getAllSettings();
+        const next = new Map();
+        for (const [k, v] of Object.entries(all)) {
+          if (!k.startsWith("watch_filter:")) continue;
+          try {
+            const parsed = JSON.parse(v);
+            next.set(k.slice("watch_filter:".length), {
+              includeKeywords: splitCsvKeywords(parsed.include),
+              excludeKeywords: splitCsvKeywords(parsed.exclude),
+            });
+          } catch {}
+        }
+        watchFilterCache = next;
+        watchFilterLoadedAt = nowMs;
+      } catch {}
+    }
+    return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [] };
+  }
+
+  async function enrichAndFilterItem(item, { watchId, includeKeywords, excludeKeywords, aliasesText, defectsText, countryCode, needDetail }) {
+    const sellerId = String(item?.sellerId || item?.shopId || "").trim();
+    if (sellerId && blockedSellers.has(sellerId)) {
+      log({ level: "info", msg: "alert_blocked_seller", watchId, itemId: item.id, sellerId });
+      return null;
+    }
+    if (excludeKeywords.length > 0) {
+      const titleCheck = matchesDescriptionFilter({
+        name: item.name,
+        description: "",
+        excludeKeywords,
+        aliasesText,
+        defectsText,
+      });
+      if (!titleCheck.matched) {
+        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: titleCheck.reason });
+        return null;
+      }
+    }
+    let description = item.description || "";
+    let attributes = Array.isArray(item.attributes) ? item.attributes : [];
+    if (!description && item.id && needDetail) {
+      try {
+        const detail = await fetchItemDetail(item.id, { countryCode });
+        description = detail.description;
+        attributes = detail.attributes;
+      } catch (err) {
+        log({ level: "warn", msg: "fetch_detail_failed", itemId: item.id, err: err.message });
+      }
+    }
+    const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
+    if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
+      const check = matchesDescriptionFilter({
+        name: item.name,
+        description: `${description}\n${attrText}`,
+        includeKeywords,
+        excludeKeywords,
+        aliasesText,
+        defectsText,
+      });
+      if (!check.matched) {
+        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
+        return null;
+      }
+    }
+    const isVip = Boolean(item.isVip || (sellerId && vipSellers.has(sellerId)));
+    return { ...item, description, attributes, isVip };
+  }
+
+  async function alert(watch, items) {
+    const { includeKeywords, excludeKeywords } = watch.isVipWatch
+      ? { includeKeywords: [], excludeKeywords: [] }
+      : await getWatchFilter(watch.id);
+    const aliasesText = settings.get("normalize_aliases") ?? undefined;
+    const defectsText = settings.get("defect_keywords") ?? undefined;
+    const countryCode = settings.get("country_code") || undefined;
+    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0;
+    const needDetail = items.length === 1 || hasFilter;
+
+    const results = await Promise.all(
+      items.map((item) =>
+        enrichAndFilterItem(item, {
+          watchId: watch.id,
+          includeKeywords,
+          excludeKeywords,
+          aliasesText,
+          defectsText,
+          countryCode,
+          needDetail,
+        }),
+      ),
+    );
+    const enrichedItems = results.filter(Boolean);
+    if (!enrichedItems.length) return { ok: true, mode: "filtered" };
+
+    let payload;
+    if (enrichedItems.length > 1) {
+      const prefix = watch.isVipWatch ? "⭐VIP " : "🔔 ";
+      const lines = enrichedItems.map(
+        (it) => `${it.isVip ? "⭐ " : ""}${escapeHtml(it.name)} — ¥${Number(it.price)} ${itemDeepLink(it.id)}`,
+      );
+      payload = { text: `${prefix}${escapeHtml(watch.name)}: ${enrichedItems.length} item mới\n${lines.join("\n")}` };
+    } else {
+      const item = enrichedItems[0];
+      payload = {
+        text: formatAlert(item, watch.name, { defectsText, isVip: item.isVip }),
+        keyboard: blockSellerKeyboard(item, { isVip: item.isVip }),
+        photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
+      };
+    }
+    const recipients = alertRecipients();
+    if (!recipients.length) return { ok: false, mode: "failed", description: "no recipients" };
+    const telegram = getTelegram();
+    const primaryId = String(settings.get("alert_chat_id"));
+    let primaryRes = { ok: false, mode: "failed", description: "no recipients" };
+    let firstOk = null;
+    const sendResults = await Promise.all(
+      recipients.map(async (chatId) => ({ chatId, res: await sendAlertMessage(telegram, { ...payload, chatId }) })),
+    );
+    for (const { chatId, res } of sendResults) {
+      if (!res.ok) {
+        log({ level: "warn", msg: "alert_send_rejected", watchId: watch.id, chatId, mode: res.mode, description: res.description });
+      } else if (!firstOk) {
+        firstOk = res;
+      }
+      if (String(chatId) === primaryId) primaryRes = res;
+    }
+    return firstOk || primaryRes;
+  }
+
+  async function alertError(watch, err) {
+    const res = await sendAlertMessage(getTelegram(), {
+      chatId: settings.get("alert_chat_id"),
+      text: `⚠️ Watch "${watch.name}" lỗi: ${String(err.message).slice(0, 200)}`,
+      plain: true,
+    });
+    if (!res.ok) {
+      log({ level: "warn", msg: "alert_error_rejected", watchId: watch.id, mode: res.mode, description: res.description });
+    }
+  }
+
+  return { alert, alertError };
+}

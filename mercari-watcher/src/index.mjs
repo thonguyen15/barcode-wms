@@ -1,16 +1,15 @@
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 import { createTursoClient, createStore } from "./store.mjs";
 import { searchMercari, parseMercariSearchUrl, fetchItemDetail } from "./mercari.mjs";
-import { matchesDescriptionFilter } from "./description_filter.mjs";
 import { createPoller } from "./poller.mjs";
+import { createVipPoller } from "./vip_poller.mjs";
+import { createAlertDispatcher } from "./alert_dispatch.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
-import { createTelegram, sendAlertMessage } from "./telegram.mjs";
+import { createTelegram } from "./telegram.mjs";
 import {
   handleCommand,
   buildAuthorizedChecker,
-  formatAlert,
-  itemDeepLink,
-  blockSellerKeyboard,
   escapeHtml,
   buildMenuKeyboard,
   BTN_START,
@@ -39,6 +38,10 @@ let telegramLastError = null;
 let isAuthorizedUser = () => false;
 let pollGen = 0;
 
+const subscribers = new Set();
+const blockedSellers = new Set();
+const vipSellers = new Set();
+
 function rebuildTelegram() {
   const token = settings.get("telegram_bot_token");
   telegram = token ? createTelegram(token) : null;
@@ -52,168 +55,16 @@ function searchMercariWithSettings(condition, opts = {}) {
   return searchMercari(condition, { ...opts, countryCode: settings.get("country_code") || undefined });
 }
 
-const subscribers = new Set();
-const blockedSellers = new Set();
-
-function alertRecipients() {
-  const ids = new Set(subscribers);
-  const primary = settings.get("alert_chat_id");
-  if (primary) ids.add(primary);
-  return [...ids];
-}
-
-const WATCH_FILTER_TTL_MS = 10000;
-let watchFilterCache = new Map();
-let watchFilterLoadedAt = 0;
-
-function splitCsvKeywords(raw) {
-  return String(raw || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-async function getWatchFilter(watchId) {
-  const nowMs = Date.now();
-  if (nowMs - watchFilterLoadedAt > WATCH_FILTER_TTL_MS) {
-    try {
-      const all = await store.getAllSettings();
-      const next = new Map();
-      for (const [k, v] of Object.entries(all)) {
-        if (!k.startsWith("watch_filter:")) continue;
-        try {
-          const parsed = JSON.parse(v);
-          next.set(k.slice("watch_filter:".length), {
-            includeKeywords: splitCsvKeywords(parsed.include),
-            excludeKeywords: splitCsvKeywords(parsed.exclude),
-          });
-        } catch {}
-      }
-      watchFilterCache = next;
-      watchFilterLoadedAt = nowMs;
-    } catch {}
-  }
-  return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [] };
-}
-
-async function enrichAndFilterItem(item, { watchId, includeKeywords, excludeKeywords, aliasesText, defectsText, countryCode, needDetail }) {
-  const sellerId = String(item?.sellerId || "").trim();
-  if (sellerId && blockedSellers.has(sellerId)) {
-    log({ level: "info", msg: "alert_blocked_seller", watchId, itemId: item.id, sellerId });
-    return null;
-  }
-  if (excludeKeywords.length > 0) {
-    const titleCheck = matchesDescriptionFilter({
-      name: item.name,
-      description: "",
-      excludeKeywords,
-      aliasesText,
-      defectsText,
-    });
-    if (!titleCheck.matched) {
-      log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: titleCheck.reason });
-      return null;
-    }
-  }
-  let description = item.description || "";
-  let attributes = Array.isArray(item.attributes) ? item.attributes : [];
-  if (!description && item.id && needDetail) {
-    try {
-      const detail = await fetchItemDetail(item.id, { countryCode });
-      description = detail.description;
-      attributes = detail.attributes;
-    } catch (err) {
-      log({ level: "warn", msg: "fetch_detail_failed", itemId: item.id, err: err.message });
-    }
-  }
-  const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
-  if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
-    const check = matchesDescriptionFilter({
-      name: item.name,
-      description: `${description}\n${attrText}`,
-      includeKeywords,
-      excludeKeywords,
-      aliasesText,
-      defectsText,
-    });
-    if (!check.matched) {
-      log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
-      return null;
-    }
-  }
-  return description || attributes.length ? { ...item, description, attributes } : item;
-}
-
-async function alert(watch, items) {
-  const { includeKeywords, excludeKeywords } = await getWatchFilter(watch.id);
-  const aliasesText = settings.get("normalize_aliases") ?? undefined;
-  const defectsText = settings.get("defect_keywords") ?? undefined;
-  const countryCode = settings.get("country_code") || undefined;
-  const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0;
-  const needDetail = items.length === 1 || hasFilter;
-
-  const results = await Promise.all(
-    items.map((item) =>
-      enrichAndFilterItem(item, {
-        watchId: watch.id,
-        includeKeywords,
-        excludeKeywords,
-        aliasesText,
-        defectsText,
-        countryCode,
-        needDetail,
-      }),
-    ),
-  );
-  const enrichedItems = results.filter(Boolean);
-
-  if (!enrichedItems.length) {
-    return { ok: true, mode: "filtered" };
-  }
-
-  let payload;
-  if (enrichedItems.length > 1) {
-    const lines = enrichedItems.map(
-      (it) => `${escapeHtml(it.name)} — ¥${Number(it.price)} ${itemDeepLink(it.id)}`,
-    );
-    payload = { text: `🔔 ${escapeHtml(watch.name)}: ${enrichedItems.length} item mới\n${lines.join("\n")}` };
-  } else {
-    const item = enrichedItems[0];
-    payload = {
-      text: formatAlert(item, watch.name, { defectsText }),
-      keyboard: blockSellerKeyboard(item),
-      photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
-    };
-  }
-  const recipients = alertRecipients();
-  if (!recipients.length) return { ok: false, mode: "failed", description: "no recipients" };
-  const primaryId = String(settings.get("alert_chat_id"));
-  let primaryRes = { ok: false, mode: "failed", description: "no recipients" };
-  let firstOk = null;
-  const sendResults = await Promise.all(
-    recipients.map(async (chatId) => ({ chatId, res: await sendAlertMessage(telegram, { ...payload, chatId }) })),
-  );
-  for (const { chatId, res } of sendResults) {
-    if (!res.ok) {
-      log({ level: "warn", msg: "alert_send_rejected", watchId: watch.id, chatId, mode: res.mode, description: res.description });
-    } else if (!firstOk) {
-      firstOk = res;
-    }
-    if (String(chatId) === primaryId) primaryRes = res;
-  }
-  return firstOk || primaryRes;
-}
-
-async function alertError(watch, err) {
-  const res = await sendAlertMessage(telegram, {
-    chatId: settings.get("alert_chat_id"),
-    text: `⚠️ Watch "${watch.name}" lỗi: ${String(err.message).slice(0, 200)}`,
-    plain: true,
-  });
-  if (!res.ok) {
-    log({ level: "warn", msg: "alert_error_rejected", watchId: watch.id, mode: res.mode, description: res.description });
-  }
-}
+const { alert, alertError } = createAlertDispatcher({
+  store,
+  settings,
+  getTelegram: () => telegram,
+  subscribers,
+  blockedSellers,
+  vipSellers,
+  fetchItemDetail,
+  log,
+});
 
 const isInQuietHours = createQuietHoursChecker(settings.get);
 
@@ -228,6 +79,16 @@ const poller = createPoller({
   getTelegramLastError: () => telegramLastError,
   getPollMinSec: () => Number(settings.get("poll_min_sec")) || 5,
   getPollMaxSec: () => Number(settings.get("poll_max_sec")) || 15,
+  isQuietHour: isInQuietHours,
+});
+
+const vipPoller = createVipPoller({
+  store,
+  searchMercari: searchMercariWithSettings,
+  getVipSellers: () => vipSellers,
+  alert,
+  log,
+  getFreshWindowMin: () => Number(settings.get("fresh_window_min")) || 15,
   isQuietHour: isInQuietHours,
 });
 
@@ -247,6 +108,122 @@ async function seedEnvWatches() {
       log({ level: "error", msg: "seed_watch_failed", url, err: err.message });
     }
   }
+}
+
+async function handleSellerCallback(cb) {
+  const cbUserId = cb.from?.id;
+  const cbChatId = cb.message?.chat?.id;
+  if (!isAuthorizedUser(cbUserId)) {
+    await telegram.answerCallbackQuery({
+      callback_query_id: cb.id,
+      text: "Chỉ admin mới có quyền thực hiện thao tác này.",
+      show_alert: true,
+    });
+    return;
+  }
+  const parts = cb.data.split(":");
+  const action = parts[0];
+  const sellerId = parts[1];
+  const itemId = parts[2] || "";
+  if (!sellerId) return;
+
+  if (action === "block_seller") {
+    await store.blockSeller({ sellerId, itemId, blockedBy: cbUserId });
+    blockedSellers.add(sellerId);
+    if (vipSellers.has(sellerId)) {
+      await store.removeVipSeller(sellerId);
+      vipSellers.delete(sellerId);
+    }
+    await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `🚫 Đã block người bán ${sellerId}` });
+    if (cbChatId) {
+      await telegram.sendMessage({
+        chat_id: cbChatId,
+        text: `🚫 Đã block người bán <code>${escapeHtml(sellerId)}</code> (từ item ${escapeHtml(itemId)}).\nGửi <code>/unblock ${escapeHtml(sellerId)}</code> để bỏ chặn.`,
+        parse_mode: "HTML",
+        reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+      });
+    }
+    log({ level: "info", msg: "seller_blocked", sellerId, itemId, by: cbUserId });
+    return;
+  }
+
+  if (action === "vip_seller") {
+    await store.addVipSeller({ sellerId, itemId, addedBy: cbUserId });
+    vipSellers.add(sellerId);
+    if (blockedSellers.has(sellerId)) {
+      await store.unblockSeller(sellerId);
+      blockedSellers.delete(sellerId);
+    }
+    await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `⭐ Đã lưu Seller ${sellerId}` });
+    if (cbChatId) {
+      await telegram.sendMessage({
+        chat_id: cbChatId,
+        text: `⭐ Đã thêm Seller ruột <code>${escapeHtml(sellerId)}</code> (quét gộp 15s/lần).\nGửi <code>/unvip ${escapeHtml(sellerId)}</code> để bỏ lưu.`,
+        parse_mode: "HTML",
+        reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+      });
+    }
+    log({ level: "info", msg: "vip_seller_added", sellerId, itemId, by: cbUserId });
+    return;
+  }
+
+  if (action === "unvip_seller") {
+    await store.removeVipSeller(sellerId);
+    vipSellers.delete(sellerId);
+    await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `Đã bỏ lưu Seller ${sellerId}` });
+    if (cbChatId) {
+      await telegram.sendMessage({
+        chat_id: cbChatId,
+        text: `✅ Đã bỏ lưu Seller <code>${escapeHtml(sellerId)}</code>.`,
+        parse_mode: "HTML",
+        reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+      });
+    }
+    log({ level: "info", msg: "vip_seller_removed", sellerId, by: cbUserId });
+  }
+}
+
+async function handleAdminSellerCommands(text, chatId, userId) {
+  const send = (replyText) =>
+    telegram.sendMessage({
+      chat_id: chatId,
+      text: replyText,
+      reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+    });
+  if (text === "/blocked") {
+    const list = [...blockedSellers];
+    await send(list.length ? `🚫 Danh sách seller đang block (${list.length}):\n${list.join("\n")}` : "Chưa block người bán nào.");
+    return true;
+  }
+  if (text.startsWith("/unblock ")) {
+    const sellerId = text.slice("/unblock ".length).trim();
+    const ok = sellerId ? await store.unblockSeller(sellerId) : false;
+    if (ok) blockedSellers.delete(sellerId);
+    await send(ok ? `✅ Đã bỏ block người bán ${sellerId}.` : `Không tìm thấy người bán ${sellerId} trong danh sách block.`);
+    return true;
+  }
+  if (text === "/vips") {
+    const list = [...vipSellers];
+    await send(list.length ? `⭐ Danh sách Seller ruột (${list.length}):\n${list.join("\n")}` : "Chưa lưu Seller ruột nào.");
+    return true;
+  }
+  if (text.startsWith("/vip ")) {
+    const sellerId = text.slice("/vip ".length).trim();
+    if (!sellerId) return false;
+    await store.addVipSeller({ sellerId, addedBy: userId });
+    vipSellers.add(sellerId);
+    blockedSellers.delete(sellerId);
+    await send(`⭐ Đã thêm Seller ruột ${sellerId} (quét gộp 15s/lần).`);
+    return true;
+  }
+  if (text.startsWith("/unvip ")) {
+    const sellerId = text.slice("/unvip ".length).trim();
+    const ok = sellerId ? await store.removeVipSeller(sellerId) : false;
+    if (ok) vipSellers.delete(sellerId);
+    await send(ok ? `✅ Đã bỏ lưu Seller ruột ${sellerId}.` : `Không tìm thấy ${sellerId} trong danh sách Seller ruột.`);
+    return true;
+  }
+  return false;
 }
 
 async function pollTelegramLoop(gen) {
@@ -270,35 +247,8 @@ async function pollTelegramLoop(gen) {
       for (const update of res.result) {
         offset = update.update_id + 1;
         const cb = update.callback_query;
-        if (cb && cb.data && cb.data.startsWith("block_seller:")) {
-          const cbUserId = cb.from?.id;
-          const cbChatId = cb.message?.chat?.id;
-          if (!isAuthorizedUser(cbUserId)) {
-            await telegram.answerCallbackQuery({
-              callback_query_id: cb.id,
-              text: "Chỉ admin mới có quyền block người bán.",
-              show_alert: true,
-            });
-            continue;
-          }
-          const [, sellerId, itemId] = cb.data.split(":");
-          if (sellerId) {
-            await store.blockSeller({ sellerId, itemId, blockedBy: cbUserId });
-            blockedSellers.add(sellerId);
-            await telegram.answerCallbackQuery({
-              callback_query_id: cb.id,
-              text: `🚫 Đã block người bán ${sellerId}`,
-            });
-            if (cbChatId) {
-              await telegram.sendMessage({
-                chat_id: cbChatId,
-                text: `🚫 Đã block người bán <code>${escapeHtml(sellerId)}</code> (từ item ${escapeHtml(itemId || "")}).\nGửi <code>/unblock ${escapeHtml(sellerId)}</code> để bỏ chặn.`,
-                parse_mode: "HTML",
-                reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-              });
-            }
-            log({ level: "info", msg: "seller_blocked", sellerId, itemId, by: cbUserId });
-          }
+        if (cb && cb.data && /^(?:block_seller|vip_seller|unvip_seller):/.test(cb.data)) {
+          await handleSellerCallback(cb);
           continue;
         }
         const msg = update.message;
@@ -339,26 +289,7 @@ async function pollTelegramLoop(gen) {
           if (!hint.ok) log({ level: "warn", msg: "hint_failed", chatId, description: hint.description });
           continue;
         }
-        if (text === "/blocked") {
-          const list = [...blockedSellers];
-          await telegram.sendMessage({
-            chat_id: chatId,
-            text: list.length ? `🚫 Danh sách seller đang block (${list.length}):\n${list.join("\n")}` : "Chưa block người bán nào.",
-            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
-          });
-          continue;
-        }
-        if (text.startsWith("/unblock ")) {
-          const sellerId = text.slice("/unblock ".length).trim();
-          const ok = sellerId ? await store.unblockSeller(sellerId) : false;
-          if (ok) blockedSellers.delete(sellerId);
-          await telegram.sendMessage({
-            chat_id: chatId,
-            text: ok ? `✅ Đã bỏ block người bán ${sellerId}.` : `Không tìm thấy người bán ${sellerId} trong danh sách block.`,
-            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
-          });
-          continue;
-        }
+        if (await handleAdminSellerCommands(text, chatId, userId)) continue;
         const { reply } = await handleCommand({
           text: msg.text,
           userId,
@@ -386,11 +317,13 @@ function startTelegramLoop() {
   pollTelegramLoop(pollGen);
 }
 
+/** Build the health/status JSON payload for watches and VIP sellers. */
 export async function buildStatusJson(store, poller) {
   const status = poller.getStatus();
   const watches = await store.listWatches();
   return {
     alertedToday: status.alertedToday,
+    vipSellersCount: vipSellers.size,
     watches: watches.map((w) => {
       const live = status.watches.find((s) => s.id === w.id) || {};
       return {
@@ -407,6 +340,7 @@ export async function buildStatusJson(store, poller) {
   };
 }
 
+/** Start the local HTTP server exposing /healthz and /status. */
 export function startHealthServer({ buildStatus, apiKey: key = apiKey, port = healthPort, logger = log }) {
   const server = createServer(async (req, res) => {
     try {
@@ -458,11 +392,18 @@ async function main() {
   settings.start();
   await seedEnvWatches();
   try {
-    const blocked = await store.listBlockedSellers();
-    for (const id of blocked) blockedSellers.add(id);
+    for (const id of await store.listBlockedSellers()) blockedSellers.add(id);
     log({ level: "info", msg: "blocked_sellers_loaded", count: blockedSellers.size });
   } catch (err) {
     log({ level: "error", msg: "blocked_sellers_load_failed", err: err.message });
+  }
+  try {
+    const vips = await store.listVipSellers();
+    for (const id of vips) vipSellers.add(id);
+    vipPoller.markBaselined(vips);
+    log({ level: "info", msg: "vip_sellers_loaded", count: vipSellers.size });
+  } catch (err) {
+    log({ level: "error", msg: "vip_sellers_load_failed", err: err.message });
   }
   const alertCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   try {
@@ -474,10 +415,12 @@ async function main() {
   startHealthServer({ buildStatus: () => buildStatusJson(store, poller) });
   startTelegramLoop();
   poller.loop();
+  vipPoller.loop();
   pruneLoop();
   log({ level: "info", msg: "started", healthPort });
 }
 
+/** Periodically prune old seen items and alerts from the store. */
 export async function pruneLoop({ store: watchStore = store, logger = log, intervalMs = 24 * 60 * 60 * 1000 } = {}) {
   for (;;) {
     try {
@@ -498,10 +441,7 @@ export async function pruneLoop({ store: watchStore = store, logger = log, inter
   }
 }
 
-import { pathToFileURL } from "node:url";
-
 const isEntry = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isEntry) {
   main();
 }
-
