@@ -5,7 +5,7 @@ export function createTelegram(token, { fetchImpl = fetch } = {}) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout((payload.timeout || 0) + 15000),
+      signal: AbortSignal.timeout((payload.timeout || 0) * 1000 + 15000),
     });
     const text = await res.text();
     let body = null;

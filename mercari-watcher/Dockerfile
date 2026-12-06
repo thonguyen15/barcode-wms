@@ -7,6 +7,8 @@ RUN npm ci --omit=dev
 
 COPY src ./src
 
+ENV NODE_OPTIONS="--dns-result-order=ipv4first --no-network-family-autoselection"
+
 USER node
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
