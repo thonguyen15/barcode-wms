@@ -1,6 +1,6 @@
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
-const DEFAULT_MODEL = "llama-3.1-8b-instant";
-const TIMEOUT_MS = 2200;
+const DEFAULT_MODEL = "openai/gpt-oss-20b";
+const TIMEOUT_MS = 3000;
 const MIN_DESC_LEN = 25;
 const MAX_INPUT_CHARS = 1200;
 
@@ -43,7 +43,8 @@ export async function summarizeDescription({
       body: JSON.stringify({
         model,
         temperature: 0.1,
-        max_tokens: 120,
+        max_tokens: 220,
+        reasoning_effort: "low",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userContent },
@@ -53,7 +54,8 @@ export async function summarizeDescription({
     });
     if (!res.ok) return "";
     const data = await res.json();
-    const text = String(data?.choices?.[0]?.message?.content || "").trim();
+    const raw = String(data?.choices?.[0]?.message?.content || "");
+    const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     return text.replace(/\n{3,}/g, "\n").slice(0, 260);
   } catch {
     return "";
