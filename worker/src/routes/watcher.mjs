@@ -127,6 +127,7 @@ async function readSettings(env) {
   const values = { ...SETTINGS_DEFAULTS };
   for (const row of rows) {
     if (row.key === "telegram_bot_token") values.botToken = row.value;
+    else if (row.key === "groq_api_key") values.groqApiKey = row.value;
     else values[row.key] = row.value;
   }
   return values;
@@ -137,6 +138,8 @@ function settingsResponse(values) {
   return {
     botTokenMasked: maskSecret(values.botToken),
     botTokenSet: Boolean(values.botToken),
+    groqApiKeyMasked: maskSecret(values.groqApiKey),
+    groqApiKeySet: Boolean(values.groqApiKey),
     alertChatId: values.alert_chat_id,
     adminUserIds: values.admin_user_ids,
     vipGroupChatId: values.vip_group_chat_id,
@@ -171,6 +174,15 @@ watcherRoutes.put("/watcher/settings", async (c) => {
       return c.json({ error: "botToken" }, 400);
     }
     updates.push(["telegram_bot_token", body.botToken]);
+  }
+  if (body.clearGroqApiKey === true) {
+    updates.push(["groq_api_key", ""]);
+  } else if (typeof body.groqApiKey === "string" && body.groqApiKey.trim()) {
+    const key = body.groqApiKey.trim();
+    if (!/^gsk_[A-Za-z0-9_-]{20,}$/.test(key)) {
+      return c.json({ error: "groqApiKey phải bắt đầu bằng gsk_..." }, 400);
+    }
+    updates.push(["groq_api_key", key]);
   }
   for (const [camel, isValid] of Object.entries(SETTINGS_VALIDATORS)) {
     const key = camel.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);

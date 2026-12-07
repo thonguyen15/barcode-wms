@@ -27,7 +27,7 @@ export function itemDeepLink(itemId, base = process.env.MERCARI_APP_LINK_BASE ||
   return `${String(base).replace(/\/+$/, "")}/${id}`;
 }
 
-export function formatAlert(item, watchName, { defectsText, isVip = false, titleAbbreviations } = {}) {
+export function formatAlert(item, watchName, { defectsText, isVip = false, titleAbbreviations, summary = "" } = {}) {
   const price = `¥${Number(item.price || 0).toLocaleString("ja-JP")}`;
   const ageMin = Math.max(0, Math.round((Date.now() / 1000 - Number(item.created)) / 60));
   const cond = conditionName(item.itemConditionId);
@@ -56,9 +56,14 @@ export function formatAlert(item, watchName, { defectsText, isVip = false, title
   if (name) topParts.push(name);
   const topLine = topParts.join(" | ");
 
+  const cleanSummary = String(summary || "").trim();
   const clippedDesc =
     rawDesc.length > MAX_DESCRIPTION_LEN ? `${rawDesc.slice(0, MAX_DESCRIPTION_LEN)}…` : rawDesc;
-  const descBlock = clippedDesc ? `\n📝 ${escapeHtml(clippedDesc)}\n` : "\n";
+  const descBlock = cleanSummary
+    ? `\n🤖 ${escapeHtml(cleanSummary)}\n`
+    : clippedDesc
+      ? `\n📝 ${escapeHtml(clippedDesc)}\n`
+      : "\n";
   return (
     `${topLine}\n` +
     `🏷 ${cond} | ⏱ ${ageMin}p` +

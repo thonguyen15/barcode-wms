@@ -48,6 +48,9 @@ export const DEFAULT_TITLE_ABBREVIATIONS_TEXT = [
   "macbook air=MBA",
   "macbook=MB",
   "マックブック=MB",
+  "アイパッド=iPad",
+  "アイフォーン=iPhone",
+  "アイフォン=iPhone",
   "apple pencil=Pencil",
   "アップルペンシル=Pencil",
   "magic keyboard=MK",
@@ -150,10 +153,10 @@ export function shortenTitle(title, abbreviationsText, { stripBattery = false } 
   return s.replace(/\s+/g, " ").trim();
 }
 
-/** Parse newline-separated `from=to` alias rules into regex pairs. */
+/** Parse newline-separated `from=to` alias rules into regex pairs (longest match first). */
 export function parseAliasesText(text) {
   const raw = typeof text === "string" ? text : DEFAULT_ALIASES_TEXT;
-  const rules = [];
+  const entries = [];
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -162,9 +165,10 @@ export function parseAliasesText(text) {
     const from = trimmed.slice(0, eq).trim().normalize("NFKC").toLowerCase();
     const to = trimmed.slice(eq + 1).trim().normalize("NFKC").toLowerCase();
     if (!from) continue;
-    rules.push([new RegExp(escapeRegExp(from), "g"), ` ${to} `]);
+    entries.push({ from, to });
   }
-  return rules;
+  entries.sort((a, b) => b.from.length - a.from.length);
+  return entries.map(({ from, to }) => [new RegExp(escapeRegExp(from), "g"), to ? ` ${to} ` : " "]);
 }
 
 /** Parse newline-separated `keyword=label` defect rules. */

@@ -19,6 +19,7 @@ export const SETTINGS_KEYS = [
   "normalize_aliases",
   "defect_keywords",
   "title_abbreviations",
+  "groq_api_key",
 ];
 
 const DEFAULTS = {
@@ -58,6 +59,7 @@ const ENV_SOURCES = {
   normalize_aliases: [],
   defect_keywords: [],
   title_abbreviations: [],
+  groq_api_key: ["GROQ_API_KEY"],
 };
 
 export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 10000 }) {

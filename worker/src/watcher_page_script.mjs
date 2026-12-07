@@ -55,6 +55,7 @@ async function loadStatus() {
 async function loadSettings() {
   const s = await api("/api/watcher/settings");
   $("botToken").placeholder = s.botTokenSet ? \`\${s.botTokenMasked} (bỏ trống để giữ)\` : "chưa có";
+  $("groqApiKey").placeholder = s.groqApiKeySet ? \`\${s.groqApiKeyMasked} (bỏ trống để giữ)\` : "gsk_... (chưa bật)";
   $("alertChatId").value = s.alertChatId || "";
   $("adminUserIds").value = s.adminUserIds || "";
   $("vipGroupChatId").value = s.vipGroupChatId || "";
@@ -68,7 +69,6 @@ async function loadSettings() {
   $("quietHoursStart").value = s.quietHoursStart || "";
   $("quietHoursEnd").value = s.quietHoursEnd || "";
   $("quietTimezone").value = s.quietTimezone || "";
-  $("normalizeAliases").value = s.normalizeAliases || "";
   $("defectKeywords").value = s.defectKeywords || "";
   $("titleAbbreviations").value = s.titleAbbreviations || "";
 }
@@ -89,11 +89,11 @@ $("settingsForm").addEventListener("submit", async (e) => {
       quietHoursStart: $("quietHoursStart").value,
       quietHoursEnd: $("quietHoursEnd").value,
       quietTimezone: $("quietTimezone").value,
-      normalizeAliases: $("normalizeAliases").value,
       defectKeywords: $("defectKeywords").value,
       titleAbbreviations: $("titleAbbreviations").value,
     };
     if ($("botToken").value) body.botToken = $("botToken").value;
+    if ($("groqApiKey").value.trim()) body.groqApiKey = $("groqApiKey").value.trim();
     const s = await api("/api/watcher/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -101,6 +101,8 @@ $("settingsForm").addEventListener("submit", async (e) => {
     });
     $("botToken").value = "";
     $("botToken").placeholder = s.botTokenSet ? \`\${s.botTokenMasked} (bỏ trống để giữ)\` : "chưa có";
+    $("groqApiKey").value = "";
+    $("groqApiKey").placeholder = s.groqApiKeySet ? \`\${s.groqApiKeyMasked} (bỏ trống để giữ)\` : "gsk_... (chưa bật)";
     $("settingsMsg").textContent = "";
     toast("Đã lưu cấu hình");
   } catch (err) {
@@ -248,7 +250,13 @@ async function loadSellers() {
   cachedSellers = await api("/api/watcher/sellers");
   renderSellers();
 }
-$("sellerSearch").addEventListener("input", renderSellers);
+$("sellerSearch").addEventListener("input", () => {
+  if ($("sellerSearch").value.trim()) {
+    $("blockedBox").open = true;
+    $("vipBox").open = true;
+  }
+  renderSellers();
+});
 $("addBlockedForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {

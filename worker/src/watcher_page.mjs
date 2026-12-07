@@ -29,6 +29,11 @@ button.ghost { background: #232a36; color: #c8d0dc; }
 button.danger { background: #5a2230; color: #ff9aae; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+details.seller-box { background: #121720; border: 1px solid #232a36; border-radius: 8px; padding: 10px 12px; }
+details.seller-box summary { cursor: pointer; font-size: 14px; font-weight: 600; list-style: none; display: flex; align-items: center; justify-content: space-between; user-select: none; }
+details.seller-box summary::after { content: "▸"; color: #8b94a3; font-size: 13px; }
+details.seller-box[open] summary::after { content: "▾"; }
+details.seller-box .seller-inner { margin-top: 10px; }
 .stat { background: #161b24; border: 1px solid #232a36; border-radius: 10px; padding: 14px 16px; }
 .stat .v { font-size: 26px; font-weight: 600; color: #7ab8ff; }
 .stat .v.bad { color: #ff7a92; }
@@ -69,6 +74,9 @@ tr:last-child td { border-bottom: none; }
       <label>Mật khẩu bot Telegram
         <input type="password" id="botToken" placeholder="" autocomplete="new-password">
       </label>
+      <label>Groq API Key (tóm tắt AI)
+        <input type="password" id="groqApiKey" placeholder="gsk_... (tùy chọn)" autocomplete="new-password">
+      </label>
       <label>Alert chat id
         <input type="text" id="alertChatId">
       </label>
@@ -108,14 +116,11 @@ tr:last-child td { border-bottom: none; }
       <label>Múi giờ nghỉ
         <input type="text" id="quietTimezone">
       </label>
-      <label class="full">Chuẩn hóa từ đồng nghĩa (mỗi dòng: từ_gốc=từ_chuẩn)
-        <textarea id="normalizeAliases" placeholder="アップルウォッチ=apple watch"></textarea>
+      <label class="full">Chuẩn hóa từ đồng nghĩa &amp; Thu gọn tiêu đề (mỗi dòng: từ_gốc=từ_rút_gọn, bỏ trống sau = để xóa)
+        <textarea id="titleAbbreviations" placeholder="apple watch=AW&#10;アップルウォッチ=AW&#10;ミッドナイト="></textarea>
       </label>
       <label class="full">Từ khóa cảnh báo lỗi / junk (mỗi dòng: từ_khóa=nhãn)
         <textarea id="defectKeywords" placeholder="ジャンク=ジャンク/Junk"></textarea>
-      </label>
-      <label class="full">Thu gọn tiêu đề thông báo Telegram (mỗi dòng: từ_gốc=từ_rút_gọn, bỏ trống sau = để xóa)
-        <textarea id="titleAbbreviations" placeholder="apple watch=AW"></textarea>
       </label>
       <button type="submit">Lưu</button>
       <button type="button" class="ghost" id="testBtn">Gửi tin nhắn thử</button>
@@ -152,28 +157,32 @@ tr:last-child td { border-bottom: none; }
   <section class="card">
     <input type="text" id="sellerSearch" placeholder="Tìm theo Seller ID..." style="width:280px;margin-bottom:14px">
     <div class="two-col">
-      <div>
-        <h3 style="margin:0 0 8px;font-size:14px;color:#ff9aae">🚫 Blocked Sellers (<span id="blockedCount">0</span>)</h3>
-        <form class="inline" id="addBlockedForm" style="margin-bottom:10px">
-          <input type="text" id="blockedInput" placeholder="Seller ID hoặc link profile" style="flex:1;min-width:180px">
-          <button type="submit" class="danger">Block</button>
-        </form>
-        <table>
-          <thead><tr><th>Seller ID</th><th>Thời gian</th><th></th></tr></thead>
-          <tbody id="blockedBody"></tbody>
-        </table>
-      </div>
-      <div>
-        <h3 style="margin:0 0 8px;font-size:14px;color:#ffd27d">⭐ VIP Sellers (<span id="vipCount">0</span>)</h3>
-        <form class="inline" id="addVipForm" style="margin-bottom:10px">
-          <input type="text" id="vipInput" placeholder="Seller ID hoặc link profile" style="flex:1;min-width:180px">
-          <button type="submit">Thêm VIP</button>
-        </form>
-        <table>
-          <thead><tr><th>Seller ID</th><th>Thời gian</th><th></th></tr></thead>
-          <tbody id="vipBody"></tbody>
-        </table>
-      </div>
+      <details class="seller-box" id="blockedBox">
+        <summary style="color:#ff9aae"><span>🚫 Blocked Sellers (<span id="blockedCount">0</span>)</span></summary>
+        <div class="seller-inner">
+          <form class="inline" id="addBlockedForm" style="margin-bottom:10px">
+            <input type="text" id="blockedInput" placeholder="Seller ID hoặc link profile" style="flex:1;min-width:180px">
+            <button type="submit" class="danger">Block</button>
+          </form>
+          <table>
+            <thead><tr><th>Seller ID</th><th>Thời gian</th><th></th></tr></thead>
+            <tbody id="blockedBody"></tbody>
+          </table>
+        </div>
+      </details>
+      <details class="seller-box" id="vipBox">
+        <summary style="color:#ffd27d"><span>⭐ VIP Sellers (<span id="vipCount">0</span>)</span></summary>
+        <div class="seller-inner">
+          <form class="inline" id="addVipForm" style="margin-bottom:10px">
+            <input type="text" id="vipInput" placeholder="Seller ID hoặc link profile" style="flex:1;min-width:180px">
+            <button type="submit">Thêm VIP</button>
+          </form>
+          <table>
+            <thead><tr><th>Seller ID</th><th>Thời gian</th><th></th></tr></thead>
+            <tbody id="vipBody"></tbody>
+          </table>
+        </div>
+      </details>
     </div>
   </section>
 
