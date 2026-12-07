@@ -96,18 +96,12 @@ export function extractSellerIdsFromText(text) {
   return [...found];
 }
 
-/** Build inline keyboard with Price Watch and Block Seller buttons. */
+/** Build inline keyboard with Block Seller button. */
 export function blockSellerKeyboard(item) {
-  const row = [];
-  const itemId = String(item?.id || "").trim().slice(0, 32);
-  if (/^m\d{5,}$/i.test(itemId)) {
-    row.push({ text: "📉 Theo dõi giá", callback_data: `price_watch:${itemId}` });
-  }
   const sellerId = String(item?.sellerId || item?.shopId || "").trim().slice(0, 24);
-  if (sellerId) {
-    row.push({ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId.slice(0, 22)}` });
-  }
-  return row.length ? [row] : undefined;
+  if (!sellerId) return undefined;
+  const itemId = String(item?.id || "").trim().slice(0, 22);
+  return [[{ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` }]];
 }
 
 export function buildAuthorizedChecker(authorizedIdsEnv) {

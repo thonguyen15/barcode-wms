@@ -231,9 +231,10 @@ function parseFilterJson(raw) {
     return {
       includeKeywords: typeof obj.include === "string" ? obj.include : "",
       excludeKeywords: typeof obj.exclude === "string" ? obj.exclude : "",
+      priceRules: typeof obj.priceRules === "string" ? obj.priceRules : "",
     };
   } catch {
-    return { includeKeywords: "", excludeKeywords: "" };
+    return { includeKeywords: "", excludeKeywords: "", priceRules: "" };
   }
 }
 
@@ -249,11 +250,12 @@ async function readWatchFilters(env) {
   return map;
 }
 
-async function saveWatchFilter(env, id, includeKeywords, excludeKeywords, user) {
+async function saveWatchFilter(env, id, includeKeywords, excludeKeywords, priceRules, user) {
   const key = `watch_filter:${id}`;
   const value = JSON.stringify({
     include: String(includeKeywords ?? "").trim(),
     exclude: String(excludeKeywords ?? "").trim(),
+    priceRules: String(priceRules ?? "").trim(),
   });
   await getDb(env).execute({
     sql: `INSERT INTO mercari_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
@@ -273,7 +275,7 @@ watcherRoutes.get("/watcher/watches", async (c) => {
   return c.json({
     rows: rows.map((row) => {
       const id = Number(row.id);
-      const f = filters.get(id) || { includeKeywords: "", excludeKeywords: "" };
+      const f = filters.get(id) || { includeKeywords: "", excludeKeywords: "", priceRules: "" };
       return {
         id,
         name: row.name,
@@ -286,6 +288,7 @@ watcherRoutes.get("/watcher/watches", async (c) => {
         createdAt: row.created_at,
         includeKeywords: f.includeKeywords,
         excludeKeywords: f.excludeKeywords,
+        priceRules: f.priceRules,
       };
     }),
   });
@@ -321,8 +324,19 @@ watcherRoutes.post("/watcher/watches", async (c) => {
     args: [condition.keyword, body.url, paramsJson, now],
   });
   const newId = Number(rs.lastInsertRowid);
-  if (typeof body.includeKeywords === "string" || typeof body.excludeKeywords === "string") {
-    await saveWatchFilter(c.env, newId, body.includeKeywords || "", body.excludeKeywords || "", c.get("user"));
+  if (
+    typeof body.includeKeywords === "string" ||
+    typeof body.excludeKeywords === "string" ||
+    typeof body.priceRules === "string"
+  ) {
+    await saveWatchFilter(
+      c.env,
+      newId,
+      body.includeKeywords || "",
+      body.excludeKeywords || "",
+      body.priceRules || "",
+      c.get("user"),
+    );
   }
   return c.json({ ok: true, id: newId });
 });
@@ -333,7 +347,7 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
   const sets = [];
   const args = [];
   for (const key of Object.keys(body)) {
-    if (!["enabled", "intervalSec", "name", "includeKeywords", "excludeKeywords"].includes(key)) {
+    if (!["enabled", "intervalSec", "name", "includeKeywords", "excludeKeywords", "priceRules"].includes(key)) {
       return c.json({ error: `Trường không hợp lệ: ${key}` }, 400);
     }
   }
@@ -352,7 +366,10 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
     sets.push("name = ?");
     args.push(body.name);
   }
-  const hasFilterUpdate = typeof body.includeKeywords === "string" || typeof body.excludeKeywords === "string";
+  const hasFilterUpdate =
+    typeof body.includeKeywords === "string" ||
+    typeof body.excludeKeywords === "string" ||
+    typeof body.priceRules === "string";
   if (!sets.length && !hasFilterUpdate) return c.json({ error: "Không có trường nào để cập nhật" }, 400);
   if (sets.length) {
     args.push(id);
@@ -364,10 +381,11 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
   }
   if (hasFilterUpdate) {
     const existing = await readWatchFilters(c.env);
-    const cur = existing.get(Number(id)) || { includeKeywords: "", excludeKeywords: "" };
+    const cur = existing.get(Number(id)) || { includeKeywords: "", excludeKeywords: "", priceRules: "" };
     const nextInc = typeof body.includeKeywords === "string" ? body.includeKeywords : cur.includeKeywords;
     const nextExc = typeof body.excludeKeywords === "string" ? body.excludeKeywords : cur.excludeKeywords;
-    await saveWatchFilter(c.env, id, nextInc, nextExc, c.get("user"));
+    const nextPrice = typeof body.priceRules === "string" ? body.priceRules : cur.priceRules;
+    await saveWatchFilter(c.env, id, nextInc, nextExc, nextPrice, c.get("user"));
   }
   return c.json({ ok: true });
 });

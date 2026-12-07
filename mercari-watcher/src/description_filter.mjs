@@ -191,7 +191,9 @@ export function normalizeJapaneseProductText(input, { aliasesText } = {}) {
     s = s.replace(re, replacement);
   }
   s = s.replace(/第([一二三四五六七八九十])世代?/g, (_, k) => ` ${KANJI_NUMS[k] || k} `);
-  s = s.replace(/第\s*(\d{1,2})\s*世代?/g, " $1 ");
+  s = s.replace(/第?\s*(\d{1,2})\s*世代/g, " $1 ");
+  s = s.replace(/第\s*(\d{1,2})\b/g, " $1 ");
+  s = s.replace(/(\d{1,2}(?:\.\d)?)\s*インチ/g, " $1 ");
   s = s.replace(/(\d{1,2})\s*(?:st|nd|rd|th)(?:\s*gen(?:eration)?)?/g, " $1 ");
   s = s.replace(/gen(?:eration)?\s*(\d{1,2})/g, " $1 ");
   s = s.replace(/[()[\]{}（）【】「」『』/／・,、。:：\-_]+/g, " ");
@@ -227,12 +229,67 @@ export function extractItemInfo(input, { defectsText } = {}) {
   return { batteryPercent, storage, defects };
 }
 
+/** Parse newline/semicolon-separated conditional price rules like `ipad 9 < 30000`. */
+export function parsePriceRules(text, { aliasesText } = {}) {
+  const raw = String(text || "").trim();
+  if (!raw) return [];
+  const rules = [];
+  for (const part of raw.split(/[\r\n;]+/)) {
+    const line = part.trim();
+    if (!line) continue;
+    const m = line.match(/^(.+?)\s*(<=|<|=|:)\s*¥?\s*([\d,]+)\s*円?$/);
+    if (!m) continue;
+    const rawKw = m[1].trim();
+    const op = m[2] === "<" ? "<" : "<=";
+    const maxPrice = Number(m[3].replace(/,/g, ""));
+    if (!Number.isFinite(maxPrice) || maxPrice <= 0) continue;
+    if (rawKw === "*") {
+      rules.push({ rawKw, normKw: "*", tokens: [], isWildcard: true, op, maxPrice });
+      continue;
+    }
+    const normKw = normalizeJapaneseProductText(rawKw, { aliasesText });
+    const tokens = normKw.split(" ").filter(Boolean);
+    if (!tokens.length) continue;
+    rules.push({ rawKw, normKw, tokens, isWildcard: false, op, maxPrice });
+  }
+  return rules;
+}
+
+/** Check whether an item's price satisfies the most specific matching conditional price rule. */
+export function matchesPriceRules({ name = "", description = "", price = 0, priceRulesText = "", aliasesText } = {}) {
+  const rules = parsePriceRules(priceRulesText, { aliasesText });
+  if (!rules.length) return { matched: true, reason: null, rule: null };
+  const normalized = normalizeJapaneseProductText(`${name}\n${description}`, { aliasesText });
+  const padded = ` ${normalized} `;
+  let best = null;
+  for (const rule of rules) {
+    const isMatch = rule.isWildcard || rule.tokens.every((t) => padded.includes(` ${t} `));
+    if (!isMatch) continue;
+    if (
+      !best ||
+      (!rule.isWildcard && best.isWildcard) ||
+      rule.tokens.length > best.tokens.length ||
+      (rule.tokens.length === best.tokens.length && rule.normKw.length > best.normKw.length)
+    ) {
+      best = rule;
+    }
+  }
+  if (!best) return { matched: false, reason: "no_price_rule_match", rule: null };
+  const numPrice = Number(price || 0);
+  const ok = best.op === "<" ? numPrice < best.maxPrice : numPrice <= best.maxPrice;
+  return ok
+    ? { matched: true, reason: null, rule: best }
+    : { matched: false, reason: `price_over_rule:${best.rawKw}${best.op}${best.maxPrice}`, rule: best };
+}
+
 /** Check whether an item's title and description match normalized filter criteria. */
 export function matchesDescriptionFilter({
   name = "",
   description = "",
+  price = 0,
   includeKeywords = [],
   excludeKeywords = [],
+  priceRulesText = "",
   minBattery = null,
   excludeJunk = false,
   aliasesText,
@@ -253,6 +310,13 @@ export function matchesDescriptionFilter({
     const normKw = normalizeJapaneseProductText(kw, { aliasesText });
     if (normKw && normalized.includes(normKw)) {
       return { matched: false, reason: `excluded_keyword:${kw}`, info };
+    }
+  }
+
+  if (priceRulesText && String(priceRulesText).trim()) {
+    const priceCheck = matchesPriceRules({ name, description, price, priceRulesText, aliasesText });
+    if (!priceCheck.matched) {
+      return { matched: false, reason: priceCheck.reason, info };
     }
   }
 

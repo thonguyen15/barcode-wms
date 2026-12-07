@@ -135,6 +135,9 @@ tr:last-child td { border-bottom: none; }
       <label>Loại trừ (dấu phẩy)
         <input type="text" id="watchExclude" placeholder="ジャンク, 液晶割れ">
       </label>
+      <label class="full">Điều kiện giá theo model (mỗi dòng hoặc dấu ; — VD: ipad 9 &lt; 30000; ipad 8 &lt; 20000)
+        <textarea id="watchPriceRules" style="min-height:56px" placeholder="ipad 9 < 30000&#10;ipad 8 < 20000"></textarea>
+      </label>
       <button type="submit">Thêm</button>
     </form>
   </section>

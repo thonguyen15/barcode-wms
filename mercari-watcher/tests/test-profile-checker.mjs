@@ -43,6 +43,8 @@ test("profile checker syncs UNKNOWN inventory to IN_STOCK and runs once per day 
     { id: 1, packageId: "PKG-1", serialClean: "KWGK2LT1P4", name: "iPad Pro", inventoryStatus: "UNKNOWN" },
     { id: 2, packageId: "0212223319", serialClean: "", name: "Watch Band", inventoryStatus: "UNKNOWN" },
     { id: 3, packageId: "PKG-3", serialClean: "CTGDTP292L", name: "AW SE3", inventoryStatus: "IN_STOCK" },
+    { id: 4, packageId: "PKG-4", serialClean: "WAITSHIP01", name: "iPad 10", inventoryStatus: "UNKNOWN" },
+    { id: 5, packageId: "PKG-5", serialClean: "SHIPPED001", name: "iPad 9", inventoryStatus: "UNKNOWN" },
   ]);
   const reports = [];
   let currentNow = Date.parse("2026-12-07T01:30:00Z");
@@ -84,6 +86,8 @@ test("profile checker syncs UNKNOWN inventory to IN_STOCK and runs once per day 
     fetchItemDetail: async (id) => {
       if (id === "m200001") return { description: "シリアル KWGK2LT1P4", attributes: [] };
       if (id === "m200002") return { description: "番号 0212223319", attributes: [] };
+      if (id === "m100001") return { description: "シリアル WAITSHIP01", attributes: [] };
+      if (id === "m100002") return { description: "シリアル SHIPPED001", attributes: [] };
       return { description: "CTGDTP292L", attributes: [] };
     },
     sendReport: async (text) => reports.push(text),
@@ -105,10 +109,13 @@ test("profile checker syncs UNKNOWN inventory to IN_STOCK and runs once per day 
   assert.equal(store.rows[0].inventoryStatus, "IN_STOCK");
   assert.equal(store.rows[1].inventoryStatus, "IN_STOCK");
   assert.equal(store.rows[2].inventoryStatus, "IN_STOCK");
+  assert.equal(store.rows[3].inventoryStatus, "IN_STOCK");
+  assert.equal(store.rows[4].inventoryStatus, "UNKNOWN");
   assert.match(reports[0], /473333926/);
   assert.match(reports[0], /UNKNOWN → IN_STOCK/);
   assert.match(reports[0], /KWGK2LT1P4/);
   assert.match(reports[0], /0212223319/);
+  assert.match(reports[0], /WAITSHIP01/);
   assert.match(reports[0], /Chưa ship: <b>1<\/b>/);
   assert.match(reports[0], /iPad 10/);
   assert.doesNotMatch(reports[0], /iPad 9/);

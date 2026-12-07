@@ -4,7 +4,6 @@ import { createTursoClient, createStore } from "./store.mjs";
 import { searchMercari, parseMercariSearchUrl, fetchItemDetail, fetchItemStatus } from "./mercari.mjs";
 import { createPoller } from "./poller.mjs";
 import { createVipPoller } from "./vip_poller.mjs";
-import { createPricePoller, formatPriceDropAlert } from "./price_poller.mjs";
 import { createProfileChecker } from "./profile_checker.mjs";
 import { createAlertDispatcher } from "./alert_dispatch.mjs";
 import { createTelegramHandlers } from "./telegram_handlers.mjs";
@@ -76,7 +75,6 @@ const { handleVipGroupMessage, handleCallback, handleAdminSellerCommands } = cre
   subscribers,
   blockedSellers,
   vipSellers,
-  fetchItemStatus,
   log,
 });
 
@@ -104,14 +102,6 @@ const vipPoller = createVipPoller({
   alertError,
   log,
   getFreshWindowMin: () => Number(settings.get("fresh_window_min")) || 15,
-  isQuietHour: isInQuietHours,
-});
-
-const pricePoller = createPricePoller({
-  store,
-  fetchItemStatus: (itemId) => fetchItemStatus(itemId, { countryCode: settings.get("country_code") || undefined }),
-  alertPriceDrop: (info) => sendToRecipients(formatPriceDropAlert(info)),
-  log,
   isQuietHour: isInQuietHours,
 });
 
@@ -182,7 +172,7 @@ async function pollTelegramLoop(gen) {
       for (const update of res.result) {
         offset = update.update_id + 1;
         const cb = update.callback_query;
-        if (cb && cb.data && /^(?:price_watch|block_seller|vip_seller|unvip_seller):/.test(cb.data)) {
+        if (cb && cb.data && /^(?:block_seller|vip_seller|unvip_seller):/.test(cb.data)) {
           await handleCallback(cb);
           continue;
         }
@@ -353,7 +343,6 @@ async function main() {
   startTelegramLoop();
   poller.loop();
   vipPoller.loop();
-  pricePoller.loop();
   profileChecker.loop();
   const sellerSyncTimer = setInterval(syncSellersFromStore, 10000);
   if (typeof sellerSyncTimer.unref === "function") sellerSyncTimer.unref();

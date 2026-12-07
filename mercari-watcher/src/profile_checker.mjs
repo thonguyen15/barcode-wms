@@ -83,10 +83,11 @@ export async function checkSellerProfile(
   }
 
   let inventorySync = null;
-  if (fetchItemDetail && typeof store?.markInventoryInStockByCodes === "function" && onSale.items.length) {
+  const itemsToSync = [...onSale.items, ...unshipped];
+  if (fetchItemDetail && typeof store?.markInventoryInStockByCodes === "function" && itemsToSync.length) {
     const extracted = [];
-    for (let i = 0; i < onSale.items.length; i += DETAIL_BATCH_SIZE) {
-      const batch = onSale.items.slice(i, i + DETAIL_BATCH_SIZE);
+    for (let i = 0; i < itemsToSync.length; i += DETAIL_BATCH_SIZE) {
+      const batch = itemsToSync.slice(i, i + DETAIL_BATCH_SIZE);
       const details = await Promise.all(
         batch.map((it) => fetchItemDetail(it.id).catch(() => ({ description: "" }))),
       );

@@ -139,10 +139,11 @@ async function loadWatches() {
       <td>
         <div>\${esc(summarize(w.paramsJson))}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
-          <input type="text" data-inc="\${esc(w.id)}" value="\${esc(w.includeKeywords || "")}" placeholder="Lọc: kw1, kw2" style="width:160px;padding:4px 6px;font-size:12px">
-          <input type="text" data-exc="\${esc(w.id)}" value="\${esc(w.excludeKeywords || "")}" placeholder="Loại trừ: kw1, kw2" style="width:160px;padding:4px 6px;font-size:12px">
+          <input type="text" data-inc="\${esc(w.id)}" value="\${esc(w.includeKeywords || "")}" placeholder="Lọc: kw1, kw2" style="width:150px;padding:4px 6px;font-size:12px">
+          <input type="text" data-exc="\${esc(w.id)}" value="\${esc(w.excludeKeywords || "")}" placeholder="Loại trừ: kw1, kw2" style="width:150px;padding:4px 6px;font-size:12px">
           <button type="button" class="ghost" data-save-filter="\${esc(w.id)}" style="padding:4px 10px;font-size:12px">Lưu lọc</button>
         </div>
+        <textarea data-price-rules="\${esc(w.id)}" placeholder="Luật giá: ipad 9 < 30000&#10;ipad 8 < 20000" style="margin-top:6px;min-height:48px;font-size:12px;padding:4px 6px">\${esc(w.priceRules || "")}</textarea>
       </td>
       <td><label class="switch"><input type="checkbox" data-id="\${esc(w.id)}" \${w.enabled ? "checked" : ""}><span class="slider"></span></label></td>
       <td>\${esc(w.intervalSec)}</td>
@@ -170,6 +171,7 @@ $("watchesBody").addEventListener("click", async (e) => {
   if (saveId) {
     const incEl = $("watchesBody").querySelector(\`input[data-inc="\${saveId}"]\`);
     const excEl = $("watchesBody").querySelector(\`input[data-exc="\${saveId}"]\`);
+    const priceEl = $("watchesBody").querySelector(\`textarea[data-price-rules="\${saveId}"]\`);
     try {
       await api(\`/api/watcher/watches/\${saveId}\`, {
         method: "PATCH",
@@ -177,9 +179,10 @@ $("watchesBody").addEventListener("click", async (e) => {
         body: JSON.stringify({
           includeKeywords: incEl ? incEl.value.trim() : "",
           excludeKeywords: excEl ? excEl.value.trim() : "",
+          priceRules: priceEl ? priceEl.value.trim() : "",
         }),
       });
-      toast("Đã lưu bộ lọc keyword");
+      toast("Đã lưu bộ lọc keyword & giá");
     } catch (err) {
       toast(\`Lỗi: \${err.message}\`);
     }
@@ -206,11 +209,13 @@ $("addForm").addEventListener("submit", async (e) => {
         url: $("watchUrl").value.trim(),
         includeKeywords: $("watchInclude").value.trim(),
         excludeKeywords: $("watchExclude").value.trim(),
+        priceRules: $("watchPriceRules").value.trim(),
       }),
     });
     $("watchUrl").value = "";
     $("watchInclude").value = "";
     $("watchExclude").value = "";
+    $("watchPriceRules").value = "";
     toast("Đã thêm watch");
     loadWatches();
   } catch (err) {

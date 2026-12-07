@@ -33,7 +33,7 @@ export function createAlertDispatcher({
   }
 
   async function getWatchFilter(watchId) {
-    if (!watchId) return { includeKeywords: [], excludeKeywords: [] };
+    if (!watchId) return { includeKeywords: [], excludeKeywords: [], priceRules: "" };
     const nowMs = Date.now();
     if (nowMs - watchFilterLoadedAt > WATCH_FILTER_TTL_MS) {
       try {
@@ -46,6 +46,7 @@ export function createAlertDispatcher({
             next.set(k.slice("watch_filter:".length), {
               includeKeywords: splitCsvKeywords(parsed.include),
               excludeKeywords: splitCsvKeywords(parsed.exclude),
+              priceRules: typeof parsed.priceRules === "string" ? parsed.priceRules.trim() : "",
             });
           } catch {}
         }
@@ -53,10 +54,13 @@ export function createAlertDispatcher({
         watchFilterLoadedAt = nowMs;
       } catch {}
     }
-    return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [] };
+    return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [], priceRules: "" };
   }
 
-  async function enrichAndFilterItem(item, { watchId, includeKeywords, excludeKeywords, aliasesText, defectsText, countryCode, needDetail }) {
+  async function enrichAndFilterItem(
+    item,
+    { watchId, includeKeywords, excludeKeywords, priceRules, aliasesText, defectsText, countryCode, needDetail },
+  ) {
     const sellerId = String(item?.sellerId || item?.shopId || "").trim();
     if (sellerId && blockedSellers.has(sellerId)) {
       log({ level: "info", msg: "alert_blocked_seller", watchId, itemId: item.id, sellerId });
@@ -87,12 +91,14 @@ export function createAlertDispatcher({
       }
     }
     const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
-    if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
+    if (includeKeywords.length > 0 || excludeKeywords.length > 0 || priceRules) {
       const check = matchesDescriptionFilter({
         name: item.name,
         description: `${description}\n${attrText}`,
+        price: item.price,
         includeKeywords,
         excludeKeywords,
+        priceRulesText: priceRules,
         aliasesText,
         defectsText,
       });
@@ -106,14 +112,14 @@ export function createAlertDispatcher({
   }
 
   async function alert(watch, items) {
-    const { includeKeywords, excludeKeywords } = watch.isVipWatch
-      ? { includeKeywords: [], excludeKeywords: [] }
+    const { includeKeywords, excludeKeywords, priceRules } = watch.isVipWatch
+      ? { includeKeywords: [], excludeKeywords: [], priceRules: "" }
       : await getWatchFilter(watch.id);
     const aliasesText = settings.get("normalize_aliases") ?? undefined;
     const defectsText = settings.get("defect_keywords") ?? undefined;
     const titleAbbreviations = settings.get("title_abbreviations") ?? undefined;
     const countryCode = settings.get("country_code") || undefined;
-    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0;
+    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0 || Boolean(priceRules);
     const needDetail = items.length === 1 || hasFilter;
 
     const results = await Promise.all(
@@ -122,6 +128,7 @@ export function createAlertDispatcher({
           watchId: watch.id,
           includeKeywords,
           excludeKeywords,
+          priceRules,
           aliasesText,
           defectsText,
           countryCode,

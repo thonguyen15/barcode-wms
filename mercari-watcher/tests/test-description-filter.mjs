@@ -111,3 +111,36 @@ test("shortenTitle applies default and custom abbreviations, removes colors, ser
   );
   assert.ok(alertText.startsWith("<b>¥32,000</b> | 🔋95% | AW S9 41mm"));
 });
+
+test("matchesDescriptionFilter enforces per-model conditional price rules on a single watch", () => {
+  const rules = "ipad 9 < 30000\nipad 8 < 20000\nipad pro 11 <= 70000";
+
+  assert.equal(
+    matchesDescriptionFilter({ name: "iPad 第9世代 64GB", price: 28000, priceRulesText: rules }).matched,
+    true,
+  );
+  assert.equal(
+    matchesDescriptionFilter({ name: "iPad 第9世代 64GB", price: 30000, priceRulesText: rules }).matched,
+    false,
+  );
+  assert.equal(
+    matchesDescriptionFilter({ name: "アイパッド 8世代 Wi-Fi", price: 19500, priceRulesText: rules }).matched,
+    true,
+  );
+  assert.equal(
+    matchesDescriptionFilter({ name: "アイパッド 8世代 Wi-Fi", price: 25000, priceRulesText: rules }).matched,
+    false,
+  );
+  assert.equal(
+    matchesDescriptionFilter({ name: "iPad Pro 11インチ M2", price: 70000, priceRulesText: rules }).matched,
+    true,
+  );
+  assert.equal(
+    matchesDescriptionFilter({ name: "iPad Air 5 64GB", price: 15000, priceRulesText: rules }).matched,
+    false,
+  );
+  assert.equal(
+    matchesDescriptionFilter({ name: "iPad Air 5 64GB", price: 15000, priceRulesText: `${rules}\n* <= 15000` }).matched,
+    true,
+  );
+});

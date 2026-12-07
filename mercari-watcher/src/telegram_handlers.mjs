@@ -9,7 +9,6 @@ export function createTelegramHandlers({
   subscribers,
   blockedSellers,
   vipSellers,
-  fetchItemStatus,
   log = () => {},
 }) {
   async function handleVipGroupMessage(msg) {
@@ -54,37 +53,6 @@ export function createTelegramHandlers({
     }
     const parts = String(cb.data || "").split(":");
     const action = parts[0];
-
-    if (action === "price_watch") {
-      const itemId = parts[1];
-      if (!itemId) return;
-      const countryCode = settings.get("country_code") || undefined;
-      const info = await fetchItemStatus(itemId, { countryCode });
-      if (!info.ok || info.status !== "on_sale") {
-        await telegram.answerCallbackQuery({
-          callback_query_id: cb.id,
-          text: `Sản phẩm ${itemId} không còn đang bán (${info.status || info.httpStatus}).`,
-          show_alert: true,
-        });
-        return;
-      }
-      await store.addPriceWatch({ itemId, name: info.name, price: info.price, addedBy: cbUserId });
-      await telegram.answerCallbackQuery({
-        callback_query_id: cb.id,
-        text: `📉 Đã theo dõi giá ${itemId} (¥${info.price.toLocaleString("ja-JP")})`,
-      });
-      if (cbChatId) {
-        await telegram.sendMessage({
-          chat_id: cbChatId,
-          text: `📉 Đang theo dõi giá <b>${escapeHtml(info.name || itemId)}</b> (hiện tại: <b>¥${info.price.toLocaleString("ja-JP")}</b>).\nSẽ báo ngay khi giảm giá và tự xoá nếu đổi trạng thái.`,
-          parse_mode: "HTML",
-          reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-        });
-      }
-      log({ level: "info", msg: "price_watch_added", itemId, price: info.price, by: cbUserId });
-      return;
-    }
-
     const sellerId = parts[1];
     const itemId = parts[2] || "";
     if (!sellerId) return;

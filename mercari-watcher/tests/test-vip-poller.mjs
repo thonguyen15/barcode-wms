@@ -207,10 +207,10 @@ test("alert dispatcher marks VIP seller items with ⭐VIP badge and skips blocke
   assert.equal(detailCalls, 1);
   assert.equal(sentPayloads.length, 1);
   assert.ok(sentPayloads[0].caption.startsWith("⭐VIP | <b>¥16,800</b> | 🔋98% | Apple Watch SE2"));
-  assert.equal(sentPayloads[0].reply_markup.inline_keyboard[0][0].text, "📉 Theo dõi giá");
+  assert.equal(sentPayloads[0].reply_markup.inline_keyboard[0][0].text, "🚫 Block người bán");
 });
 
-test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte Price Watch and Block buttons", () => {
+test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte Block button", () => {
   const item = {
     id: "m79925868339",
     sellerId: "467120204",
@@ -223,11 +223,8 @@ test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte P
   assert.ok(text.startsWith("⭐VIP | <b>¥16,800</b> | Apple Watch SE2"));
 
   const kb = blockSellerKeyboard(item);
-  assert.equal(kb[0].length, 2);
-  assert.equal(kb[0][0].text, "📉 Theo dõi giá");
-  assert.equal(kb[0][0].callback_data, "price_watch:m79925868339");
+  assert.equal(kb[0].length, 1);
+  assert.equal(kb[0][0].text, "🚫 Block người bán");
+  assert.equal(kb[0][0].callback_data, "block_seller:467120204:m79925868339");
   assert.ok(Buffer.byteLength(kb[0][0].callback_data, "utf8") <= 64);
-  assert.equal(kb[0][1].text, "🚫 Block người bán");
-  assert.equal(kb[0][1].callback_data, "block_seller:467120204:m79925868339");
-  assert.ok(Buffer.byteLength(kb[0][1].callback_data, "utf8") <= 64);
 });
