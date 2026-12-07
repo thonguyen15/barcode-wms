@@ -3,7 +3,7 @@ import { getDb } from "../db.mjs";
 import { escapeTelegramHtml as escTg } from "../format_utils.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { detectShipFee, extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate } from "../order_utils.mjs";
-import { renderLabel, renderQrBuffer } from "../label.mjs";
+import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
 
@@ -89,8 +89,7 @@ externalRoutes.post("/external/create", async (c) => {
     const { rows: itemRows } = await db.execute({ sql: "SELECT id FROM items WHERE token = ?", args: [token] });
     const newItem = itemRows[0];
 
-    const qrBuffer = await renderQrBuffer(token);
-    const labelBuffer = await renderLabel(fields, qrBuffer);
+    const labelBuffer = await renderLabel(fields, token);
 
     const linkSuffix = c.env.APP_URL ? `\n\n🔗 <a href="${c.env.APP_URL}/scan.html?token=${token}">Xem chi tiết</a>` : "";
     const captionData = {
