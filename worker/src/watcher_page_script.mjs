@@ -70,6 +70,7 @@ async function loadSettings() {
   $("quietTimezone").value = s.quietTimezone || "";
   $("normalizeAliases").value = s.normalizeAliases || "";
   $("defectKeywords").value = s.defectKeywords || "";
+  $("titleAbbreviations").value = s.titleAbbreviations || "";
 }
 $("settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -90,6 +91,7 @@ $("settingsForm").addEventListener("submit", async (e) => {
       quietTimezone: $("quietTimezone").value,
       normalizeAliases: $("normalizeAliases").value,
       defectKeywords: $("defectKeywords").value,
+      titleAbbreviations: $("titleAbbreviations").value,
     };
     if ($("botToken").value) body.botToken = $("botToken").value;
     const s = await api("/api/watcher/settings", {

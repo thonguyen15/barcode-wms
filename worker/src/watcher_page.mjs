@@ -114,6 +114,9 @@ tr:last-child td { border-bottom: none; }
       <label class="full">Từ khóa cảnh báo lỗi / junk (mỗi dòng: từ_khóa=nhãn)
         <textarea id="defectKeywords" placeholder="ジャンク=ジャンク/Junk"></textarea>
       </label>
+      <label class="full">Thu gọn tiêu đề thông báo Telegram (mỗi dòng: từ_gốc=từ_rút_gọn, bỏ trống sau = để xóa)
+        <textarea id="titleAbbreviations" placeholder="apple watch=AW"></textarea>
+      </label>
       <button type="submit">Lưu</button>
       <button type="button" class="ghost" id="testBtn">Gửi tin nhắn thử</button>
     </form>

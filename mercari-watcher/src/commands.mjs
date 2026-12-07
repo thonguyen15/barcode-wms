@@ -1,5 +1,5 @@
 import { parseMercariSearchUrl } from "./mercari.mjs";
-import { extractItemInfo } from "./description_filter.mjs";
+import { extractItemInfo, shortenTitle } from "./description_filter.mjs";
 
 const CONDITION_NAMES = {
   1: "新品・未使用",
@@ -27,8 +27,10 @@ export function itemDeepLink(itemId, base = process.env.MERCARI_APP_LINK_BASE ||
   return `${String(base).replace(/\/+$/, "")}/${id}`;
 }
 
-export function formatAlert(item, watchName, { defectsText, isVip = false } = {}) {
-  const name = escapeHtml(item.name || "");
+export function formatAlert(item, watchName, { defectsText, isVip = false, titleAbbreviations } = {}) {
+  const shortName =
+    titleAbbreviations !== undefined ? shortenTitle(item.name || "", titleAbbreviations) : String(item.name || "");
+  const name = escapeHtml(shortName);
   const price = `¥${Number(item.price || 0).toLocaleString("ja-JP")}`;
   const ageMin = Math.max(0, Math.round((Date.now() / 1000 - Number(item.created)) / 60));
   const cond = conditionName(item.itemConditionId);

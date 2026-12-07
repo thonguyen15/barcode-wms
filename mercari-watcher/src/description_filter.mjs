@@ -41,8 +41,61 @@ export const DEFAULT_DEFECTS_TEXT = [
   "不動品=Không lên nguồn",
 ].join("\n");
 
+export const DEFAULT_TITLE_ABBREVIATIONS_TEXT = [
+  "apple watch=AW",
+  "アップルウォッチ=AW",
+  "macbook pro=MBP",
+  "macbook air=MBA",
+  "macbook=MB",
+  "マックブック=MB",
+  "apple pencil=Pencil",
+  "アップルペンシル=Pencil",
+  "magic keyboard=MK",
+  "マジックキーボード=MK",
+  "airpods pro=APP",
+  "airpods=AP",
+  "エアポッズ=AP",
+  "series =S",
+  "シリーズ=S",
+  "第1世代=1",
+  "第2世代=2",
+  "第3世代=3",
+  "第4世代=4",
+  "第5世代=5",
+  "第6世代=6",
+  "第7世代=7",
+  "第8世代=8",
+  "第9世代=9",
+  "第10世代=10",
+  "第11世代=11",
+  "セルラー=Cel",
+  "cellular=Cel",
+  "gpsモデル=GPS",
+].join("\n");
+
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Shorten a product title for compact Telegram display using newline `from=to` rules. */
+export function shortenTitle(title, abbreviationsText) {
+  let s = String(title ?? "").normalize("NFKC").trim();
+  if (!s) return "";
+  const raw = typeof abbreviationsText === "string" ? abbreviationsText : DEFAULT_TITLE_ABBREVIATIONS_TEXT;
+  const rules = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const from = line.slice(0, eq).normalize("NFKC");
+    const to = line.slice(eq + 1).normalize("NFKC").trim();
+    if (!from.trim()) continue;
+    rules.push({ from, to });
+  }
+  rules.sort((a, b) => b.from.length - a.from.length);
+  for (const { from, to } of rules) {
+    s = s.replace(new RegExp(escapeRegExp(from), "gi"), to);
+  }
+  return s.replace(/\s+/g, " ").trim();
 }
 
 /** Parse newline-separated `from=to` alias rules into regex pairs. */

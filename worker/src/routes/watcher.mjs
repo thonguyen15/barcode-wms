@@ -6,7 +6,11 @@ import { WATCHER_PAGE_HTML } from "../watcher_page.mjs";
 import { mercariItemUrl, maskSecret, parseMercariSearchUrl } from "../watcher_utils.mjs";
 import { watcherSellersRoutes } from "./watcher_sellers.mjs";
 
-import { DEFAULT_ALIASES_TEXT, DEFAULT_DEFECTS_TEXT } from "../../../mercari-watcher/src/description_filter.mjs";
+import {
+  DEFAULT_ALIASES_TEXT,
+  DEFAULT_DEFECTS_TEXT,
+  DEFAULT_TITLE_ABBREVIATIONS_TEXT,
+} from "../../../mercari-watcher/src/description_filter.mjs";
 
 const SETTINGS_DEFAULTS = {
   alert_chat_id: "",
@@ -25,6 +29,7 @@ const SETTINGS_DEFAULTS = {
   quiet_timezone: "Asia/Ho_Chi_Minh",
   normalize_aliases: DEFAULT_ALIASES_TEXT,
   defect_keywords: DEFAULT_DEFECTS_TEXT,
+  title_abbreviations: DEFAULT_TITLE_ABBREVIATIONS_TEXT,
 };
 
 export const watcherRoutes = new Hono();
@@ -113,6 +118,7 @@ const SETTINGS_VALIDATORS = {
   },
   normalizeAliases: (v) => v.length <= 8000,
   defectKeywords: (v) => v.length <= 8000,
+  titleAbbreviations: (v) => v.length <= 8000,
 };
 
 /** Read the settings rows into a keyed map of values. */
@@ -147,6 +153,7 @@ function settingsResponse(values) {
     quietTimezone: values.quiet_timezone,
     normalizeAliases: values.normalize_aliases,
     defectKeywords: values.defect_keywords,
+    titleAbbreviations: values.title_abbreviations,
   };
 }
 

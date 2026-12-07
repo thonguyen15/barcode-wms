@@ -1,4 +1,4 @@
-import { DEFAULT_ALIASES_TEXT, DEFAULT_DEFECTS_TEXT } from "./description_filter.mjs";
+import { DEFAULT_ALIASES_TEXT, DEFAULT_DEFECTS_TEXT, DEFAULT_TITLE_ABBREVIATIONS_TEXT } from "./description_filter.mjs";
 
 export const SETTINGS_KEYS = [
   "telegram_bot_token",
@@ -18,6 +18,7 @@ export const SETTINGS_KEYS = [
   "quiet_timezone",
   "normalize_aliases",
   "defect_keywords",
+  "title_abbreviations",
 ];
 
 const DEFAULTS = {
@@ -35,6 +36,7 @@ const DEFAULTS = {
   quiet_timezone: "Asia/Ho_Chi_Minh",
   normalize_aliases: DEFAULT_ALIASES_TEXT,
   defect_keywords: DEFAULT_DEFECTS_TEXT,
+  title_abbreviations: DEFAULT_TITLE_ABBREVIATIONS_TEXT,
 };
 
 const ENV_SOURCES = {
@@ -55,6 +57,7 @@ const ENV_SOURCES = {
   quiet_timezone: [],
   normalize_aliases: [],
   defect_keywords: [],
+  title_abbreviations: [],
 };
 
 export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 10000 }) {

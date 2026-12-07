@@ -4,7 +4,9 @@ import {
   normalizeJapaneseProductText,
   extractItemInfo,
   matchesDescriptionFilter,
+  shortenTitle,
 } from "../src/description_filter.mjs";
+import { formatAlert } from "../src/commands.mjs";
 
 test("normalizeJapaneseProductText unifies Japanese generation and full-width variants", () => {
   const variants = [
@@ -82,4 +84,19 @@ test("matchesDescriptionFilter enforces include, exclude, battery, and junk rule
   });
   assert.equal(junk.matched, false);
   assert.equal(junk.reason, "defect:ジャンク");
+});
+
+test("shortenTitle applies default and custom abbreviations for compact Telegram alerts", () => {
+  assert.equal(shortenTitle("Apple Watch Series 9 GPSモデル 41mm"), "AW S9 GPS 41mm");
+  assert.equal(shortenTitle("超美品 MacBook Pro 14インチ"), "超美品 MBP 14インチ");
+  assert.equal(
+    shortenTitle("超美品 Apple Watch SE 第2世代", "超美品=\napple watch=aw\n第2世代=2"),
+    "aw SE 2",
+  );
+  const alertText = formatAlert(
+    { id: "m123456", name: "Apple Watch Series 9 41mm", price: 32000, created: Math.floor(Date.now() / 1000), itemConditionId: 2 },
+    "watch",
+    { titleAbbreviations: "apple watch=AW\nseries =S" },
+  );
+  assert.ok(alertText.startsWith("<b>¥32,000</b> | AW S9 41mm"));
 });

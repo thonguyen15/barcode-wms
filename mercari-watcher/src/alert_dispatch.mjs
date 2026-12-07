@@ -1,4 +1,4 @@
-import { matchesDescriptionFilter } from "./description_filter.mjs";
+import { matchesDescriptionFilter, shortenTitle } from "./description_filter.mjs";
 import { sendAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
@@ -111,6 +111,7 @@ export function createAlertDispatcher({
       : await getWatchFilter(watch.id);
     const aliasesText = settings.get("normalize_aliases") ?? undefined;
     const defectsText = settings.get("defect_keywords") ?? undefined;
+    const titleAbbreviations = settings.get("title_abbreviations") ?? undefined;
     const countryCode = settings.get("country_code") || undefined;
     const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0;
     const needDetail = items.length === 1 || hasFilter;
@@ -135,13 +136,14 @@ export function createAlertDispatcher({
     if (enrichedItems.length > 1) {
       const prefix = watch.isVipWatch ? "⭐VIP " : "🔔 ";
       const lines = enrichedItems.map(
-        (it) => `${it.isVip ? "⭐ " : ""}${escapeHtml(it.name)} — ¥${Number(it.price)} ${itemDeepLink(it.id)}`,
+        (it) =>
+          `${it.isVip ? "⭐ " : ""}${escapeHtml(shortenTitle(it.name, titleAbbreviations))} — ¥${Number(it.price)} ${itemDeepLink(it.id)}`,
       );
       payload = { text: `${prefix}${escapeHtml(watch.name)}: ${enrichedItems.length} item mới\n${lines.join("\n")}` };
     } else {
       const item = enrichedItems[0];
       payload = {
-        text: formatAlert(item, watch.name, { defectsText, isVip: item.isVip }),
+        text: formatAlert(item, watch.name, { defectsText, isVip: item.isVip, titleAbbreviations }),
         keyboard: blockSellerKeyboard(item, { isVip: item.isVip }),
         photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
       };
