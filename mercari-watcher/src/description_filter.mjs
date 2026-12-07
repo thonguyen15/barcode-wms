@@ -55,7 +55,7 @@ export const DEFAULT_TITLE_ABBREVIATIONS_TEXT = [
   "airpods pro=APP",
   "airpods=AP",
   "エアポッズ=AP",
-  "series =S",
+  "series=S",
   "シリーズ=S",
   "第1世代=1",
   "第2世代=2",
@@ -71,6 +71,52 @@ export const DEFAULT_TITLE_ABBREVIATIONS_TEXT = [
   "セルラー=Cel",
   "cellular=Cel",
   "gpsモデル=GPS",
+  "アルミニウムケース=",
+  "アルミニウム=",
+  "aluminum=",
+  "ミッドナイト=",
+  "midnight=",
+  "スターライト=",
+  "starlight=",
+  "スペースグレイ=",
+  "スペースグレー=",
+  "space gray=",
+  "space grey=",
+  "スペースブラック=",
+  "space black=",
+  "ジェットブラック=",
+  "jet black=",
+  "ナチュラルチタニウム=",
+  "ブラックチタニウム=",
+  "ホワイトチタニウム=",
+  "デザートチタニウム=",
+  "ブルーチタニウム=",
+  "ローズゴールド=",
+  "rose gold=",
+  "グラファイト=",
+  "graphite=",
+  "シルバー=",
+  "silver=",
+  "ゴールド=",
+  "gold=",
+  "ブラック=",
+  "black=",
+  "ホワイト=",
+  "white=",
+  "ピンク=",
+  "pink=",
+  "ブルー=",
+  "blue=",
+  "グリーン=",
+  "green=",
+  "レッド=",
+  "red=",
+  "パープル=",
+  "purple=",
+  "イエロー=",
+  "yellow=",
+  "オレンジ=",
+  "orange=",
 ].join("\n");
 
 function escapeRegExp(s) {
@@ -78,23 +124,29 @@ function escapeRegExp(s) {
 }
 
 /** Shorten a product title for compact Telegram display using newline `from=to` rules. */
-export function shortenTitle(title, abbreviationsText) {
+export function shortenTitle(title, abbreviationsText, { stripBattery = false } = {}) {
   let s = String(title ?? "").normalize("NFKC").trim();
   if (!s) return "";
+  if (stripBattery) {
+    s = s.replace(/(?:バッテリー|電池)(?:最大容量|容量|残量|状態)?\s*[:：]?\s*\d{2,3}\s*%/gi, " ");
+    s = s.replace(/\bbattery(?:\s+health)?\s*[:：]?\s*\d{2,3}\s*%/gi, " ");
+  }
   const raw = typeof abbreviationsText === "string" ? abbreviationsText : DEFAULT_TITLE_ABBREVIATIONS_TEXT;
   const rules = [];
   for (const line of raw.split(/\r?\n/)) {
     const eq = line.indexOf("=");
     if (eq <= 0) continue;
-    const from = line.slice(0, eq).normalize("NFKC");
+    const from = line.slice(0, eq).normalize("NFKC").trim();
     const to = line.slice(eq + 1).normalize("NFKC").trim();
-    if (!from.trim()) continue;
+    if (!from) continue;
     rules.push({ from, to });
   }
   rules.sort((a, b) => b.from.length - a.from.length);
   for (const { from, to } of rules) {
     s = s.replace(new RegExp(escapeRegExp(from), "gi"), to);
   }
+  s = s.replace(/(^|[\s|/])S\s+(\d{1,2})\b/g, "$1S$2");
+  s = s.replace(/[\(\[【「（]\s*[\)\]】」）]/g, " ");
   return s.replace(/\s+/g, " ").trim();
 }
 

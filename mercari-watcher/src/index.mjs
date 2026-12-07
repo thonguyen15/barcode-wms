@@ -119,6 +119,7 @@ const profileChecker = createProfileChecker({
   store,
   searchMercari: searchMercariWithSettings,
   fetchItemStatus: (itemId) => fetchItemStatus(itemId, { countryCode: settings.get("country_code") || undefined }),
+  fetchItemDetail: (itemId) => fetchItemDetail(itemId, { countryCode: settings.get("country_code") || undefined }),
   sendReport: (text) => sendToRecipients(text),
   getSellerIds: () =>
     String(settings.get("profile_check_seller_ids") || "")

@@ -86,17 +86,28 @@ test("matchesDescriptionFilter enforces include, exclude, battery, and junk rule
   assert.equal(junk.reason, "defect:ジャンク");
 });
 
-test("shortenTitle applies default and custom abbreviations for compact Telegram alerts", () => {
-  assert.equal(shortenTitle("Apple Watch Series 9 GPSモデル 41mm"), "AW S9 GPS 41mm");
-  assert.equal(shortenTitle("超美品 MacBook Pro 14インチ"), "超美品 MBP 14インチ");
+test("shortenTitle applies default and custom abbreviations, removes colors, series variants, and redundant battery", () => {
+  assert.equal(shortenTitle("Apple Watch Series 9 GPSモデル 41mm ミッドナイト"), "AW S9 GPS 41mm");
+  assert.equal(shortenTitle("Apple Watch Series1 series1 SERIES10"), "AW S1 S1 S10");
+  assert.equal(shortenTitle("超美品 MacBook Pro 14インチ スペースグレイ"), "超美品 MBP 14インチ");
+  assert.equal(
+    shortenTitle("Apple Watch Series 9 41mm バッテリー98% (Midnight)", undefined, { stripBattery: true }),
+    "AW S9 41mm",
+  );
   assert.equal(
     shortenTitle("超美品 Apple Watch SE 第2世代", "超美品=\napple watch=aw\n第2世代=2"),
     "aw SE 2",
   );
   const alertText = formatAlert(
-    { id: "m123456", name: "Apple Watch Series 9 41mm", price: 32000, created: Math.floor(Date.now() / 1000), itemConditionId: 2 },
+    {
+      id: "m123456",
+      name: "Apple Watch Series9 41mm ミッドナイト バッテリー95%",
+      price: 32000,
+      created: Math.floor(Date.now() / 1000),
+      itemConditionId: 2,
+    },
     "watch",
-    { titleAbbreviations: "apple watch=AW\nseries =S" },
+    { titleAbbreviations: "apple watch=AW\nseries=S\nミッドナイト=" },
   );
-  assert.ok(alertText.startsWith("<b>¥32,000</b> | AW S9 41mm"));
+  assert.ok(alertText.startsWith("<b>¥32,000</b> | 🔋95% | AW S9 41mm"));
 });

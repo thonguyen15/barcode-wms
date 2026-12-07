@@ -28,9 +28,6 @@ export function itemDeepLink(itemId, base = process.env.MERCARI_APP_LINK_BASE ||
 }
 
 export function formatAlert(item, watchName, { defectsText, isVip = false, titleAbbreviations } = {}) {
-  const shortName =
-    titleAbbreviations !== undefined ? shortenTitle(item.name || "", titleAbbreviations) : String(item.name || "");
-  const name = escapeHtml(shortName);
   const price = `¥${Number(item.price || 0).toLocaleString("ja-JP")}`;
   const ageMin = Math.max(0, Math.round((Date.now() / 1000 - Number(item.created)) / 60));
   const cond = conditionName(item.itemConditionId);
@@ -44,6 +41,11 @@ export function formatAlert(item, watchName, { defectsText, isVip = false, title
     .join("\n");
   const info = extractItemInfo(`${item.name || ""}\n${rawDesc}\n${attrsForDefect}`, { defectsText });
   const storageInfo = info.storage || extractItemInfo(attrsAllText, { defectsText }).storage;
+  const shortName =
+    titleAbbreviations !== undefined
+      ? shortenTitle(item.name || "", titleAbbreviations, { stripBattery: info.batteryPercent !== null })
+      : String(item.name || "");
+  const name = escapeHtml(shortName);
 
   const topParts = [];
   if (isVip || item.isVip) topParts.push("⭐VIP");

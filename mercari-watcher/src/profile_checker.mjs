@@ -1,6 +1,7 @@
 import { escapeHtml, itemDeepLink } from "./commands.mjs";
 
 const CHECK_INTERVAL_MS = 60 * 1000;
+const DETAIL_BATCH_SIZE = 5;
 
 function localDateAndHour(nowMs, timeZone) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -15,6 +16,16 @@ function localDateAndHour(nowMs, timeZone) {
   const dateKey = `${map.year}-${map.month}-${map.day}`;
   const hour = Number(map.hour) % 24;
   return { dateKey, hour };
+}
+
+/** Extract Apple-style serial numbers and numeric tracking/ID codes from an item description. */
+export function extractInventoryCodes(description) {
+  const norm = String(description || "").normalize("NFKC");
+  const serials = (
+    norm.match(/\b(?=[A-Za-z0-9]{10,12}\b)(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]+\b/g) || []
+  ).map((s) => s.toUpperCase());
+  const numeric = norm.match(/\b\d{8,14}\b/g) || [];
+  return [...new Set([...serials, ...numeric])];
 }
 
 function buildSellerCondition(sellerId, status) {
@@ -47,8 +58,11 @@ function buildSellerCondition(sellerId, status) {
   };
 }
 
-/** Check a single seller profile for on-sale, sold, and unshipped trading items. */
-export async function checkSellerProfile(sellerId, { searchMercari, fetchItemStatus }) {
+/** Check a seller profile for on-sale/sold/unshipped items and sync UNKNOWN inventory to IN_STOCK. */
+export async function checkSellerProfile(
+  sellerId,
+  { searchMercari, fetchItemStatus, fetchItemDetail, store } = {},
+) {
   const [onSale, trading, soldOut] = await Promise.all([
     searchMercari(buildSellerCondition(sellerId, "STATUS_ON_SALE"), { pageSize: 120 }),
     searchMercari(buildSellerCondition(sellerId, "STATUS_TRADING"), { pageSize: 120 }),
@@ -67,6 +81,28 @@ export async function checkSellerProfile(sellerId, { searchMercari, fetchItemSta
     if (info.txStatus === "wait_shipping") unshipped.push(entry);
     else if (info.txStatus === "wait_review") waitReview.push(entry);
   }
+
+  let inventorySync = null;
+  if (fetchItemDetail && typeof store?.markInventoryInStockByCodes === "function" && onSale.items.length) {
+    const extracted = [];
+    for (let i = 0; i < onSale.items.length; i += DETAIL_BATCH_SIZE) {
+      const batch = onSale.items.slice(i, i + DETAIL_BATCH_SIZE);
+      const details = await Promise.all(
+        batch.map((it) => fetchItemDetail(it.id).catch(() => ({ description: "" }))),
+      );
+      for (const dt of details) {
+        extracted.push(...extractInventoryCodes(dt?.description || ""));
+      }
+    }
+    const uniqueCodes = [...new Set(extracted)];
+    const synced = await store.markInventoryInStockByCodes(uniqueCodes);
+    inventorySync = {
+      codesFound: uniqueCodes.length,
+      updated: synced.updated || [],
+      alreadyInStockCount: (synced.alreadyInStock || []).length,
+    };
+  }
+
   return {
     sellerId,
     onSaleCount: onSale.numFound,
@@ -75,22 +111,32 @@ export async function checkSellerProfile(sellerId, { searchMercari, fetchItemSta
     totalSoldCount: trading.numFound + soldOut.numFound,
     unshipped,
     waitReview,
+    inventorySync,
   };
 }
 
 /** Format a daily Telegram HTML summary report for checked seller profiles. */
 export function formatProfileReport(results, dateKey) {
   const blocks = results.map((r) => {
-    const header =
-      `👤 <b>Profile ${escapeHtml(r.sellerId)}</b>\n` +
-      `• Đang bán: <b>${r.onSaleCount}</b> | Đã bán: <b>${r.totalSoldCount}</b> (đang GD: ${r.tradingCount})\n` +
-      `• Chưa ship: <b>${r.unshipped.length}</b> | Đã ship chờ đánh giá: <b>${r.waitReview.length}</b>`;
-    if (!r.unshipped.length) return header;
-    const lines = r.unshipped.map((it) => {
+    const lines = [
+      `👤 <b>Profile ${escapeHtml(r.sellerId)}</b>`,
+      `• Đang bán: <b>${r.onSaleCount}</b> | Đã bán: <b>${r.totalSoldCount}</b> (đang GD: ${r.tradingCount})`,
+      `• Chưa ship: <b>${r.unshipped.length}</b> | Đã ship chờ đánh giá: <b>${r.waitReview.length}</b>`,
+    ];
+    if (r.inventorySync) {
+      lines.push(
+        `• Kiểm kho DB: chuyển <b>${r.inventorySync.updated.length}</b> item <code>UNKNOWN → IN_STOCK</code> (đã IN_STOCK: ${r.inventorySync.alreadyInStockCount}, đọc ${r.inventorySync.codesFound} mã)`,
+      );
+      for (const u of r.inventorySync.updated.slice(0, 15)) {
+        const code = u.serialClean || u.packageId;
+        lines.push(`  ✅ <code>${escapeHtml(code)}</code> | ${escapeHtml(u.name)}`);
+      }
+    }
+    for (const it of r.unshipped) {
       const price = `¥${Number(it.price || 0).toLocaleString("ja-JP")}`;
-      return `  ⏳ <b>${price}</b> | ${escapeHtml(it.name)}\n  ${itemDeepLink(it.id)}`;
-    });
-    return `${header}\n${lines.join("\n")}`;
+      lines.push(`  ⏳ <b>${price}</b> | ${escapeHtml(it.name)}\n  ${itemDeepLink(it.id)}`);
+    }
+    return lines.join("\n");
   });
   return `📋 <b>Báo cáo Profile hàng ngày (${escapeHtml(dateKey)})</b>\n\n${blocks.join("\n\n")}`;
 }
@@ -100,6 +146,7 @@ export function createProfileChecker({
   store,
   searchMercari,
   fetchItemStatus,
+  fetchItemDetail,
   sendReport,
   getSellerIds = () => [],
   getTargetHour = () => 9,
@@ -122,7 +169,9 @@ export function createProfileChecker({
     }
     const results = [];
     for (const sellerId of sellerIds) {
-      results.push(await checkSellerProfile(sellerId, { searchMercari, fetchItemStatus }));
+      results.push(
+        await checkSellerProfile(sellerId, { searchMercari, fetchItemStatus, fetchItemDetail, store }),
+      );
     }
     const text = formatProfileReport(results, dateKey);
     await sendReport(text);
