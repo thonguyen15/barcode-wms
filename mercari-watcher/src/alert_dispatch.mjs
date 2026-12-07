@@ -59,7 +59,7 @@ export function createAlertDispatcher({
 
   async function enrichAndFilterItem(
     item,
-    { watchId, includeKeywords, excludeKeywords, priceRules, aliasesText, defectsText, countryCode, needDetail },
+    { watchId, includeKeywords, excludeKeywords, priceRules, aliasesText, defectsText, titleAbbreviations, countryCode, needDetail },
   ) {
     const sellerId = String(item?.sellerId || item?.shopId || "").trim();
     if (sellerId && blockedSellers.has(sellerId)) {
@@ -101,6 +101,7 @@ export function createAlertDispatcher({
         priceRulesText: priceRules,
         aliasesText,
         defectsText,
+        titleAbbreviations,
       });
       if (!check.matched) {
         log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
@@ -131,6 +132,7 @@ export function createAlertDispatcher({
           priceRules,
           aliasesText,
           defectsText,
+          titleAbbreviations,
           countryCode,
           needDetail,
         }),

@@ -184,7 +184,7 @@ export function parseDefectsText(text) {
 }
 
 /** Normalize Japanese/English product text so generation and full-width variants match. */
-export function normalizeJapaneseProductText(input, { aliasesText } = {}) {
+export function normalizeJapaneseProductText(input, { aliasesText, glueNumbers = true } = {}) {
   let s = String(input ?? "").normalize("NFKC").toLowerCase();
   const aliases = parseAliasesText(aliasesText);
   for (const [re, replacement] of aliases) {
@@ -196,9 +196,13 @@ export function normalizeJapaneseProductText(input, { aliasesText } = {}) {
   s = s.replace(/(\d{1,2}(?:\.\d)?)\s*インチ/g, " $1 ");
   s = s.replace(/(\d{1,2})\s*(?:st|nd|rd|th)(?:\s*gen(?:eration)?)?/g, " $1 ");
   s = s.replace(/gen(?:eration)?\s*(\d{1,2})/g, " $1 ");
-  s = s.replace(/[()[\]{}（）【】「」『』/／・,、。:：\-_]+/g, " ");
+  s = s.replace(/[()[\]{}（）【】「」『』/／・,、。:：\-_"'”’]+/g, " ");
+  s = s.replace(/([a-z0-9])([^\x00-\x7f])/g, "$1 $2");
+  s = s.replace(/([^\x00-\x7f])([a-z0-9])/g, "$1 $2");
   s = s.replace(/\s+/g, " ").trim();
-  s = s.replace(/\b([a-z]+)\s+(\d{1,2})\b/g, "$1$2");
+  if (glueNumbers) {
+    s = s.replace(/\b([a-z]+)\s+(\d{1,2})\b/g, "$1$2");
+  }
   return s;
 }
 
@@ -230,7 +234,7 @@ export function extractItemInfo(input, { defectsText } = {}) {
 }
 
 /** Parse newline/semicolon-separated conditional price rules like `ipad 9 < 30000`. */
-export function parsePriceRules(text, { aliasesText } = {}) {
+export function parsePriceRules(text, { aliasesText, titleAbbreviations } = {}) {
   const raw = String(text || "").trim();
   if (!raw) return [];
   const rules = [];
@@ -247,7 +251,8 @@ export function parsePriceRules(text, { aliasesText } = {}) {
       rules.push({ rawKw, normKw: "*", tokens: [], isWildcard: true, op, maxPrice });
       continue;
     }
-    const normKw = normalizeJapaneseProductText(rawKw, { aliasesText });
+    const shortenedKw = shortenTitle(rawKw, titleAbbreviations);
+    const normKw = normalizeJapaneseProductText(shortenedKw, { aliasesText });
     const tokens = normKw.split(" ").filter(Boolean);
     if (!tokens.length) continue;
     rules.push({ rawKw, normKw, tokens, isWildcard: false, op, maxPrice });
@@ -256,11 +261,20 @@ export function parsePriceRules(text, { aliasesText } = {}) {
 }
 
 /** Check whether an item's price satisfies the most specific matching conditional price rule. */
-export function matchesPriceRules({ name = "", description = "", price = 0, priceRulesText = "", aliasesText } = {}) {
-  const rules = parsePriceRules(priceRulesText, { aliasesText });
+export function matchesPriceRules({
+  name = "",
+  description = "",
+  price = 0,
+  priceRulesText = "",
+  aliasesText,
+  titleAbbreviations,
+} = {}) {
+  const rules = parsePriceRules(priceRulesText, { aliasesText, titleAbbreviations });
   if (!rules.length) return { matched: true, reason: null, rule: null };
-  const normalized = normalizeJapaneseProductText(`${name}\n${description}`, { aliasesText });
-  const padded = ` ${normalized} `;
+  const shortenedCombined = `${shortenTitle(name, titleAbbreviations)}\n${shortenTitle(description, titleAbbreviations)}`;
+  const normalized = normalizeJapaneseProductText(shortenedCombined, { aliasesText, glueNumbers: true });
+  const unglued = normalizeJapaneseProductText(shortenedCombined, { aliasesText, glueNumbers: false });
+  const padded = ` ${unglued} ${normalized} `;
   let best = null;
   for (const rule of rules) {
     const isMatch = rule.isWildcard || rule.tokens.every((t) => padded.includes(` ${t} `));
@@ -294,6 +308,7 @@ export function matchesDescriptionFilter({
   excludeJunk = false,
   aliasesText,
   defectsText,
+  titleAbbreviations,
 } = {}) {
   const combinedRaw = `${name}\n${description}`;
   const normalized = normalizeJapaneseProductText(combinedRaw, { aliasesText });
@@ -314,7 +329,14 @@ export function matchesDescriptionFilter({
   }
 
   if (priceRulesText && String(priceRulesText).trim()) {
-    const priceCheck = matchesPriceRules({ name, description, price, priceRulesText, aliasesText });
+    const priceCheck = matchesPriceRules({
+      name,
+      description,
+      price,
+      priceRulesText,
+      aliasesText,
+      titleAbbreviations,
+    });
     if (!priceCheck.matched) {
       return { matched: false, reason: priceCheck.reason, info };
     }

@@ -144,3 +144,44 @@ test("matchesDescriptionFilter enforces per-model conditional price rules on a s
     true,
   );
 });
+
+test("matchesDescriptionFilter applies titleAbbreviations before price rules and matches non-adjacent tokens across title/description/tags", () => {
+  const rules = "MK M4 < 30000\nAW S9 < 25000";
+
+  assert.equal(
+    matchesDescriptionFilter({
+      name: '超美品Magic Keyboard 11" M4',
+      description: "",
+      price: 28000,
+      priceRulesText: rules,
+    }).matched,
+    true,
+  );
+  assert.equal(
+    matchesDescriptionFilter({
+      name: "マジックキーボード 11インチ",
+      description: "対応機種: iPad Pro M4モデル",
+      price: 29500,
+      priceRulesText: rules,
+    }).matched,
+    true,
+  );
+  assert.equal(
+    matchesDescriptionFilter({
+      name: "マジックキーボード 11インチ",
+      description: "対応機種: iPad Pro M4モデル",
+      price: 31000,
+      priceRulesText: rules,
+    }).matched,
+    false,
+  );
+  assert.equal(
+    matchesDescriptionFilter({
+      name: "Apple Watch Series9 41mm",
+      description: "モデル: GPS",
+      price: 24000,
+      priceRulesText: rules,
+    }).matched,
+    true,
+  );
+});
