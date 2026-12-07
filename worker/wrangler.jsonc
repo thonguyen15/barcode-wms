@@ -23,5 +23,8 @@
       "binding": "EXPORTS",
       "bucket_name": "barcode-wms-exports"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  }
 }

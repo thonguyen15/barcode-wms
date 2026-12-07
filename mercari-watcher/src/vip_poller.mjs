@@ -1,5 +1,6 @@
 const BACKOFF_CAP_MS = 300 * 1000;
 const QUIET_RECHECK_MS = 60 * 1000;
+const ERROR_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
 const MAX_SELLERS_PER_BATCH = 50;
 const MAX_ALERT_ITEMS = 5;
 export const DEFAULT_VIP_INTERVAL_MS = 15 * 1000;
@@ -50,6 +51,7 @@ export function createVipPoller({
   searchMercari,
   getVipSellers,
   alert,
+  alertError = async () => {},
   log = () => {},
   now = () => Date.now(),
   getFreshWindowMin = () => 15,
@@ -59,6 +61,7 @@ export function createVipPoller({
   const baselinedSellers = new Set();
   let currentIntervalMs = intervalMs;
   let nextRunAt = 0;
+  let lastErrorAlertAt = 0;
 
   function markBaselined(ids) {
     for (const id of ids) {
@@ -165,6 +168,11 @@ export function createVipPoller({
       currentIntervalMs = Math.min(Math.max(currentIntervalMs * 2, intervalMs), BACKOFF_CAP_MS);
       nextRunAt = now() + currentIntervalMs;
       log({ level: "warn", msg: "vip_poll_error", err: err.message, intervalMs: currentIntervalMs });
+      const transient = !err.status || err.status === 403 || err.status === 429 || err.status >= 500;
+      if (transient && ts - lastErrorAlertAt > ERROR_ALERT_COOLDOWN_MS) {
+        lastErrorAlertAt = ts;
+        await alertError({ id: 0, name: "VIP Seller" }, err);
+      }
     }
   }
 

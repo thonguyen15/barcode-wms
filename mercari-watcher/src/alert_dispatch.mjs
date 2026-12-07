@@ -177,5 +177,15 @@ export function createAlertDispatcher({
     }
   }
 
-  return { alert, alertError };
+  async function sendToRecipients(text) {
+    const telegram = getTelegram();
+    const recipients = alertRecipients();
+    if (!telegram || !recipients.length) return { ok: false };
+    const results = await Promise.all(
+      recipients.map((chatId) => sendAlertMessage(telegram, { chatId, text })),
+    );
+    return results.find((r) => r.ok) || { ok: false };
+  }
+
+  return { alert, alertError, sendToRecipients };
 }

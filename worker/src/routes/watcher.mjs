@@ -4,12 +4,17 @@ import { getDb } from "../db.mjs";
 import { tgFetch } from "../telegram.mjs";
 import { WATCHER_PAGE_HTML } from "../watcher_page.mjs";
 import { mercariItemUrl, maskSecret, parseMercariSearchUrl } from "../watcher_utils.mjs";
+import { watcherSellersRoutes } from "./watcher_sellers.mjs";
 
 import { DEFAULT_ALIASES_TEXT, DEFAULT_DEFECTS_TEXT } from "../../../mercari-watcher/src/description_filter.mjs";
 
 const SETTINGS_DEFAULTS = {
   alert_chat_id: "",
   admin_user_ids: "",
+  vip_group_chat_id: "-5084425247",
+  profile_check_seller_ids: "",
+  profile_check_hour: "9",
+  profile_check_timezone: "Asia/Ho_Chi_Minh",
   country_code: "VN",
   budget_per_minute: "36",
   fresh_window_min: "15",
@@ -25,6 +30,7 @@ const SETTINGS_DEFAULTS = {
 export const watcherRoutes = new Hono();
 
 watcherRoutes.use("*", requireAuth, requireSuperAdmin);
+watcherRoutes.route("/", watcherSellersRoutes);
 
 export const watcherPageRoute = new Hono();
 
@@ -39,9 +45,8 @@ watcherPageRoute.get("/m/:id", (c) => {
   const isRegular = /^m\d{5,}$/i.test(id);
   const isShop = !isRegular && /^[A-Za-z0-9_-]{8,64}$/.test(id);
   if (!isRegular && !isShop) return c.text("Invalid Mercari item id", 400);
-  if (isShop) return c.redirect(`https://jp.mercari.com/shops/product/${id}`, 302);
-  const appUrl = `mercari://item/openDetail?id=${id}`;
-  const webUrl = `https://jp.mercari.com/item/${id}`;
+  const appUrl = isShop ? `mercari://shops/product/${id}` : `mercari://item/openDetail?id=${id}`;
+  const webUrl = isShop ? `https://jp.mercari.com/shops/product/${id}` : `https://jp.mercari.com/item/${id}`;
   const html = `<!doctype html>
 <html lang="vi">
 <head>
@@ -78,6 +83,18 @@ function isIntIn(v, min, max) {
 const SETTINGS_VALIDATORS = {
   alertChatId: (v) => /^-?\d{3,}$/.test(v),
   adminUserIds: (v) => /^\d+(,\d+)*$/.test(v),
+  vipGroupChatId: (v) => v === "" || /^-?\d{3,}$/.test(v),
+  profileCheckSellerIds: (v) => v === "" || /^[A-Za-z0-9_,-]+$/.test(v.replace(/\s+/g, "")),
+  profileCheckHour: (v) => isIntIn(v, 0, 23),
+  profileCheckTimezone: (v) => {
+    if (!/^[A-Za-z_]+\/[A-Za-z_+\/-]+$/.test(v)) return false;
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone: v });
+      return true;
+    } catch {
+      return false;
+    }
+  },
   countryCode: (v) => /^[A-Z]{2}$/.test(v),
   budgetPerMinute: (v) => isIntIn(v, 1, 600),
   freshWindowMin: (v) => isIntIn(v, 1, 120),
@@ -116,6 +133,10 @@ function settingsResponse(values) {
     botTokenSet: Boolean(values.botToken),
     alertChatId: values.alert_chat_id,
     adminUserIds: values.admin_user_ids,
+    vipGroupChatId: values.vip_group_chat_id,
+    profileCheckSellerIds: values.profile_check_seller_ids,
+    profileCheckHour: values.profile_check_hour,
+    profileCheckTimezone: values.profile_check_timezone,
     countryCode: values.country_code,
     budgetPerMinute: values.budget_per_minute,
     freshWindowMin: values.fresh_window_min,

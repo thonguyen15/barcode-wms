@@ -4,6 +4,10 @@ export const SETTINGS_KEYS = [
   "telegram_bot_token",
   "alert_chat_id",
   "admin_user_ids",
+  "vip_group_chat_id",
+  "profile_check_seller_ids",
+  "profile_check_hour",
+  "profile_check_timezone",
   "country_code",
   "budget_per_minute",
   "fresh_window_min",
@@ -17,6 +21,10 @@ export const SETTINGS_KEYS = [
 ];
 
 const DEFAULTS = {
+  vip_group_chat_id: "-5084425247",
+  profile_check_seller_ids: "",
+  profile_check_hour: "9",
+  profile_check_timezone: "Asia/Ho_Chi_Minh",
   country_code: "VN",
   budget_per_minute: "36",
   fresh_window_min: "15",
@@ -33,6 +41,10 @@ const ENV_SOURCES = {
   telegram_bot_token: ["MERCARI_BOT_TOKEN"],
   alert_chat_id: ["MERCARI_ALERT_CHAT_ID"],
   admin_user_ids: ["MERCARI_ADMIN_USER_IDS", "AUTHORIZED_TELEGRAM_USER_IDS"],
+  vip_group_chat_id: ["MERCARI_VIP_GROUP_CHAT_ID"],
+  profile_check_seller_ids: ["MERCARI_PROFILE_CHECK_SELLERS"],
+  profile_check_hour: [],
+  profile_check_timezone: [],
   country_code: ["MERCARI_COUNTRY_CODE"],
   budget_per_minute: [],
   fresh_window_min: [],

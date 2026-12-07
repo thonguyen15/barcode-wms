@@ -60,6 +60,14 @@ export function createStore(client) {
       added_at TEXT NOT NULL,
       added_by TEXT
     )`);
+    await client.execute(`CREATE TABLE IF NOT EXISTS mercari_price_watches (
+      item_id TEXT PRIMARY KEY,
+      name TEXT,
+      initial_price INTEGER NOT NULL,
+      last_price INTEGER NOT NULL,
+      added_at TEXT NOT NULL,
+      added_by TEXT
+    )`);
   }
 
   async function listWatches() {
@@ -268,6 +276,46 @@ export function createStore(client) {
     return rs.rows.map((r) => String(r.seller_id));
   }
 
+  async function addPriceWatch({ itemId, name = "", price, addedBy = null }) {
+    const now = new Date().toISOString();
+    const numericPrice = Math.max(0, Math.round(Number(price) || 0));
+    await client.execute({
+      sql: `INSERT INTO mercari_price_watches (item_id, name, initial_price, last_price, added_at, added_by)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_id) DO UPDATE SET name = excluded.name, last_price = excluded.last_price`,
+      args: [String(itemId), String(name || ""), numericPrice, numericPrice, now, addedBy ? String(addedBy) : null],
+    });
+  }
+
+  async function listPriceWatches() {
+    const rs = await client.execute(
+      "SELECT item_id, name, initial_price, last_price, added_at, added_by FROM mercari_price_watches ORDER BY added_at DESC",
+    );
+    return rs.rows.map((r) => ({
+      itemId: String(r.item_id),
+      name: String(r.name || ""),
+      initialPrice: Number(r.initial_price || 0),
+      lastPrice: Number(r.last_price || 0),
+      addedAt: String(r.added_at),
+      addedBy: r.added_by ? String(r.added_by) : null,
+    }));
+  }
+
+  async function updatePriceWatchPrice(itemId, newPrice) {
+    await client.execute({
+      sql: "UPDATE mercari_price_watches SET last_price = ? WHERE item_id = ?",
+      args: [Math.max(0, Math.round(Number(newPrice) || 0)), String(itemId)],
+    });
+  }
+
+  async function removePriceWatch(itemId) {
+    const rs = await client.execute({
+      sql: "DELETE FROM mercari_price_watches WHERE item_id = ?",
+      args: [String(itemId)],
+    });
+    return rs.rowsAffected > 0;
+  }
+
   return {
     init,
     listWatches,
@@ -295,6 +343,10 @@ export function createStore(client) {
     addVipSeller,
     removeVipSeller,
     listVipSellers,
+    addPriceWatch,
+    listPriceWatches,
+    updatePriceWatchPrice,
+    removePriceWatch,
   };
 }
 

@@ -190,3 +190,52 @@ export async function fetchItemDescription(itemId, opts = {}) {
   const { description } = await fetchItemDetail(itemId, opts);
   return description;
 }
+
+/** Fetch an item's live price, listing status, and transaction status from Mercari. */
+export async function fetchItemStatus(itemId, { fetchImpl = fetch, countryCode } = {}) {
+  const id = String(itemId || "").trim();
+  if (!id || !/^m\d{5,}$/i.test(id)) {
+    return { ok: false, httpStatus: 0, id, name: "", price: 0, status: "", txStatus: null, shippingFee: 0, shippingName: null };
+  }
+  const nowMs = Date.now();
+  const dpop = await buildDpopProof(ITEM_DETAIL_URL, "GET", nowMs);
+  const headers = {
+    accept: "application/json, text/plain, */*",
+    "X-Platform": "web",
+    "X-Country-Code": countryCode || process.env.MERCARI_COUNTRY_CODE || "VN",
+    DPoP: dpop,
+    origin: "https://jp.mercari.com",
+    referer: `https://jp.mercari.com/item/${encodeURIComponent(id)}`,
+    "user-agent":
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "accept-language": "ja",
+    ...(cookieJar.size ? { cookie: [...cookieJar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+  };
+  const url = `${ITEM_DETAIL_URL}?id=${encodeURIComponent(id)}`;
+  const res = await fetchImpl(url, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(5000),
+  });
+  captureCookies(res);
+  if (res.status !== 200) {
+    return { ok: false, httpStatus: res.status, id, name: "", price: 0, status: "", txStatus: null, shippingFee: 0, shippingName: null };
+  }
+  try {
+    const parsed = JSON.parse(await res.text());
+    const d = parsed?.data || {};
+    return {
+      ok: true,
+      httpStatus: 200,
+      id,
+      name: String(d.name || "").trim(),
+      price: Number(d.price || 0),
+      status: String(d.status || "").trim(),
+      txStatus: d.transaction_evidence?.status ? String(d.transaction_evidence.status) : null,
+      shippingFee: Number(d.shipping_class?.total_fee || 0),
+      shippingName: d.shipping_class?.name ? String(d.shipping_class.name) : null,
+    };
+  } catch {
+    return { ok: false, httpStatus: 200, id, name: "", price: 0, status: "", txStatus: null, shippingFee: 0, shippingName: null };
+  }
+}

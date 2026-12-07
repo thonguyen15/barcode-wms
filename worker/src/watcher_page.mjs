@@ -1,3 +1,5 @@
+import { WATCHER_PAGE_SCRIPT } from "./watcher_page_script.mjs";
+
 /** Serve the watcher admin page HTML. */
 export const WATCHER_PAGE_HTML = `<!doctype html>
 <html lang="vi">
@@ -26,6 +28,7 @@ button:hover { background: #2a6fe6; }
 button.ghost { background: #232a36; color: #c8d0dc; }
 button.danger { background: #5a2230; color: #ff9aae; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
 .stat { background: #161b24; border: 1px solid #232a36; border-radius: 10px; padding: 14px 16px; }
 .stat .v { font-size: 26px; font-weight: 600; color: #7ab8ff; }
 .stat .v.bad { color: #ff7a92; }
@@ -71,6 +74,15 @@ tr:last-child td { border-bottom: none; }
       </label>
       <label>Admin user ids
         <input type="text" id="adminUserIds">
+      </label>
+      <label>VIP Group Chat ID
+        <input type="text" id="vipGroupChatId" placeholder="-5084425247">
+      </label>
+      <label>Profile check Seller IDs (dấu phẩy)
+        <input type="text" id="profileCheckSellerIds" placeholder="558578894">
+      </label>
+      <label>Giờ check Profile (0-23)
+        <input type="text" id="profileCheckHour" placeholder="9">
       </label>
       <label>Country code
         <input type="text" id="countryCode">
@@ -130,246 +142,40 @@ tr:last-child td { border-bottom: none; }
     </table>
   </section>
 
+  <h2>Blocked &amp; VIP Sellers</h2>
+  <section class="card">
+    <input type="text" id="sellerSearch" placeholder="Tìm theo Seller ID..." style="width:280px;margin-bottom:14px">
+    <div class="two-col">
+      <div>
+        <h3 style="margin:0 0 8px;font-size:14px;color:#ff9aae">🚫 Blocked Sellers (<span id="blockedCount">0</span>)</h3>
+        <form class="inline" id="addBlockedForm" style="margin-bottom:10px">
+          <input type="text" id="blockedInput" placeholder="Seller ID hoặc link profile" style="flex:1;min-width:180px">
+          <button type="submit" class="danger">Block</button>
+        </form>
+        <table>
+          <thead><tr><th>Seller ID</th><th>Thời gian</th><th></th></tr></thead>
+          <tbody id="blockedBody"></tbody>
+        </table>
+      </div>
+      <div>
+        <h3 style="margin:0 0 8px;font-size:14px;color:#ffd27d">⭐ VIP Sellers (<span id="vipCount">0</span>)</h3>
+        <form class="inline" id="addVipForm" style="margin-bottom:10px">
+          <input type="text" id="vipInput" placeholder="Seller ID hoặc link profile" style="flex:1;min-width:180px">
+          <button type="submit">Thêm VIP</button>
+        </form>
+        <table>
+          <thead><tr><th>Seller ID</th><th>Thời gian</th><th></th></tr></thead>
+          <tbody id="vipBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <h2>Alerts (50 mới nhất)</h2>
   <section class="card" id="alertsCard"></section>
 </main>
 <div id="toast"></div>
-<script>
-const $ = (id) => document.getElementById(id);
-let toastTimer;
-function toast(text) {
-  const el = $("toast");
-  el.textContent = text;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
-}
-async function api(path, options) {
-  const res = await fetch(path, options);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || data.description || \`HTTP \${res.status}\`);
-  return data;
-}
-function thumbUrl(itemId) {
-  if (!/^m\d+$/.test(itemId || "")) return null;
-  return \`https://static.mercdn.net/thumb/item/webp/\${itemId.slice(1)}_1.jpg\`;
-}
-function ago(iso) {
-  if (!iso) return "—";
-  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return \`\${s} giây trước\`;
-  if (s < 3600) return \`\${Math.floor(s / 60)} phút trước\`;
-  if (s < 86400) return \`\${Math.floor(s / 3600)} giờ trước\`;
-  return \`\${Math.floor(s / 86400)} ngày trước\`;
-}
-function esc(text) {
-  const div = document.createElement("div");
-  div.textContent = text == null ? "" : String(text);
-  return div.innerHTML.replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-}
-async function loadStatus() {
-  try {
-    const data = await api("/api/watcher/status");
-    const cards = [
-      { k: "Đã alert hôm nay", v: data.alertedToday },
-      { k: "Budget dùng trong phút", v: data.budgetUsedLastMinute },
-      { k: "Lỗi Telegram", v: data.telegramLastError ? "có" : "không", bad: Boolean(data.telegramLastError), title: data.telegramLastError || "" },
-    ];
-    $("statusCards").innerHTML = cards.map((c) =>
-      \`<div class="stat"><div class="v\${c.bad ? " bad" : ""}"\${c.title ? \` title="\${esc(c.title)}"\` : ""}>\${esc(c.v)}</div><div class="k">\${esc(c.k)}</div></div>\`
-    ).join("");
-    $("statusCards").dataset.updatedAt = data.updatedAt || "";
-  } catch (err) {
-    $("statusCards").innerHTML = \`<div class="stat"><div class="v bad">—</div><div class="k">\${esc(err.message)}</div></div>\`;
-  }
-}
-async function loadSettings() {
-  const s = await api("/api/watcher/settings");
-  $("botToken").placeholder = s.botTokenSet ? \`\${s.botTokenMasked} (bỏ trống để giữ)\` : "chưa có";
-  $("alertChatId").value = s.alertChatId || "";
-  $("adminUserIds").value = s.adminUserIds || "";
-  $("countryCode").value = s.countryCode || "";
-  $("budgetPerMinute").value = s.budgetPerMinute || "";
-  $("freshWindowMin").value = s.freshWindowMin || "";
-  $("pollMinSec").value = s.pollMinSec || "";
-  $("pollMaxSec").value = s.pollMaxSec || "";
-  $("quietHoursStart").value = s.quietHoursStart || "";
-  $("quietHoursEnd").value = s.quietHoursEnd || "";
-  $("quietTimezone").value = s.quietTimezone || "";
-  $("normalizeAliases").value = s.normalizeAliases || "";
-  $("defectKeywords").value = s.defectKeywords || "";
-}
-$("settingsForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  try {
-    const body = {
-      alertChatId: $("alertChatId").value,
-      adminUserIds: $("adminUserIds").value,
-      countryCode: $("countryCode").value,
-      budgetPerMinute: $("budgetPerMinute").value,
-      freshWindowMin: $("freshWindowMin").value,
-      pollMinSec: $("pollMinSec").value,
-      pollMaxSec: $("pollMaxSec").value,
-      quietHoursStart: $("quietHoursStart").value,
-      quietHoursEnd: $("quietHoursEnd").value,
-      quietTimezone: $("quietTimezone").value,
-      normalizeAliases: $("normalizeAliases").value,
-      defectKeywords: $("defectKeywords").value,
-    };
-    if ($("botToken").value) body.botToken = $("botToken").value;
-    const s = await api("/api/watcher/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    $("botToken").value = "";
-    $("botToken").placeholder = s.botTokenSet ? \`\${s.botTokenMasked} (bỏ trống để giữ)\` : "chưa có";
-    $("settingsMsg").textContent = "";
-    toast("Đã lưu cấu hình");
-  } catch (err) {
-    $("settingsMsg").textContent = err.message;
-  }
-});
-$("testBtn").addEventListener("click", async () => {
-  $("testBtn").disabled = true;
-  try {
-    const r = await api("/api/watcher/settings/test", { method: "POST" });
-    toast(r.ok ? \`Đã gửi: \${r.description || "ok"}\` : \`Lỗi: \${r.description || "không rõ"}\`);
-  } catch (err) {
-    toast(\`Lỗi: \${err.message}\`);
-  } finally {
-    $("testBtn").disabled = false;
-  }
-});
-function summarize(paramsJson) {
-  try {
-    const p = JSON.parse(paramsJson);
-    const parts = [p.keyword];
-    if (Number(p.priceMin) > 0 || Number(p.priceMax) > 0) {
-      parts.push(\`\${Number(p.priceMin) || 0}–\${Number(p.priceMax) || 0} JPY\`);
-    }
-    return parts.join(" · ");
-  } catch {
-    return "";
-  }
-}
-async function loadWatches() {
-  const data = await api("/api/watcher/watches");
-  $("watchesBody").innerHTML = data.rows.map((w) => \`
-    <tr>
-      <td>\${esc(w.id)}</td>
-      <td>\${esc(w.name)}</td>
-      <td>
-        <div>\${esc(summarize(w.paramsJson))}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
-          <input type="text" data-inc="\${esc(w.id)}" value="\${esc(w.includeKeywords || "")}" placeholder="Lọc: kw1, kw2" style="width:160px;padding:4px 6px;font-size:12px">
-          <input type="text" data-exc="\${esc(w.id)}" value="\${esc(w.excludeKeywords || "")}" placeholder="Loại trừ: kw1, kw2" style="width:160px;padding:4px 6px;font-size:12px">
-          <button type="button" class="ghost" data-save-filter="\${esc(w.id)}" style="padding:4px 10px;font-size:12px">Lưu lọc</button>
-        </div>
-      </td>
-      <td><label class="switch"><input type="checkbox" data-id="\${esc(w.id)}" \${w.enabled ? "checked" : ""}><span class="slider"></span></label></td>
-      <td>\${esc(w.intervalSec)}</td>
-      <td>\${esc(ago(w.lastRunAt))}</td>
-      <td class="err">\${esc(w.lastError || "")}</td>
-      <td><button class="danger" data-del="\${esc(w.id)}">Xóa</button></td>
-    </tr>\`).join("");
-}
-$("watchesBody").addEventListener("change", async (e) => {
-  if (!e.target.matches("input[type=checkbox]")) return;
-  try {
-    await api(\`/api/watcher/watches/\${e.target.dataset.id}\`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: e.target.checked }),
-    });
-    toast("Đã cập nhật");
-  } catch (err) {
-    toast(\`Lỗi: \${err.message}\`);
-    e.target.checked = !e.target.checked;
-  }
-});
-$("watchesBody").addEventListener("click", async (e) => {
-  const saveId = e.target.dataset && e.target.dataset.saveFilter;
-  if (saveId) {
-    const incEl = $("watchesBody").querySelector(\`input[data-inc="\${saveId}"]\`);
-    const excEl = $("watchesBody").querySelector(\`input[data-exc="\${saveId}"]\`);
-    try {
-      await api(\`/api/watcher/watches/\${saveId}\`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          includeKeywords: incEl ? incEl.value.trim() : "",
-          excludeKeywords: excEl ? excEl.value.trim() : "",
-        }),
-      });
-      toast("Đã lưu bộ lọc keyword");
-    } catch (err) {
-      toast(\`Lỗi: \${err.message}\`);
-    }
-    return;
-  }
-  const id = e.target.dataset && e.target.dataset.del;
-  if (!id) return;
-  if (!confirm(\`Xóa watch #\${id}?\`)) return;
-  try {
-    await api(\`/api/watcher/watches/\${id}\`, { method: "DELETE" });
-    toast("Đã xóa");
-    loadWatches();
-  } catch (err) {
-    toast(\`Lỗi: \${err.message}\`);
-  }
-});
-$("addForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  try {
-    await api("/api/watcher/watches", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: $("watchUrl").value.trim(),
-        includeKeywords: $("watchInclude").value.trim(),
-        excludeKeywords: $("watchExclude").value.trim(),
-      }),
-    });
-    $("watchUrl").value = "";
-    $("watchInclude").value = "";
-    $("watchExclude").value = "";
-    toast("Đã thêm watch");
-    loadWatches();
-  } catch (err) {
-    toast(\`Lỗi: \${err.message}\`);
-  }
-});
-let lastAlertsJson = "";
-async function loadAlerts() {
-  const data = await api("/api/watcher/alerts?limit=50");
-  const json = JSON.stringify(data.rows);
-  if (json === lastAlertsJson) return;
-  lastAlertsJson = json;
-  $("alertsCard").innerHTML = data.rows.map((a) => {
-    const src = thumbUrl(a.itemId);
-    const media = src
-      ? \`<img src="\${esc(src)}" alt="" loading="lazy">\`
-      : \`<div style="width:64px;height:64px;border-radius:8px;background:#232a36"></div>\`;
-    return \`<div class="alert">\${media}
-      <div class="a-name"><a href="\${esc(a.itemUrl)}" target="_blank" rel="noopener">\${esc(a.name || a.itemId)}</a>
-      <div class="muted">\${esc(a.price || "")} · \${esc(a.mode || "")} · \${esc(a.sentAt)}</div></div></div>\`;
-  }).join("") || \`<p class="muted">Chưa có alert nào.</p>\`;
-}
-async function refreshAll() {
-  await Promise.all([loadStatus(), loadWatches(), loadAlerts()]);
-}
-(async () => {
-  try {
-    await loadSettings();
-    await refreshAll();
-  } catch (err) {
-    toast(\`Lỗi: \${err.message}\`);
-  }
-  setInterval(loadStatus, 5000);
-  setInterval(loadAlerts, 5000);
-})();
-</script>
+<script>${WATCHER_PAGE_SCRIPT}</script>
 </body>
 </html>
 `;

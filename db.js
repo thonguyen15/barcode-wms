@@ -137,6 +137,9 @@ CREATE TABLE IF NOT EXISTS inventory_exports (
   try {
     await db.execute("ALTER TABLE items ADD COLUMN merged_from_id INTEGER");
   } catch(e) { /* ignore */ }
+  try {
+    await db.execute("ALTER TABLE items ADD COLUMN notified_delivered_at TEXT");
+  } catch(e) { /* ignore */ }
 
   // Migration: Phân loại hàng loạt cho các máy cũ chưa có category
   try {

@@ -1,16 +1,18 @@
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { createTursoClient, createStore } from "./store.mjs";
-import { searchMercari, parseMercariSearchUrl, fetchItemDetail } from "./mercari.mjs";
+import { searchMercari, parseMercariSearchUrl, fetchItemDetail, fetchItemStatus } from "./mercari.mjs";
 import { createPoller } from "./poller.mjs";
 import { createVipPoller } from "./vip_poller.mjs";
+import { createPricePoller, formatPriceDropAlert } from "./price_poller.mjs";
+import { createProfileChecker } from "./profile_checker.mjs";
 import { createAlertDispatcher } from "./alert_dispatch.mjs";
+import { createTelegramHandlers } from "./telegram_handlers.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
 import { createTelegram } from "./telegram.mjs";
 import {
   handleCommand,
   buildAuthorizedChecker,
-  escapeHtml,
   buildMenuKeyboard,
   BTN_START,
   BTN_STOP,
@@ -55,7 +57,7 @@ function searchMercariWithSettings(condition, opts = {}) {
   return searchMercari(condition, { ...opts, countryCode: settings.get("country_code") || undefined });
 }
 
-const { alert, alertError } = createAlertDispatcher({
+const { alert, alertError, sendToRecipients } = createAlertDispatcher({
   store,
   settings,
   getTelegram: () => telegram,
@@ -63,6 +65,18 @@ const { alert, alertError } = createAlertDispatcher({
   blockedSellers,
   vipSellers,
   fetchItemDetail,
+  log,
+});
+
+const { handleVipGroupMessage, handleCallback, handleAdminSellerCommands } = createTelegramHandlers({
+  store,
+  settings,
+  getTelegram: () => telegram,
+  isAuthorizedUser: (uid) => isAuthorizedUser(uid),
+  subscribers,
+  blockedSellers,
+  vipSellers,
+  fetchItemStatus,
   log,
 });
 
@@ -87,9 +101,33 @@ const vipPoller = createVipPoller({
   searchMercari: searchMercariWithSettings,
   getVipSellers: () => vipSellers,
   alert,
+  alertError,
   log,
   getFreshWindowMin: () => Number(settings.get("fresh_window_min")) || 15,
   isQuietHour: isInQuietHours,
+});
+
+const pricePoller = createPricePoller({
+  store,
+  fetchItemStatus: (itemId) => fetchItemStatus(itemId, { countryCode: settings.get("country_code") || undefined }),
+  alertPriceDrop: (info) => sendToRecipients(formatPriceDropAlert(info)),
+  log,
+  isQuietHour: isInQuietHours,
+});
+
+const profileChecker = createProfileChecker({
+  store,
+  searchMercari: searchMercariWithSettings,
+  fetchItemStatus: (itemId) => fetchItemStatus(itemId, { countryCode: settings.get("country_code") || undefined }),
+  sendReport: (text) => sendToRecipients(text),
+  getSellerIds: () =>
+    String(settings.get("profile_check_seller_ids") || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  getTargetHour: () => Number(settings.get("profile_check_hour") ?? 9),
+  getTimeZone: () => settings.get("profile_check_timezone") || "Asia/Ho_Chi_Minh",
+  log,
 });
 
 async function seedEnvWatches() {
@@ -110,120 +148,16 @@ async function seedEnvWatches() {
   }
 }
 
-async function handleSellerCallback(cb) {
-  const cbUserId = cb.from?.id;
-  const cbChatId = cb.message?.chat?.id;
-  if (!isAuthorizedUser(cbUserId)) {
-    await telegram.answerCallbackQuery({
-      callback_query_id: cb.id,
-      text: "Chỉ admin mới có quyền thực hiện thao tác này.",
-      show_alert: true,
-    });
-    return;
+async function syncSellersFromStore() {
+  try {
+    const [blocked, vips] = await Promise.all([store.listBlockedSellers(), store.listVipSellers()]);
+    blockedSellers.clear();
+    for (const id of blocked) blockedSellers.add(id);
+    vipSellers.clear();
+    for (const id of vips) vipSellers.add(id);
+  } catch (err) {
+    log({ level: "warn", msg: "sellers_sync_failed", err: err.message });
   }
-  const parts = cb.data.split(":");
-  const action = parts[0];
-  const sellerId = parts[1];
-  const itemId = parts[2] || "";
-  if (!sellerId) return;
-
-  if (action === "block_seller") {
-    await store.blockSeller({ sellerId, itemId, blockedBy: cbUserId });
-    blockedSellers.add(sellerId);
-    if (vipSellers.has(sellerId)) {
-      await store.removeVipSeller(sellerId);
-      vipSellers.delete(sellerId);
-    }
-    await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `🚫 Đã block người bán ${sellerId}` });
-    if (cbChatId) {
-      await telegram.sendMessage({
-        chat_id: cbChatId,
-        text: `🚫 Đã block người bán <code>${escapeHtml(sellerId)}</code> (từ item ${escapeHtml(itemId)}).\nGửi <code>/unblock ${escapeHtml(sellerId)}</code> để bỏ chặn.`,
-        parse_mode: "HTML",
-        reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-      });
-    }
-    log({ level: "info", msg: "seller_blocked", sellerId, itemId, by: cbUserId });
-    return;
-  }
-
-  if (action === "vip_seller") {
-    await store.addVipSeller({ sellerId, itemId, addedBy: cbUserId });
-    vipSellers.add(sellerId);
-    if (blockedSellers.has(sellerId)) {
-      await store.unblockSeller(sellerId);
-      blockedSellers.delete(sellerId);
-    }
-    await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `⭐ Đã lưu Seller ${sellerId}` });
-    if (cbChatId) {
-      await telegram.sendMessage({
-        chat_id: cbChatId,
-        text: `⭐ Đã thêm Seller ruột <code>${escapeHtml(sellerId)}</code> (quét gộp 15s/lần).\nGửi <code>/unvip ${escapeHtml(sellerId)}</code> để bỏ lưu.`,
-        parse_mode: "HTML",
-        reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-      });
-    }
-    log({ level: "info", msg: "vip_seller_added", sellerId, itemId, by: cbUserId });
-    return;
-  }
-
-  if (action === "unvip_seller") {
-    await store.removeVipSeller(sellerId);
-    vipSellers.delete(sellerId);
-    await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `Đã bỏ lưu Seller ${sellerId}` });
-    if (cbChatId) {
-      await telegram.sendMessage({
-        chat_id: cbChatId,
-        text: `✅ Đã bỏ lưu Seller <code>${escapeHtml(sellerId)}</code>.`,
-        parse_mode: "HTML",
-        reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-      });
-    }
-    log({ level: "info", msg: "vip_seller_removed", sellerId, by: cbUserId });
-  }
-}
-
-async function handleAdminSellerCommands(text, chatId, userId) {
-  const send = (replyText) =>
-    telegram.sendMessage({
-      chat_id: chatId,
-      text: replyText,
-      reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
-    });
-  if (text === "/blocked") {
-    const list = [...blockedSellers];
-    await send(list.length ? `🚫 Danh sách seller đang block (${list.length}):\n${list.join("\n")}` : "Chưa block người bán nào.");
-    return true;
-  }
-  if (text.startsWith("/unblock ")) {
-    const sellerId = text.slice("/unblock ".length).trim();
-    const ok = sellerId ? await store.unblockSeller(sellerId) : false;
-    if (ok) blockedSellers.delete(sellerId);
-    await send(ok ? `✅ Đã bỏ block người bán ${sellerId}.` : `Không tìm thấy người bán ${sellerId} trong danh sách block.`);
-    return true;
-  }
-  if (text === "/vips") {
-    const list = [...vipSellers];
-    await send(list.length ? `⭐ Danh sách Seller ruột (${list.length}):\n${list.join("\n")}` : "Chưa lưu Seller ruột nào.");
-    return true;
-  }
-  if (text.startsWith("/vip ")) {
-    const sellerId = text.slice("/vip ".length).trim();
-    if (!sellerId) return false;
-    await store.addVipSeller({ sellerId, addedBy: userId });
-    vipSellers.add(sellerId);
-    blockedSellers.delete(sellerId);
-    await send(`⭐ Đã thêm Seller ruột ${sellerId} (quét gộp 15s/lần).`);
-    return true;
-  }
-  if (text.startsWith("/unvip ")) {
-    const sellerId = text.slice("/unvip ".length).trim();
-    const ok = sellerId ? await store.removeVipSeller(sellerId) : false;
-    if (ok) vipSellers.delete(sellerId);
-    await send(ok ? `✅ Đã bỏ lưu Seller ruột ${sellerId}.` : `Không tìm thấy ${sellerId} trong danh sách Seller ruột.`);
-    return true;
-  }
-  return false;
 }
 
 async function pollTelegramLoop(gen) {
@@ -247,12 +181,14 @@ async function pollTelegramLoop(gen) {
       for (const update of res.result) {
         offset = update.update_id + 1;
         const cb = update.callback_query;
-        if (cb && cb.data && /^(?:block_seller|vip_seller|unvip_seller):/.test(cb.data)) {
-          await handleSellerCallback(cb);
+        if (cb && cb.data && /^(?:price_watch|block_seller|vip_seller|unvip_seller):/.test(cb.data)) {
+          await handleCallback(cb);
           continue;
         }
         const msg = update.message;
-        if (!msg || !msg.text) continue;
+        if (!msg) continue;
+        if (await handleVipGroupMessage(msg)) continue;
+        if (!msg.text) continue;
         const userId = msg.from?.id;
         const chatId = msg.chat?.id;
         const text = msg.text.trim();
@@ -416,6 +352,10 @@ async function main() {
   startTelegramLoop();
   poller.loop();
   vipPoller.loop();
+  pricePoller.loop();
+  profileChecker.loop();
+  const sellerSyncTimer = setInterval(syncSellersFromStore, 10000);
+  if (typeof sellerSyncTimer.unref === "function") sellerSyncTimer.unref();
   pruneLoop();
   log({ level: "info", msg: "started", healthPort });
 }

@@ -207,10 +207,10 @@ test("alert dispatcher marks VIP seller items with ⭐VIP badge and skips blocke
   assert.equal(detailCalls, 1);
   assert.equal(sentPayloads.length, 1);
   assert.ok(sentPayloads[0].caption.startsWith("⭐VIP | <b>¥16,800</b> | 🔋98% | Apple Watch SE2"));
-  assert.equal(sentPayloads[0].reply_markup.inline_keyboard[0][0].text, "⭐ Bỏ lưu Seller");
+  assert.equal(sentPayloads[0].reply_markup.inline_keyboard[0][0].text, "📉 Theo dõi giá");
 });
 
-test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte VIP toggle buttons", () => {
+test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte Price Watch and Block buttons", () => {
   const item = {
     id: "m79925868339",
     sellerId: "467120204",
@@ -222,14 +222,12 @@ test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte V
   const text = formatAlert(item, "VIP Seller", { isVip: true });
   assert.ok(text.startsWith("⭐VIP | <b>¥16,800</b> | Apple Watch SE2"));
 
-  const kbAdd = blockSellerKeyboard(item, { isVip: false });
-  assert.equal(kbAdd[0].length, 2);
-  assert.equal(kbAdd[0][0].text, "⭐ Lưu Seller");
-  assert.equal(kbAdd[0][0].callback_data, "vip_seller:467120204:m79925868339");
-  assert.ok(Buffer.byteLength(kbAdd[0][0].callback_data, "utf8") <= 64);
-
-  const kbRemove = blockSellerKeyboard(item, { isVip: true });
-  assert.equal(kbRemove[0][0].text, "⭐ Bỏ lưu Seller");
-  assert.equal(kbRemove[0][0].callback_data, "unvip_seller:467120204");
-  assert.ok(Buffer.byteLength(kbRemove[0][0].callback_data, "utf8") <= 64);
+  const kb = blockSellerKeyboard(item);
+  assert.equal(kb[0].length, 2);
+  assert.equal(kb[0][0].text, "📉 Theo dõi giá");
+  assert.equal(kb[0][0].callback_data, "price_watch:m79925868339");
+  assert.ok(Buffer.byteLength(kb[0][0].callback_data, "utf8") <= 64);
+  assert.equal(kb[0][1].text, "🚫 Block người bán");
+  assert.equal(kb[0][1].callback_data, "block_seller:467120204:m79925868339");
+  assert.ok(Buffer.byteLength(kb[0][1].callback_data, "utf8") <= 64);
 });

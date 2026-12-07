@@ -1,17 +1,21 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg, formatTokyoTime as fmtTimeLocal } from "./format_utils.mjs";
 import { nowISO } from "./items_common.mjs";
+import { checkDeliveredShipments } from "./shipment_tracker.mjs";
 import { tgApiNoRetry } from "./telegram.mjs";
 
 const REMINDER_LIMIT = 15;
 const MAX_SUBREQUESTS = 45;
 
-/** Fire due task reminders and the daily unposted-items check. */
+/** Fire shipment delivery checks and optional legacy task/unposted reminders. */
 export async function scheduled(event, env, ctx) {
   let budget = MAX_SUBREQUESTS;
   try {
-    await fireDueReminders(env, () => --budget > 0);
-    await checkUnpostedItems(env, () => --budget > 0);
+    await checkDeliveredShipments(env, () => --budget > 0);
+    if (env.ENABLE_LEGACY_CRONS === "1") {
+      await fireDueReminders(env, () => --budget > 0);
+      await checkUnpostedItems(env, () => --budget > 0);
+    }
   } catch (err) {
     console.error("Scheduler error:", err);
   }

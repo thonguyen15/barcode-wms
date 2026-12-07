@@ -79,16 +79,31 @@ export function alertKeyboard(item) {
   return [[{ text: "📱 Mở trên Mercari", url: `https://jp.mercari.com/item/${item.id}` }]];
 }
 
-/** Build inline keyboard with Save/Remove VIP seller and Block seller buttons. */
-export function blockSellerKeyboard(item, { isVip = false } = {}) {
+/** Extract Mercari user/shop seller IDs from profile URLs in free text. */
+export function extractSellerIdsFromText(text) {
+  const found = new Set();
+  const raw = String(text || "");
+  for (const m of raw.matchAll(/jp\.mercari\.com\/user\/profile\/(\d{4,20})/gi)) {
+    found.add(m[1]);
+  }
+  for (const m of raw.matchAll(/jp\.mercari\.com\/shops\/profile\/([A-Za-z0-9_-]{6,40})/gi)) {
+    found.add(m[1]);
+  }
+  return [...found];
+}
+
+/** Build inline keyboard with Price Watch and Block Seller buttons. */
+export function blockSellerKeyboard(item) {
+  const row = [];
+  const itemId = String(item?.id || "").trim().slice(0, 32);
+  if (/^m\d{5,}$/i.test(itemId)) {
+    row.push({ text: "📉 Theo dõi giá", callback_data: `price_watch:${itemId}` });
+  }
   const sellerId = String(item?.sellerId || item?.shopId || "").trim().slice(0, 24);
-  if (!sellerId) return undefined;
-  const itemId = String(item?.id || "").slice(0, 22);
-  const vipBtn = isVip
-    ? { text: "⭐ Bỏ lưu Seller", callback_data: `unvip_seller:${sellerId}` }
-    : { text: "⭐ Lưu Seller", callback_data: `vip_seller:${sellerId}:${itemId}` };
-  const blockBtn = { text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` };
-  return [[vipBtn, blockBtn]];
+  if (sellerId) {
+    row.push({ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId.slice(0, 22)}` });
+  }
+  return row.length ? [row] : undefined;
 }
 
 export function buildAuthorizedChecker(authorizedIdsEnv) {
