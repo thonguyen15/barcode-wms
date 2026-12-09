@@ -93,7 +93,7 @@ export function buildSearchBody(condition, { pageSize = 60 } = {}) {
     withParentProducts: false,
     withProductArticles: true,
     withSearchConditionId: false,
-    withAuction: false,
+    withAuction: true,
     laplaceDeviceUuid: deviceUuid,
   });
 }
