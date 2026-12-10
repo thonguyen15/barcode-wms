@@ -68,6 +68,22 @@ tr:last-child td { border-bottom: none; }
   <h2>Trạng thái</h2>
   <div class="grid" id="statusCards"></div>
 
+  <h2>🧪 Test Bộ Lọc</h2>
+  <section class="card">
+    <form class="inline" id="testFilterForm">
+      <label style="flex:1;min-width:260px">Link sản phẩm Mercari (hoặc mã m...)
+        <input type="text" id="testFilterUrl" style="width:100%" placeholder="https://jp.mercari.com/item/m...">
+      </label>
+      <label>Test theo Watch
+        <select id="testFilterWatch" style="background:#0f1218;border:1px solid #2b3444;color:#e2e6ee;border-radius:6px;padding:8px 10px;font-size:14px;min-width:190px">
+          <option value="0">Bảng giá trần chung</option>
+        </select>
+      </label>
+      <button type="submit" id="testFilterBtn">🔍 Test lọc</button>
+    </form>
+    <div id="testFilterResult" style="margin-top:12px"></div>
+  </section>
+
   <h2>Cấu hình</h2>
   <section class="card">
     <form class="inline" id="settingsForm">

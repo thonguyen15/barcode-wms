@@ -134,6 +134,13 @@ function summarize(paramsJson) {
 }
 async function loadWatches() {
   const data = await api("/api/watcher/watches");
+  const sel = $("testFilterWatch");
+  if (sel) {
+    const prev = sel.value || "0";
+    sel.innerHTML = \`<option value="0">Bảng giá trần chung</option>\` +
+      data.rows.map((w) => \`<option value="\${esc(w.id)}">#\${esc(w.id)} \${esc(w.name)}</option>\`).join("");
+    sel.value = prev;
+  }
   $("watchesBody").innerHTML = data.rows.map((w) => \`
     <tr>
       <td>\${esc(w.id)}</td>
@@ -408,6 +415,45 @@ $("savePriceTableBtn").addEventListener("click", async () => {
     toast("Đã lưu Bảng giá trần");
   } catch (err) {
     toast(\`Lỗi: \${err.message}\`);
+  }
+});
+$("testFilterForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = $("testFilterUrl").value.trim();
+  if (!url) return;
+  $("testFilterBtn").disabled = true;
+  $("testFilterResult").innerHTML = \`<p class="muted">Đang kiểm tra...</p>\`;
+  try {
+    const r = await api("/api/watcher/test-filter", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, watchId: Number($("testFilterWatch").value) || 0 }),
+    });
+    const badge = r.passed
+      ? \`<span style="display:inline-block;padding:4px 10px;border-radius:6px;background:#164e31;color:#6ee7b7;font-weight:700">✅ TRUE — QUA BỘ LỌC (SẼ GỬI TELEGRAM)</span>\`
+      : \`<span style="display:inline-block;padding:4px 10px;border-radius:6px;background:#5a2230;color:#ff9aae;font-weight:700">❌ FALSE — BỊ CHẶN</span>\`;
+    const it = r.item || {};
+    const meta = [
+      \`¥\${Number(it.price || 0).toLocaleString("ja-JP")}\`,
+      it.batteryPercent !== null && it.batteryPercent !== undefined ? \`🔋\${it.batteryPercent}%\` : "",
+      it.storage ? \`💾\${it.storage}\` : "",
+      it.isCellular ? "📶Cellular" : "",
+      it.defects && it.defects.length ? \`⚠️\${it.defects.join(", ")}\` : "",
+    ].filter(Boolean).join(" · ");
+    const steps = (r.checks || []).map((ck) =>
+      \`<li style="margin:4px 0;color:\${ck.ok ? "#a7f3d0" : "#ff9aae"}">\${ck.ok ? "✅" : "❌"} <b>\${esc(ck.step)}:</b> \${esc(ck.detail)}</li>\`
+    ).join("");
+    $("testFilterResult").innerHTML = \`
+      <div style="padding:12px;border-radius:8px;background:#0f1218;border:1px solid #232a36">
+        <div style="margin-bottom:8px">\${badge}</div>
+        <div style="font-size:13px;margin-bottom:4px"><b>\${esc(it.shortName || it.name)}</b> <span class="muted">(\${esc(meta)})</span></div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px">Gốc: \${esc(it.name)}</div>
+        <ul style="margin:0;padding-left:18px;font-size:13px">\${steps}</ul>
+      </div>\`;
+  } catch (err) {
+    $("testFilterResult").innerHTML = \`<p class="err">Lỗi: \${esc(err.message)}</p>\`;
+  } finally {
+    $("testFilterBtn").disabled = false;
   }
 });
 async function refreshAll() {

@@ -5,6 +5,7 @@ import { tgFetch } from "../telegram.mjs";
 import { WATCHER_PAGE_HTML } from "../watcher_page.mjs";
 import { mercariItemUrl, maskSecret, parseMercariSearchUrl } from "../watcher_utils.mjs";
 import { watcherSellersRoutes } from "./watcher_sellers.mjs";
+import { watcherTestFilterRoutes } from "./watcher_test_filter.mjs";
 
 import {
   DEFAULT_ALIASES_TEXT,
@@ -36,6 +37,7 @@ export const watcherRoutes = new Hono();
 
 watcherRoutes.use("*", requireAuth, requireSuperAdmin);
 watcherRoutes.route("/", watcherSellersRoutes);
+watcherRoutes.route("/", watcherTestFilterRoutes);
 
 export const watcherPageRoute = new Hono();
 
