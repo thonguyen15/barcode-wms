@@ -143,6 +143,9 @@ tr:last-child td { border-bottom: none; }
       <label class="full">Điều kiện giá theo model (mỗi dòng hoặc dấu ; — VD: ipad 9 &lt; 30000; ipad 8 &lt; 20000)
         <textarea id="watchPriceRules" style="min-height:56px" placeholder="ipad 9 < 30000&#10;ipad 8 < 20000"></textarea>
       </label>
+      <label style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;color:#e2e6ee">
+        <input type="checkbox" id="watchUsePriceTable" style="width:16px;height:16px"> 📊 Áp dụng Bảng giá trần
+      </label>
       <button type="submit">Thêm</button>
     </form>
   </section>
@@ -151,6 +154,31 @@ tr:last-child td { border-bottom: none; }
       <thead><tr><th>ID</th><th>Tên</th><th>Từ khóa / giá</th><th>Bật</th><th>Interval (s)</th><th>Lần chạy cuối</th><th>Lỗi cuối</th><th></th></tr></thead>
       <tbody id="watchesBody"></tbody>
     </table>
+  </section>
+
+  <h2>Bảng Giá Trần Sản Phẩm (Max Price)</h2>
+  <section class="card">
+    <details class="seller-box" id="priceTableBox">
+      <summary style="color:#7ab8ff"><span>📊 Bảng Giá Trần Cấu Hình Cơ Bản &amp; Cộng Dung Lượng (Đang bật: <span id="activePriceCount">0</span> dòng)</span></summary>
+      <div class="seller-inner">
+        <p class="muted" style="margin:0 0 12px;font-size:12px">Điền <b>Giá trần Base Wi-Fi (¥)</b> cho các dòng bạn muốn săn (để trống hoặc 0 = bỏ qua không mua dòng đó). Hệ thống tự cộng thêm tiền khi phát hiện máy có GB cao hơn Base hoặc bản Cellular, sau đó tích <b>📊 Bảng giá trần</b> ở Watch cần áp dụng.</p>
+        <div class="inline" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #232a36">
+          <label>Lên 128GB (+¥)<input type="number" id="modGb128" style="width:120px" min="0" step="500"></label>
+          <label>Lên 256GB (+¥)<input type="number" id="modGb256" style="width:120px" min="0" step="500"></label>
+          <label>Lên 512GB (+¥)<input type="number" id="modGb512" style="width:120px" min="0" step="500"></label>
+          <label>Lên 1TB/2TB (+¥)<input type="number" id="modGb1024" style="width:120px" min="0" step="500"></label>
+          <label>Cellular / SIMフリー (+¥)<input type="number" id="modCellular" style="width:140px" min="0" step="500"></label>
+        </div>
+        <table>
+          <thead><tr><th>Tên dòng máy</th><th>Từ khóa nhận diện (ngăn bằng |)</th><th>Base</th><th>Giá trần Base Wi-Fi (¥)</th><th></th></tr></thead>
+          <tbody id="priceTableBody"></tbody>
+        </table>
+        <div style="display:flex;gap:10px;margin-top:12px">
+          <button type="button" id="savePriceTableBtn">💾 Lưu Bảng Giá Trần</button>
+          <button type="button" class="ghost" id="addPriceRowBtn">+ Thêm dòng sản phẩm</button>
+        </div>
+      </div>
+    </details>
   </section>
 
   <h2>Blocked &amp; VIP Sellers</h2>

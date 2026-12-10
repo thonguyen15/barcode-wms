@@ -1,0 +1,153 @@
+import { normalizeJapaneseProductText, shortenTitle } from "./description_filter.mjs";
+
+const CELLULAR_RE = /(?:セルラー|cellular|sim\s*フリー|sim\s*free|\blte\b|wi-?fi\s*\+\s*cellular)/i;
+const WIFI_ONLY_RE = /wi-?fiモデル|wifiモデル|wi-?fiのみ/i;
+
+export const DEFAULT_MODIFIERS = {
+  gb128: 3000,
+  gb256: 5000,
+  gb512: 10000,
+  gb1024: 15000,
+  cellular: 4000,
+};
+
+export const DEFAULT_IPAD_ROWS = [
+  { id: "ipad-8", label: "iPad 8 (10.2\", 2020)", keywords: "ipad 8", baseGb: 32, maxPrice: 0 },
+  { id: "ipad-9", label: "iPad 9 (10.2\", 2021)", keywords: "ipad 9", baseGb: 64, maxPrice: 0 },
+  { id: "ipad-10", label: "iPad 10 (10.9\", 2022)", keywords: "ipad 10", baseGb: 64, maxPrice: 0 },
+  { id: "ipad-11", label: "iPad 11 / A16 (2025)", keywords: "ipad 11 | ipad a16", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-mini-6", label: "iPad mini 6 (2021)", keywords: "ipad mini 6", baseGb: 64, maxPrice: 0 },
+  { id: "ipad-mini-7", label: "iPad mini 7 / A17 Pro", keywords: "ipad mini 7 | ipad mini a17", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-air-4", label: "iPad Air 4 (10.9\", 2020)", keywords: "ipad air 4", baseGb: 64, maxPrice: 0 },
+  { id: "ipad-air-5", label: "iPad Air 5 / M1 (2022)", keywords: "ipad air 5 | ipad air m1", baseGb: 64, maxPrice: 0 },
+  { id: "ipad-air-11-m2", label: "iPad Air 11\" M2 (2024)", keywords: "ipad air 11 m2 | ipad air 6 11 | ipad air m2", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-air-13-m2", label: "iPad Air 13\" M2 (2024)", keywords: "ipad air 13 m2 | ipad air 6 13", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-air-11-m3", label: "iPad Air 11\" M3 (2025)", keywords: "ipad air 11 m3 | ipad air 7 11 | ipad air m3", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-air-13-m3", label: "iPad Air 13\" M3 (2025)", keywords: "ipad air 13 m3 | ipad air 7 13", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-air-11-m4", label: "iPad Air 11\" M4 (2026)", keywords: "ipad air 11 m4 | ipad air m4", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-air-13-m4", label: "iPad Air 13\" M4 (2026)", keywords: "ipad air 13 m4", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-11-g2", label: "iPad Pro 11\" Gen 2 (2020)", keywords: "ipad pro 11 2 | ipad pro 11 2020", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-129-g4", label: "iPad Pro 12.9\" Gen 4 (2020)", keywords: "ipad pro 12.9 4 | ipad pro 12.9 2020", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-11-m1", label: "iPad Pro 11\" Gen 3 (M1)", keywords: "ipad pro 11 3 | ipad pro 11 m1", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-129-m1", label: "iPad Pro 12.9\" Gen 5 (M1)", keywords: "ipad pro 12.9 5 | ipad pro 12.9 m1", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-11-m2", label: "iPad Pro 11\" Gen 4 (M2)", keywords: "ipad pro 11 4 | ipad pro 11 m2", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-129-m2", label: "iPad Pro 12.9\" Gen 6 (M2)", keywords: "ipad pro 12.9 6 | ipad pro 12.9 m2", baseGb: 128, maxPrice: 0 },
+  { id: "ipad-pro-11-m4", label: "iPad Pro 11\" M4 (OLED)", keywords: "ipad pro 11 m4 | ipad pro 11 5", baseGb: 256, maxPrice: 0 },
+  { id: "ipad-pro-13-m4", label: "iPad Pro 13\" M4 (OLED)", keywords: "ipad pro 13 m4 | ipad pro 13 7", baseGb: 256, maxPrice: 0 },
+  { id: "ipad-pro-11-m5", label: "iPad Pro 11\" M5 (OLED)", keywords: "ipad pro 11 m5", baseGb: 256, maxPrice: 0 },
+  { id: "ipad-pro-13-m5", label: "iPad Pro 13\" M5 (OLED)", keywords: "ipad pro 13 m5", baseGb: 256, maxPrice: 0 },
+];
+
+/** Parse raw JSON into a normalized Max Price Table object with defaults. */
+export function parseMaxPriceTable(raw) {
+  let parsed = null;
+  if (raw && typeof raw === "object") parsed = raw;
+  else if (typeof raw === "string" && raw.trim()) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {}
+  }
+  const m = parsed?.modifiers || {};
+  const modifiers = {
+    gb128: Math.max(0, Number(m.gb128 ?? DEFAULT_MODIFIERS.gb128) || 0),
+    gb256: Math.max(0, Number(m.gb256 ?? DEFAULT_MODIFIERS.gb256) || 0),
+    gb512: Math.max(0, Number(m.gb512 ?? DEFAULT_MODIFIERS.gb512) || 0),
+    gb1024: Math.max(0, Number(m.gb1024 ?? DEFAULT_MODIFIERS.gb1024) || 0),
+    cellular: Math.max(0, Number(m.cellular ?? DEFAULT_MODIFIERS.cellular) || 0),
+  };
+  const sourceRows = Array.isArray(parsed?.rows) && parsed.rows.length ? parsed.rows : DEFAULT_IPAD_ROWS;
+  const rows = sourceRows
+    .map((r, idx) => ({
+      id: String(r?.id || `row-${idx + 1}`).trim(),
+      label: String(r?.label || "").trim(),
+      keywords: String(r?.keywords || "").trim(),
+      baseGb: Number(r?.baseGb) > 0 ? Number(r.baseGb) : 64,
+      maxPrice: Math.max(0, Math.round(Number(r?.maxPrice) || 0)),
+    }))
+    .filter((r) => r.keywords);
+  return { modifiers, rows };
+}
+
+/** Detect storage size in GB (e.g. 64, 256, 1024) from item text. */
+export function detectStorageGb(input) {
+  const nfkc = String(input || "").normalize("NFKC");
+  const tbMatch = nfkc.match(/\b([12])\s*tb\b/i);
+  if (tbMatch) return Number(tbMatch[1]) * 1024;
+  const gbMatch = nfkc.match(/\b(32|64|128|256|512)\s*gb\b/i);
+  if (gbMatch) return Number(gbMatch[1]);
+  return null;
+}
+
+/** Detect whether an item is Cellular / SIM-free rather than Wi-Fi only. */
+export function detectCellular(input) {
+  const nfkc = String(input || "").normalize("NFKC");
+  if (CELLULAR_RE.test(nfkc)) return true;
+  if (WIFI_ONLY_RE.test(nfkc)) return false;
+  return false;
+}
+
+function storageBonus(detectedGb, baseGb, modifiers) {
+  if (!detectedGb || detectedGb <= baseGb) return 0;
+  if (detectedGb >= 1024) return modifiers.gb1024;
+  if (detectedGb >= 512) return modifiers.gb512;
+  if (detectedGb >= 256) return modifiers.gb256;
+  if (detectedGb >= 128) return modifiers.gb128;
+  return 0;
+}
+
+/** Evaluate an item against the structured Max Price Table (Base + Storage + Cellular). */
+export function evaluateMaxPriceTable({
+  name = "",
+  description = "",
+  price = 0,
+  tableRaw,
+  aliasesText,
+  titleAbbreviations,
+} = {}) {
+  const table = parseMaxPriceTable(tableRaw);
+  const hasAnyActive = table.rows.some((r) => r.maxPrice > 0);
+  if (!hasAnyActive) return { matched: true, reason: null };
+
+  const titleShort = shortenTitle(name, titleAbbreviations);
+  const combinedShort = `${titleShort}\n${shortenTitle(description, titleAbbreviations)}`;
+  const normGlued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: true });
+  const normUnglued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: false });
+  const padded = ` ${normUnglued} ${normGlued} `;
+
+  let bestRow = null;
+  let bestScore = -1;
+  let bestLen = -1;
+
+  for (const row of table.rows) {
+    const variants = row.keywords.split("|").map((s) => s.trim()).filter(Boolean);
+    for (const variant of variants) {
+      const shortVar = shortenTitle(variant, titleAbbreviations);
+      const normVar = normalizeJapaneseProductText(shortVar, { aliasesText, glueNumbers: false });
+      const tokens = normVar.split(" ").filter(Boolean);
+      if (!tokens.length) continue;
+      if (!tokens.every((t) => padded.includes(` ${t} `))) continue;
+      if (tokens.length > bestScore || (tokens.length === bestScore && normVar.length > bestLen)) {
+        bestRow = row;
+        bestScore = tokens.length;
+        bestLen = normVar.length;
+      }
+    }
+  }
+
+  if (!bestRow) return { matched: false, reason: "no_model_match" };
+  if (bestRow.maxPrice <= 0) return { matched: false, reason: `model_disabled:${bestRow.id}`, row: bestRow };
+
+  const combinedRaw = `${name}\n${description}`;
+  const gb = detectStorageGb(combinedRaw);
+  const isCel = detectCellular(combinedRaw);
+  const ceiling =
+    bestRow.maxPrice +
+    storageBonus(gb, bestRow.baseGb, table.modifiers) +
+    (isCel ? table.modifiers.cellular : 0);
+
+  const numPrice = Number(price || 0);
+  if (numPrice > ceiling) {
+    return { matched: false, reason: `over_max_table:${bestRow.id}:${numPrice}>${ceiling}`, ceiling, row: bestRow };
+  }
+  return { matched: true, reason: null, ceiling, row: bestRow, detectedGb: gb, isCellular: isCel };
+}

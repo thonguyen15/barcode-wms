@@ -1,5 +1,6 @@
 import { matchesDescriptionFilter, shortenTitle } from "./description_filter.mjs";
 import { summarizeDescription } from "./groq_summarizer.mjs";
+import { evaluateMaxPriceTable } from "./max_price_table.mjs";
 import { sendAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
@@ -34,7 +35,7 @@ export function createAlertDispatcher({
   }
 
   async function getWatchFilter(watchId) {
-    if (!watchId) return { includeKeywords: [], excludeKeywords: [], priceRules: "" };
+    if (!watchId) return { includeKeywords: [], excludeKeywords: [], priceRules: "", useMaxPriceTable: false };
     const nowMs = Date.now();
     if (nowMs - watchFilterLoadedAt > WATCH_FILTER_TTL_MS) {
       try {
@@ -48,6 +49,7 @@ export function createAlertDispatcher({
               includeKeywords: splitCsvKeywords(parsed.include),
               excludeKeywords: splitCsvKeywords(parsed.exclude),
               priceRules: typeof parsed.priceRules === "string" ? parsed.priceRules.trim() : "",
+              useMaxPriceTable: Boolean(parsed.useMaxPriceTable),
             });
           } catch {}
         }
@@ -55,12 +57,31 @@ export function createAlertDispatcher({
         watchFilterLoadedAt = nowMs;
       } catch {}
     }
-    return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [], priceRules: "" };
+    return (
+      watchFilterCache.get(String(watchId)) || {
+        includeKeywords: [],
+        excludeKeywords: [],
+        priceRules: "",
+        useMaxPriceTable: false,
+      }
+    );
   }
 
   async function enrichAndFilterItem(
     item,
-    { watchId, includeKeywords, excludeKeywords, priceRules, aliasesText, defectsText, titleAbbreviations, countryCode, needDetail },
+    {
+      watchId,
+      includeKeywords,
+      excludeKeywords,
+      priceRules,
+      useMaxPriceTable,
+      maxPriceTableRaw,
+      aliasesText,
+      defectsText,
+      titleAbbreviations,
+      countryCode,
+      needDetail,
+    },
   ) {
     const sellerId = String(item?.sellerId || item?.shopId || "").trim();
     if (sellerId && blockedSellers.has(sellerId)) {
@@ -109,19 +130,35 @@ export function createAlertDispatcher({
         return null;
       }
     }
+    if (useMaxPriceTable && maxPriceTableRaw) {
+      const tableCheck = evaluateMaxPriceTable({
+        name: item.name,
+        description: `${description}\n${attrText}`,
+        price: item.price,
+        tableRaw: maxPriceTableRaw,
+        aliasesText,
+        titleAbbreviations,
+      });
+      if (!tableCheck.matched) {
+        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: tableCheck.reason });
+        return null;
+      }
+    }
     const isVip = Boolean(item.isVip || (sellerId && vipSellers.has(sellerId)));
     return { ...item, description, attributes, isVip };
   }
 
   async function alert(watch, items) {
-    const { includeKeywords, excludeKeywords, priceRules } = watch.isVipWatch
-      ? { includeKeywords: [], excludeKeywords: [], priceRules: "" }
+    const { includeKeywords, excludeKeywords, priceRules, useMaxPriceTable } = watch.isVipWatch
+      ? { includeKeywords: [], excludeKeywords: [], priceRules: "", useMaxPriceTable: false }
       : await getWatchFilter(watch.id);
     const titleAbbreviations = settings.get("title_abbreviations") ?? undefined;
     const aliasesText = titleAbbreviations ?? settings.get("normalize_aliases") ?? undefined;
     const defectsText = settings.get("defect_keywords") ?? undefined;
+    const maxPriceTableRaw = useMaxPriceTable ? settings.get("max_price_table") || "" : "";
     const countryCode = settings.get("country_code") || undefined;
-    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0 || Boolean(priceRules);
+    const hasFilter =
+      includeKeywords.length > 0 || excludeKeywords.length > 0 || Boolean(priceRules) || Boolean(useMaxPriceTable);
     const needDetail = items.length === 1 || hasFilter;
 
     const results = await Promise.all(
@@ -131,6 +168,8 @@ export function createAlertDispatcher({
           includeKeywords,
           excludeKeywords,
           priceRules,
+          useMaxPriceTable,
+          maxPriceTableRaw,
           aliasesText,
           defectsText,
           titleAbbreviations,

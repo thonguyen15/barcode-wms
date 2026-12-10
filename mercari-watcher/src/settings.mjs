@@ -20,6 +20,7 @@ export const SETTINGS_KEYS = [
   "defect_keywords",
   "title_abbreviations",
   "groq_api_key",
+  "max_price_table",
 ];
 
 const DEFAULTS = {
@@ -60,6 +61,7 @@ const ENV_SOURCES = {
   defect_keywords: [],
   title_abbreviations: [],
   groq_api_key: ["GROQ_API_KEY"],
+  max_price_table: [],
 };
 
 export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 10000 }) {

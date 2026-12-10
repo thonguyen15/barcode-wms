@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getDb } from "../db.mjs";
 import { normalizeSellerInput } from "../shipment_parsers.mjs";
+import { parseMaxPriceTable } from "../../../mercari-watcher/src/max_price_table.mjs";
 
 export { normalizeSellerInput };
 
@@ -104,4 +105,26 @@ watcherSellersRoutes.delete("/watcher/sellers/vip/:sellerId", async (c) => {
   await ensureSellerTables(db);
   await db.execute({ sql: "DELETE FROM mercari_vip_sellers WHERE seller_id = ?", args: [sellerId] });
   return c.json({ ok: true });
+});
+
+watcherSellersRoutes.get("/watcher/price-table", async (c) => {
+  const db = getDb(c.env);
+  const { rows } = await db.execute({
+    sql: "SELECT value FROM mercari_settings WHERE key = 'max_price_table'",
+    args: [],
+  });
+  return c.json(parseMaxPriceTable(rows[0]?.value || ""));
+});
+
+watcherSellersRoutes.put("/watcher/price-table", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const normalized = parseMaxPriceTable(body);
+  const now = new Date().toISOString();
+  await getDb(c.env).execute({
+    sql: `INSERT INTO mercari_settings (key, value, updated_at, updated_by) VALUES ('max_price_table', ?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
+          updated_by = excluded.updated_by`,
+    args: [JSON.stringify(normalized), now, c.get("user") || "admin"],
+  });
+  return c.json(normalized);
 });
