@@ -1,6 +1,6 @@
 import { matchesDescriptionFilter, shortenTitle } from "./description_filter.mjs";
 import { summarizeDescription } from "./groq_summarizer.mjs";
-import { evaluateMaxPriceTable } from "./max_price_table.mjs";
+import { evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
 import { sendAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
@@ -155,10 +155,13 @@ export function createAlertDispatcher({
     const titleAbbreviations = settings.get("title_abbreviations") ?? undefined;
     const aliasesText = titleAbbreviations ?? settings.get("normalize_aliases") ?? undefined;
     const defectsText = settings.get("defect_keywords") ?? undefined;
-    const maxPriceTableRaw = useMaxPriceTable ? settings.get("max_price_table") || "" : "";
+    const maxPriceTableRaw = settings.get("max_price_table") || "";
+    const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
+    const tableHasActive = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
+    const applyPriceTable = !watch.isVipWatch && tableHasActive && (Boolean(useMaxPriceTable) || Boolean(parsedTable?.applyToAll));
     const countryCode = settings.get("country_code") || undefined;
     const hasFilter =
-      includeKeywords.length > 0 || excludeKeywords.length > 0 || Boolean(priceRules) || Boolean(useMaxPriceTable);
+      includeKeywords.length > 0 || excludeKeywords.length > 0 || Boolean(priceRules) || applyPriceTable;
     const needDetail = items.length === 1 || hasFilter;
 
     const results = await Promise.all(
@@ -168,7 +171,7 @@ export function createAlertDispatcher({
           includeKeywords,
           excludeKeywords,
           priceRules,
-          useMaxPriceTable,
+          useMaxPriceTable: applyPriceTable,
           maxPriceTableRaw,
           aliasesText,
           defectsText,

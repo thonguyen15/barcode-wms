@@ -161,7 +161,10 @@ tr:last-child td { border-bottom: none; }
     <details class="seller-box" id="priceTableBox">
       <summary style="color:#7ab8ff"><span>📊 Bảng Giá Trần Cấu Hình Cơ Bản &amp; Cộng Dung Lượng (Đang bật: <span id="activePriceCount">0</span> dòng)</span></summary>
       <div class="seller-inner">
-        <p class="muted" style="margin:0 0 12px;font-size:12px">Điền <b>Giá trần Base Wi-Fi (¥)</b> cho các dòng bạn muốn săn (để trống hoặc 0 = bỏ qua không mua dòng đó). Hệ thống tự cộng thêm tiền khi phát hiện máy có GB cao hơn Base hoặc bản Cellular, sau đó tích <b>📊 Bảng giá trần</b> ở Watch cần áp dụng.</p>
+        <p class="muted" style="margin:0 0 10px;font-size:12px">Bảng giá trần dùng chung cho tất cả các filter (iPad, Apple Watch, Magic Keyboard, MacBook…). Điền <b>Giá trần Base (¥)</b> cho các dòng muốn săn (để trống/0 = bỏ qua). Hệ thống tự cộng thêm tiền khi gặp GB cao hơn Base hoặc bản Cellular.</p>
+        <label style="flex-direction:row;align-items:center;gap:6px;margin-bottom:12px;cursor:pointer;color:#e2e6ee;font-size:13px">
+          <input type="checkbox" id="ptApplyToAll" style="width:16px;height:16px" checked> 🌐 Áp dụng chung bảng này cho TẤT CẢ các Watch (không cần tích từng Watch)
+        </label>
         <div class="inline" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #232a36">
           <label>Lên 128GB (+¥)<input type="number" id="modGb128" style="width:120px" min="0" step="500"></label>
           <label>Lên 256GB (+¥)<input type="number" id="modGb256" style="width:120px" min="0" step="500"></label>

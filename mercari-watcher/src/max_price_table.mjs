@@ -36,6 +36,21 @@ export const DEFAULT_IPAD_ROWS = [
   { id: "ipad-pro-13-m4", label: "iPad Pro 13\" M4 (OLED)", keywords: "ipad pro 13 m4 | ipad pro 13 7", baseGb: 256, maxPrice: 0 },
   { id: "ipad-pro-11-m5", label: "iPad Pro 11\" M5 (OLED)", keywords: "ipad pro 11 m5", baseGb: 256, maxPrice: 0 },
   { id: "ipad-pro-13-m5", label: "iPad Pro 13\" M5 (OLED)", keywords: "ipad pro 13 m5", baseGb: 256, maxPrice: 0 },
+  { id: "aw-se-2", label: "Apple Watch SE 2", keywords: "aw se 2 | apple watch se 2", baseGb: 0, maxPrice: 0 },
+  { id: "aw-se-3", label: "Apple Watch SE 3", keywords: "aw se 3 | apple watch se 3", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s8", label: "Apple Watch S8", keywords: "aw s8 | apple watch series 8", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s9", label: "Apple Watch S9", keywords: "aw s9 | apple watch series 9", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s10", label: "Apple Watch S10", keywords: "aw s10 | apple watch series 10", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s11", label: "Apple Watch S11", keywords: "aw s11 | apple watch series 11", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-1", label: "Apple Watch Ultra 1", keywords: "aw ultra 1 | aw ultra | apple watch ultra", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-2", label: "Apple Watch Ultra 2", keywords: "aw ultra 2 | apple watch ultra 2", baseGb: 0, maxPrice: 0 },
+  { id: "mk-11", label: "Magic Keyboard 11\"", keywords: "mk 11 | magic keyboard 11", baseGb: 0, maxPrice: 0 },
+  { id: "mk-11-m4", label: "Magic Keyboard 11\" M4", keywords: "mk 11 m4 | magic keyboard 11 m4", baseGb: 0, maxPrice: 0 },
+  { id: "mk-129", label: "Magic Keyboard 12.9\"", keywords: "mk 12.9 | magic keyboard 12.9", baseGb: 0, maxPrice: 0 },
+  { id: "mk-13", label: "Magic Keyboard 13\"", keywords: "mk 13 | magic keyboard 13", baseGb: 0, maxPrice: 0 },
+  { id: "mba-m1", label: "MacBook Air M1", keywords: "mba m1 | macbook air m1", baseGb: 256, maxPrice: 0 },
+  { id: "mba-m2", label: "MacBook Air M2", keywords: "mba m2 | macbook air m2", baseGb: 256, maxPrice: 0 },
+  { id: "mbp-m1", label: "MacBook Pro M1", keywords: "mbp m1 | macbook pro m1", baseGb: 256, maxPrice: 0 },
 ];
 
 /** Parse raw JSON into a normalized Max Price Table object with defaults. */
@@ -45,8 +60,9 @@ export function parseMaxPriceTable(raw) {
   else if (typeof raw === "string" && raw.trim()) {
     try {
       parsed = JSON.parse(raw);
-    } catch {}
+    } catch { }
   }
+  const applyToAll = parsed?.applyToAll !== undefined ? Boolean(parsed.applyToAll) : true;
   const m = parsed?.modifiers || {};
   const modifiers = {
     gb128: Math.max(0, Number(m.gb128 ?? DEFAULT_MODIFIERS.gb128) || 0),
@@ -61,11 +77,11 @@ export function parseMaxPriceTable(raw) {
       id: String(r?.id || `row-${idx + 1}`).trim(),
       label: String(r?.label || "").trim(),
       keywords: String(r?.keywords || "").trim(),
-      baseGb: Number(r?.baseGb) > 0 ? Number(r.baseGb) : 64,
+      baseGb: Number(r?.baseGb) >= 0 ? Number(r.baseGb) : 64,
       maxPrice: Math.max(0, Math.round(Number(r?.maxPrice) || 0)),
     }))
     .filter((r) => r.keywords);
-  return { modifiers, rows };
+  return { applyToAll, modifiers, rows };
 }
 
 /** Detect storage size in GB (e.g. 64, 256, 1024) from item text. */
@@ -87,7 +103,7 @@ export function detectCellular(input) {
 }
 
 function storageBonus(detectedGb, baseGb, modifiers) {
-  if (!detectedGb || detectedGb <= baseGb) return 0;
+  if (!baseGb || !detectedGb || detectedGb <= baseGb) return 0;
   if (detectedGb >= 1024) return modifiers.gb1024;
   if (detectedGb >= 512) return modifiers.gb512;
   if (detectedGb >= 256) return modifiers.gb256;

@@ -334,6 +334,7 @@ async function loadAlerts() {
 }
 let priceTableState = { modifiers: {}, rows: [] };
 function renderPriceTable() {
+  $("ptApplyToAll").checked = priceTableState.applyToAll !== false;
   const m = priceTableState.modifiers || {};
   $("modGb128").value = m.gb128 ?? 3000;
   $("modGb256").value = m.gb256 ?? 5000;
@@ -342,14 +343,14 @@ function renderPriceTable() {
   $("modCellular").value = m.cellular ?? 4000;
   const rows = priceTableState.rows || [];
   $("activePriceCount").textContent = String(rows.filter((r) => Number(r.maxPrice) > 0).length);
-  const gbOpts = [32, 64, 128, 256, 512];
+  const gbOpts = [0, 32, 64, 128, 256, 512];
   $("priceTableBody").innerHTML = rows.map((r, i) => \`
     <tr>
       <td><input type="text" data-pt-label="\${i}" value="\${esc(r.label)}" style="width:190px;padding:5px 7px;font-size:13px"></td>
       <td><input type="text" data-pt-kw="\${i}" value="\${esc(r.keywords)}" style="width:240px;padding:5px 7px;font-size:12px"></td>
       <td>
         <select data-pt-gb="\${i}" style="background:#0f1218;border:1px solid #2b3444;color:#e2e6ee;border-radius:6px;padding:5px 6px;font-size:13px">
-          \${gbOpts.map((g) => \`<option value="\${g}" \${Number(r.baseGb) === g ? "selected" : ""}>\${g}GB</option>\`).join("")}
+          \${gbOpts.map((g) => \`<option value="\${g}" \${Number(r.baseGb) === g ? "selected" : ""}>\${g === 0 ? "Không" : g + "GB"}</option>\`).join("")}
         </select>
       </td>
       <td><input type="number" data-pt-price="\${i}" value="\${Number(r.maxPrice) > 0 ? Number(r.maxPrice) : ""}" placeholder="Bỏ qua" min="0" step="500" style="width:140px;padding:5px 8px;font-size:13px;\${Number(r.maxPrice) > 0 ? "border-color:#2b7de9;color:#7ab8ff;font-weight:600" : ""}"></td>
@@ -362,11 +363,13 @@ function collectPriceTableFromDom() {
   trs.forEach((tr, i) => {
     const label = tr.querySelector(\`[data-pt-label="\${i}"]\`)?.value.trim() || "";
     const keywords = tr.querySelector(\`[data-pt-kw="\${i}"]\`)?.value.trim() || "";
-    const baseGb = Number(tr.querySelector(\`[data-pt-gb="\${i}"]\`)?.value) || 64;
+    const gbVal = tr.querySelector(\`[data-pt-gb="\${i}"]\`)?.value;
+    const baseGb = gbVal !== undefined ? Number(gbVal) : 64;
     const maxPrice = Math.max(0, Number(tr.querySelector(\`[data-pt-price="\${i}"]\`)?.value) || 0);
     if (keywords) rows.push({ id: \`row-\${i + 1}\`, label, keywords, baseGb, maxPrice });
   });
   return {
+    applyToAll: $("ptApplyToAll").checked,
     modifiers: {
       gb128: Math.max(0, Number($("modGb128").value) || 0),
       gb256: Math.max(0, Number($("modGb256").value) || 0),
