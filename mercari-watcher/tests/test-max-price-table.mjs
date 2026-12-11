@@ -155,3 +155,54 @@ test("parseMaxPriceTable upgrades legacy saved tables with Apple Watch presets w
   );
   assert.equal(afterUserDelete.rows.some((r) => r.id === "aw-s1"), false);
 });
+
+test("inconsistent product info (impossible storage or title vs description mismatch) bypasses max price filter", () => {
+  const table = buildSampleTable();
+  for (const r of table.rows) {
+    if (r.id === "ipad-10") r.maxPrice = 32000;
+  }
+
+  const ipad10Invalid128 = evaluateMaxPriceTable({
+    name: "iPad 第10世代 128GB Wi-Fi",
+    description: "美品です",
+    price: 50000,
+    tableRaw: table,
+  });
+  assert.equal(ipad10Invalid128.matched, true);
+  assert.match(ipad10Invalid128.reason, /^conflict:invalid_storage:ipad-10:128GB/);
+
+  const ipad10Valid64Over = evaluateMaxPriceTable({
+    name: "iPad 第10世代 64GB Wi-Fi",
+    description: "美品です",
+    price: 45000,
+    tableRaw: table,
+  });
+  assert.equal(ipad10Valid64Over.matched, false);
+
+  const modelMismatch = evaluateMaxPriceTable({
+    name: "iPad 第9世代 64GB Wi-Fi",
+    description: "iPad 第10世代 64GB 本体のみ",
+    price: 45000,
+    tableRaw: table,
+  });
+  assert.equal(modelMismatch.matched, true);
+  assert.match(modelMismatch.reason, /^conflict:model:ipad-9_vs_ipad-10/);
+
+  const storageMismatch = evaluateMaxPriceTable({
+    name: "iPad 第9世代 64GB Wi-Fi",
+    description: "容量: 256GB 動作良好",
+    price: 45000,
+    tableRaw: table,
+  });
+  assert.equal(storageMismatch.matched, true);
+  assert.match(storageMismatch.reason, /^conflict:storage:/);
+
+  const connMismatch = evaluateMaxPriceTable({
+    name: "iPad 第9世代 64GB Wi-Fiモデル",
+    description: "セルラーモデル SIMフリー",
+    price: 45000,
+    tableRaw: table,
+  });
+  assert.equal(connMismatch.matched, true);
+  assert.match(connMismatch.reason, /^conflict:connectivity:wifi_vs_cellular/);
+});

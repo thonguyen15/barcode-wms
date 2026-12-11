@@ -1,7 +1,34 @@
-import { normalizeJapaneseProductText, shortenTitle } from "./description_filter.mjs";
+import { extractItemInfo, normalizeJapaneseProductText, shortenTitle } from "./description_filter.mjs";
 
 const CELLULAR_RE = /(?:セルラー|cellular|sim\s*フリー|sim\s*free|\blte\b|wi-?fi\s*\+\s*cellular)/i;
-const WIFI_ONLY_RE = /wi-?fiモデル|wifiモデル|wi-?fiのみ/i;
+const WIFI_ONLY_RE = /wi-?fiモデル|wifiモデル|wi-?fiのみ|gpsモデル/i;
+
+const MODEL_VALID_STORAGE_GB = {
+  "ipad-8": [32, 128],
+  "ipad-9": [64, 256],
+  "ipad-10": [64, 256],
+  "ipad-11": [128, 256, 512],
+  "ipad-mini-6": [64, 256],
+  "ipad-mini-7": [128, 256, 512],
+  "ipad-air-4": [64, 256],
+  "ipad-air-5": [64, 256],
+  "ipad-air-11-m2": [128, 256, 512, 1024],
+  "ipad-air-13-m2": [128, 256, 512, 1024],
+  "ipad-air-11-m3": [128, 256, 512, 1024],
+  "ipad-air-13-m3": [128, 256, 512, 1024],
+  "ipad-air-11-m4": [128, 256, 512, 1024],
+  "ipad-air-13-m4": [128, 256, 512, 1024],
+  "ipad-pro-11-g2": [128, 256, 512, 1024],
+  "ipad-pro-129-g4": [128, 256, 512, 1024],
+  "ipad-pro-11-m1": [128, 256, 512, 1024, 2048],
+  "ipad-pro-129-m1": [128, 256, 512, 1024, 2048],
+  "ipad-pro-11-m2": [128, 256, 512, 1024, 2048],
+  "ipad-pro-129-m2": [128, 256, 512, 1024, 2048],
+  "ipad-pro-11-m4": [256, 512, 1024, 2048],
+  "ipad-pro-13-m4": [256, 512, 1024, 2048],
+  "ipad-pro-11-m5": [256, 512, 1024, 2048],
+  "ipad-pro-13-m5": [256, 512, 1024, 2048],
+};
 
 export const DEFAULT_MODIFIERS = {
   gb128: 3000,
@@ -138,22 +165,117 @@ export function parseMaxPriceTable(raw) {
   return { presetVersion: CURRENT_PRESET_VERSION, modifiers, rows };
 }
 
+/** Detect all distinct storage sizes in GB (e.g. 64, 128, 1024) mentioned in text. */
+export function detectAllStorageGbs(input) {
+  const nfkc = String(input || "").normalize("NFKC");
+  const found = new Set();
+  for (const m of nfkc.matchAll(/\b([12])\s*tb\b/gi)) {
+    found.add(Number(m[1]) * 1024);
+  }
+  for (const m of nfkc.matchAll(/\b(32|64|128|256|512)\s*gb\b/gi)) {
+    found.add(Number(m[1]));
+  }
+  return [...found];
+}
+
 /** Detect storage size in GB (e.g. 64, 256, 1024) from item text. */
 export function detectStorageGb(input) {
+  const all = detectAllStorageGbs(input);
+  return all.length ? all[0] : null;
+}
+
+/** Detect explicit connectivity type ("cellular", "wifi", or null) from item text. */
+export function detectConnectivity(input) {
   const nfkc = String(input || "").normalize("NFKC");
-  const tbMatch = nfkc.match(/\b([12])\s*tb\b/i);
-  if (tbMatch) return Number(tbMatch[1]) * 1024;
-  const gbMatch = nfkc.match(/\b(32|64|128|256|512)\s*gb\b/i);
-  if (gbMatch) return Number(gbMatch[1]);
+  if (CELLULAR_RE.test(nfkc)) return "cellular";
+  if (WIFI_ONLY_RE.test(nfkc)) return "wifi";
   return null;
 }
 
 /** Detect whether an item is Cellular / SIM-free rather than Wi-Fi only. */
 export function detectCellular(input) {
-  const nfkc = String(input || "").normalize("NFKC");
-  if (CELLULAR_RE.test(nfkc)) return true;
-  if (WIFI_ONLY_RE.test(nfkc)) return false;
-  return false;
+  return detectConnectivity(input) === "cellular";
+}
+
+function validStorageForRow(row) {
+  if (!row) return null;
+  if (MODEL_VALID_STORAGE_GB[row.id]) return MODEL_VALID_STORAGE_GB[row.id];
+  const kw = firstKeyword(row.keywords);
+  const preset = DEFAULT_IPAD_ROWS.find((p) => firstKeyword(p.keywords) === kw);
+  return preset ? MODEL_VALID_STORAGE_GB[preset.id] || null : null;
+}
+
+function formatGbLabel(gb) {
+  return gb >= 1024 ? `${gb / 1024}TB` : `${gb}GB`;
+}
+
+function buildPaddedText(text, { aliasesText, titleAbbreviations }) {
+  const shortText = shortenTitle(text, titleAbbreviations);
+  const glued = normalizeJapaneseProductText(shortText, { aliasesText, glueNumbers: true });
+  const unglued = normalizeJapaneseProductText(shortText, { aliasesText, glueNumbers: false });
+  return ` ${unglued} ${glued} `;
+}
+
+/** Detect inconsistent product info (invalid storage for model, or title vs description mismatch). */
+export function detectProductInfoConflict({
+  name = "",
+  description = "",
+  tableRaw = "",
+  aliasesText,
+  titleAbbreviations,
+} = {}) {
+  const table = parseMaxPriceTable(tableRaw);
+  const titlePadded = buildPaddedText(name, { aliasesText, titleAbbreviations });
+  const descPadded = buildPaddedText(description, { aliasesText, titleAbbreviations });
+  const combinedPadded = `${titlePadded}${descPadded}`;
+
+  const titleRow = findBestMatchingRow(table.rows, titlePadded, { aliasesText, titleAbbreviations });
+  const descRow = description ? findBestMatchingRow(table.rows, descPadded, { aliasesText, titleAbbreviations }) : null;
+  if (titleRow && descRow && titleRow.id !== descRow.id) {
+    return {
+      reason: `conflict:model:${titleRow.id}_vs_${descRow.id}`,
+      detail: `Tiêu đề ghi ${titleRow.label || titleRow.id} nhưng mô tả ghi ${descRow.label || descRow.id}`,
+    };
+  }
+
+  const titleGbs = detectAllStorageGbs(name);
+  const descGbs = detectAllStorageGbs(description);
+  const allGbs = [...new Set([...titleGbs, ...descGbs])];
+  if (allGbs.length > 1) {
+    return {
+      reason: `conflict:storage:${allGbs.map(formatGbLabel).join("_vs_")}`,
+      detail: `Dung lượng không thống nhất (${allGbs.map(formatGbLabel).join(" vs ")})`,
+    };
+  }
+
+  const bestRow = titleRow || descRow || findBestMatchingRow(table.rows, combinedPadded, { aliasesText, titleAbbreviations });
+  const validGbs = validStorageForRow(bestRow);
+  if (validGbs && allGbs.length === 1 && !validGbs.includes(allGbs[0])) {
+    return {
+      reason: `conflict:invalid_storage:${bestRow.id}:${formatGbLabel(allGbs[0])}`,
+      detail: `${bestRow.label || bestRow.id} không có bản ${formatGbLabel(allGbs[0])}`,
+    };
+  }
+
+  const titleConn = detectConnectivity(name);
+  const descConn = detectConnectivity(description);
+  if (titleConn && descConn && titleConn !== descConn) {
+    return {
+      reason: `conflict:connectivity:${titleConn}_vs_${descConn}`,
+      detail: `Tiêu đề ghi ${titleConn.toUpperCase()} nhưng mô tả ghi ${descConn.toUpperCase()}`,
+    };
+  }
+
+  const titleBat = extractItemInfo(name).batteryPercent;
+  const descBat = description ? extractItemInfo(description).batteryPercent : null;
+  if (titleBat !== null && descBat !== null && titleBat !== descBat) {
+    return {
+      reason: `conflict:battery:${titleBat}_vs_${descBat}`,
+      detail: `Tiêu đề ghi pin ${titleBat}% nhưng mô tả ghi pin ${descBat}%`,
+    };
+  }
+
+  return null;
 }
 
 function storageBonus(detectedGb, baseGb, modifiers) {
@@ -201,14 +323,17 @@ export function evaluateMaxPriceTable({
   const hasAnyActive = table.rows.some((r) => r.maxPrice > 0);
   if (!hasAnyActive) return { matched: true, reason: null };
 
-  const titleShort = shortenTitle(name, titleAbbreviations);
-  const titleGlued = normalizeJapaneseProductText(titleShort, { aliasesText, glueNumbers: true });
-  const titleUnglued = normalizeJapaneseProductText(titleShort, { aliasesText, glueNumbers: false });
-  const titlePadded = ` ${titleUnglued} ${titleGlued} `;
-  const combinedShort = `${titleShort}\n${shortenTitle(description, titleAbbreviations)}`;
-  const normGlued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: true });
-  const normUnglued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: false });
-  const padded = ` ${normUnglued} ${normGlued} `;
+  const conflict = detectProductInfoConflict({
+    name,
+    description,
+    tableRaw: table,
+    aliasesText,
+    titleAbbreviations,
+  });
+  if (conflict) return { matched: true, reason: conflict.reason, conflict };
+
+  const titlePadded = buildPaddedText(name, { aliasesText, titleAbbreviations });
+  const padded = buildPaddedText(`${name}\n${description}`, { aliasesText, titleAbbreviations });
 
   const bestRow =
     findBestMatchingRow(table.rows, titlePadded, { aliasesText, titleAbbreviations }) ||

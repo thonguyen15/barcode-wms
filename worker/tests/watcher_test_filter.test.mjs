@@ -132,4 +132,36 @@ test("evaluateItemAgainstConfig returns true when passing and false with exact r
     settings: { ...settings, min_battery_percent: "0" },
   });
   assert.equal(batteryDisabled.passed, true);
+
+  const conflictPass = evaluateItemAgainstConfig({
+    item: {
+      id: "m100008",
+      name: "Apple iPad 第10世代 128GB Wi-Fi",
+      price: 55000,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "バッテリー最大容量 75%",
+      attributes: [],
+      isAuction: false,
+    },
+    settings,
+  });
+  assert.equal(conflictPass.passed, true);
+  assert.ok(conflictPass.checks.some((c) => c.step === "Đồng nhất thông tin" && c.ok === true));
+
+  const titleDescBatteryMismatch = evaluateItemAgainstConfig({
+    item: {
+      id: "m100009",
+      name: "Apple iPad 第9世代 64GB バッテリー92%",
+      price: 40000,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "バッテリー最大容量 76%",
+      attributes: [],
+      isAuction: false,
+    },
+    settings,
+  });
+  assert.equal(titleDescBatteryMismatch.passed, true);
+  assert.ok(titleDescBatteryMismatch.checks.some((c) => c.step === "Đồng nhất thông tin" && c.ok === true));
 });

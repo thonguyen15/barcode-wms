@@ -5,7 +5,13 @@ import {
   parseMinBattery,
   shortenTitle,
 } from "./description_filter.mjs";
-import { detectCellular, detectStorageGb, evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
+import {
+  detectCellular,
+  detectProductInfoConflict,
+  detectStorageGb,
+  evaluateMaxPriceTable,
+  parseMaxPriceTable,
+} from "./max_price_table.mjs";
 
 const POLL_MS = 1500;
 const REQ_PREFIX = "test_filter_req:";
@@ -94,72 +100,88 @@ export async function runTestFilter({
     checks.push({ step: "Block Seller", ok: true, detail: `Seller ${st.sellerId || "—"}${vipTag} hợp lệ` });
   }
 
-  const includeKeywords = splitCsv(watchFilter.include);
-  const excludeKeywords = splitCsv(watchFilter.exclude);
-  if (includeKeywords.length || excludeKeywords.length) {
-    const wf = matchesDescriptionFilter({
-      name: st.name,
-      description: fullDesc,
-      price: st.price,
-      includeKeywords,
-      excludeKeywords,
-      aliasesText,
-      defectsText,
-      titleAbbreviations,
-    });
-    if (!wf.matched) {
-      passed = false;
-      checks.push({ step: "Lọc từ khóa Watch", ok: false, detail: `Bị chặn: ${wf.reason}` });
-    } else {
-      checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Đạt bộ lọc từ khóa" });
-    }
-  } else {
-    checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
-  }
-
-  const minBattery = parseMinBattery(allSettings.min_battery_percent ?? settings.get("min_battery_percent"));
-  if (minBattery > 0) {
-    if (isBatteryBelowMin(info, minBattery)) {
-      passed = false;
-      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
-      checks.push({ step: "Pin tối thiểu", ok: false, detail: `Pin ${shown} thấp hơn ngưỡng ${minBattery}% → bị chặn` });
-    } else if (info.batteryPercent !== null) {
-      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
-      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Pin ${shown} đạt ngưỡng ≥ ${minBattery}%` });
-    } else {
-      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Không ghi % pin → cho qua (ngưỡng ≥ ${minBattery}%)` });
-    }
-  } else {
-    checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
-  }
-
   const maxPriceTableRaw = allSettings.max_price_table || "";
-  const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
-  const shouldUseTable = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
-  if (shouldUseTable) {
-    const pt = evaluateMaxPriceTable({
-      name: st.name,
-      description: fullDesc,
-      price: st.price,
-      tableRaw: parsedTable,
-      aliasesText,
-      titleAbbreviations,
+  const conflict = detectProductInfoConflict({
+    name: st.name,
+    description: fullDesc,
+    tableRaw: maxPriceTableRaw,
+    aliasesText,
+    titleAbbreviations,
+  });
+
+  if (conflict) {
+    checks.push({
+      step: "Đồng nhất thông tin",
+      ok: true,
+      detail: `⚠️ ${conflict.detail} → tự động cho qua toàn bộ bộ lọc`,
     });
-    if (!pt.matched) {
-      passed = false;
-      const modelInfo = pt.row
-        ? `${pt.row.label || pt.row.id} (trần ¥${Number(pt.ceiling || 0).toLocaleString("ja-JP")})`
-        : pt.reason;
-      checks.push({ step: "Bảng Giá Trần chung", ok: false, detail: `Bị chặn: ${modelInfo} [${pt.reason}]` });
-    } else {
-      const modelInfo =
-        pt.row && pt.ceiling
-          ? `Khớp ${pt.row.label || pt.row.id} · trần ¥${Number(pt.ceiling).toLocaleString("ja-JP")}`
-          : "Không trùng model có giá trần → cho qua";
-      checks.push({ step: "Bảng Giá Trần chung", ok: true, detail: `Đạt (${modelInfo})` });
-    }
   } else {
-    checks.push({ step: "Bảng Giá Trần chung", ok: true, detail: "Chưa bật cho Watch này" });
+    const includeKeywords = splitCsv(watchFilter.include);
+    const excludeKeywords = splitCsv(watchFilter.exclude);
+    if (includeKeywords.length || excludeKeywords.length) {
+      const wf = matchesDescriptionFilter({
+        name: st.name,
+        description: fullDesc,
+        price: st.price,
+        includeKeywords,
+        excludeKeywords,
+        aliasesText,
+        defectsText,
+        titleAbbreviations,
+      });
+      if (!wf.matched) {
+        passed = false;
+        checks.push({ step: "Lọc từ khóa Watch", ok: false, detail: `Bị chặn: ${wf.reason}` });
+      } else {
+        checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Đạt bộ lọc từ khóa" });
+      }
+    } else {
+      checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
+    }
+
+    const minBattery = parseMinBattery(allSettings.min_battery_percent ?? settings.get("min_battery_percent"));
+    if (minBattery > 0) {
+      if (isBatteryBelowMin(info, minBattery)) {
+        passed = false;
+        const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+        checks.push({ step: "Pin tối thiểu", ok: false, detail: `Pin ${shown} thấp hơn ngưỡng ${minBattery}% → bị chặn` });
+      } else if (info.batteryPercent !== null) {
+        const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+        checks.push({ step: "Pin tối thiểu", ok: true, detail: `Pin ${shown} đạt ngưỡng ≥ ${minBattery}%` });
+      } else {
+        checks.push({ step: "Pin tối thiểu", ok: true, detail: `Không ghi % pin → cho qua (ngưỡng ≥ ${minBattery}%)` });
+      }
+    } else {
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
+    }
+
+    const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
+    const shouldUseTable = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
+    if (shouldUseTable) {
+      const pt = evaluateMaxPriceTable({
+        name: st.name,
+        description: fullDesc,
+        price: st.price,
+        tableRaw: parsedTable,
+        aliasesText,
+        titleAbbreviations,
+      });
+      if (!pt.matched) {
+        passed = false;
+        const modelInfo = pt.row
+          ? `${pt.row.label || pt.row.id} (trần ¥${Number(pt.ceiling || 0).toLocaleString("ja-JP")})`
+          : pt.reason;
+        checks.push({ step: "Bảng Giá Trần chung", ok: false, detail: `Bị chặn: ${modelInfo} [${pt.reason}]` });
+      } else {
+        const modelInfo =
+          pt.row && pt.ceiling
+            ? `Khớp ${pt.row.label || pt.row.id} · trần ¥${Number(pt.ceiling).toLocaleString("ja-JP")}`
+            : "Không trùng model có giá trần → cho qua";
+        checks.push({ step: "Bảng Giá Trần chung", ok: true, detail: `Đạt (${modelInfo})` });
+      }
+    } else {
+      checks.push({ step: "Bảng Giá Trần chung", ok: true, detail: "Chưa bật cho Watch này" });
+    }
   }
 
   return {

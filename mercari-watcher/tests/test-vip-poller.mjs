@@ -297,3 +297,32 @@ test("alert dispatcher blocks items with battery under 80% in title, description
   assert.notEqual(allowLowWhenDisabled.mode, "filtered");
   assert.equal(sentPayloads.length, 3);
 });
+
+test("alert dispatcher bypasses filters when product info is inconsistent between title and description", async () => {
+  const store = makeFakeStore();
+  const sentPayloads = [];
+  const { alert } = createAlertDispatcher({
+    store,
+    settings: {
+      get: (k) => (k === "alert_chat_id" ? "-1001" : k === "min_battery_percent" ? "80" : null),
+    },
+    getTelegram: () => ({
+      sendMessage: async (p) => {
+        sentPayloads.push(p);
+        return { ok: true };
+      },
+    }),
+    subscribers: new Set(),
+    blockedSellers: new Set(),
+    vipSellers: new Set(),
+    fetchItemDetail: async () => ({ description: "バッテリー最大容量 74%", attributes: [] }),
+  });
+
+  const now = Math.floor(Date.now() / 1000);
+  const res = await alert({ id: 1, name: "w" }, [
+    { id: "m99", sellerId: "1", name: "iPad 第10世代 128GB Wi-Fi", price: 50000, created: now },
+  ]);
+  assert.equal(res.ok, true);
+  assert.notEqual(res.mode, "filtered");
+  assert.equal(sentPayloads.length, 1);
+});

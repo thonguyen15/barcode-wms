@@ -1,6 +1,6 @@
 import { matchesDescriptionFilter, parseMinBattery, shortenTitle } from "./description_filter.mjs";
 import { summarizeDescription as defaultSummarizeDescription } from "./groq_summarizer.mjs";
-import { evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
+import { detectProductInfoConflict, evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
 import { sendAlertMessage, updateAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
@@ -106,35 +106,47 @@ export function createAlertDispatcher({
       }
     }
     const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
-    if (includeKeywords.length > 0 || excludeKeywords.length > 0 || minBattery > 0) {
-      const check = matchesDescriptionFilter({
-        name: item.name,
-        description: `${description}\n${attrText}`,
-        price: item.price,
-        includeKeywords,
-        excludeKeywords,
-        minBattery,
-        aliasesText,
-        defectsText,
-        titleAbbreviations,
-      });
-      if (!check.matched) {
-        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
-        return null;
+    const fullDesc = `${description}\n${attrText}`;
+    const conflict = detectProductInfoConflict({
+      name: item.name,
+      description: fullDesc,
+      tableRaw: maxPriceTableRaw,
+      aliasesText,
+      titleAbbreviations,
+    });
+    if (conflict) {
+      log({ level: "info", msg: "alert_conflict_bypass", watchId, itemId: item.id, reason: conflict.reason });
+    } else {
+      if (includeKeywords.length > 0 || excludeKeywords.length > 0 || minBattery > 0) {
+        const check = matchesDescriptionFilter({
+          name: item.name,
+          description: fullDesc,
+          price: item.price,
+          includeKeywords,
+          excludeKeywords,
+          minBattery,
+          aliasesText,
+          defectsText,
+          titleAbbreviations,
+        });
+        if (!check.matched) {
+          log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
+          return null;
+        }
       }
-    }
-    if (applyPriceTable && maxPriceTableRaw) {
-      const tableCheck = evaluateMaxPriceTable({
-        name: item.name,
-        description: `${description}\n${attrText}`,
-        price: item.price,
-        tableRaw: maxPriceTableRaw,
-        aliasesText,
-        titleAbbreviations,
-      });
-      if (!tableCheck.matched) {
-        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: tableCheck.reason });
-        return null;
+      if (applyPriceTable && maxPriceTableRaw) {
+        const tableCheck = evaluateMaxPriceTable({
+          name: item.name,
+          description: fullDesc,
+          price: item.price,
+          tableRaw: maxPriceTableRaw,
+          aliasesText,
+          titleAbbreviations,
+        });
+        if (!tableCheck.matched) {
+          log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: tableCheck.reason });
+          return null;
+        }
       }
     }
     const isVip = Boolean(item.isVip || (sellerId && vipSellers.has(sellerId)));
