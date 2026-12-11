@@ -62,3 +62,59 @@ test("formatAlert displays AI summary with 🤖 when available and falls back to
   const fallback = formatAlert(base, "w", { summary: "" });
   assert.match(fallback, /📝 箱・充電ケーブル付き。/);
 });
+
+import { createAlertDispatcher } from "../src/alert_dispatch.mjs";
+
+test("alert dispatcher sends Telegram immediately without waiting for Groq, then edits caption asynchronously", async () => {
+  const sent = [];
+  const edited = [];
+  let resolveGroq;
+  const groqPromise = new Promise((r) => {
+    resolveGroq = r;
+  });
+
+  const { alert } = createAlertDispatcher({
+    store: { getAllSettings: async () => ({}) },
+    settings: { get: (k) => (k === "alert_chat_id" ? "1001" : k === "groq_api_key" ? "gsk_test_12345678901234567890" : "") },
+    getTelegram: () => ({
+      sendPhoto: async (p) => {
+        sent.push(p);
+        return { ok: true, result: { message_id: 777 } };
+      },
+      editMessageCaption: async (p) => {
+        edited.push(p);
+        return { ok: true };
+      },
+    }),
+    subscribers: new Set(),
+    blockedSellers: new Set(),
+    vipSellers: new Set(),
+    fetchItemDetail: async () => ({ description: "数回使用のみの美品です。箱・充電ケーブル付き。", attributes: [] }),
+    summarizeDescription: () => groqPromise,
+  });
+
+  const res = await alert({ id: 1, name: "w" }, [
+    {
+      id: "m999001",
+      sellerId: "12345",
+      name: "Apple Watch Series 9",
+      price: 25000,
+      created: Math.floor(Date.now() / 1000),
+      itemConditionId: 2,
+      thumbnails: ["https://static.mercdn.net/thumb/1.jpg"],
+    },
+  ]);
+
+  assert.equal(res.ok, true);
+  assert.equal(sent.length, 1);
+  assert.equal(edited.length, 0);
+  assert.match(sent[0].caption, /📝/);
+
+  resolveGroq("Đẹp như mới, đủ hộp và cáp sạc.");
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(edited.length, 1);
+  assert.equal(edited[0].message_id, 777);
+  assert.match(edited[0].caption, /🤖 Đẹp như mới, đủ hộp và cáp sạc\./);
+  assert.equal(edited[0].reply_markup.inline_keyboard[0][0].text, "🚫 Block người bán");
+});

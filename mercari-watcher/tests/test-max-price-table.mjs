@@ -94,3 +94,64 @@ test("evaluateMaxPriceTable passes through unmatched or unpriced models without 
   assert.equal(inDescOnly.matched, true);
   assert.equal(inDescOnly.row.id, "ipad-9");
 });
+
+test("Apple Watch presets block Series 1-5 and SE 1 (<300 yen even for Cellular) and leave Series 6+ ready to fill", () => {
+  const table = parseMaxPriceTable("");
+
+  const blockedWatches = [
+    ["Apple Watch Series 1 38mm", "", 300],
+    ["Apple Watch 初代 42mm", "", 1500],
+    ["Apple Watch Series 3 38mm セルラー", "GPS+Cellularモデル", 4000],
+    ["Apple Watch Series 5 44mm GPS+Cellular", "Series 9に買い替えたため出品", 3500],
+    ["Apple Watch SE 第1世代 40mm", "", 8000],
+    ["Apple Watch SE1 44mm", "", 6000],
+  ];
+  for (const [name, description, price] of blockedWatches) {
+    const res = evaluateMaxPriceTable({ name, description, price, tableRaw: table });
+    assert.equal(res.matched, false, `expected block for ${name}`);
+    assert.equal(res.ceiling, 299);
+  }
+
+  const unpricedWatches = [
+    ["Apple Watch Series 6 44mm", "", 15000, "aw-s6"],
+    ["Apple Watch Series 7 45mm", "", 22000, "aw-s7"],
+    ["Apple Watch Series 9 41mm", "Series 5のバンド付き", 32000, "aw-s9"],
+    ["Apple Watch SE3 40mm", "", 28000, "aw-se-3"],
+    ["Apple Watch Ultra2 49mm", "", 85000, "aw-ultra-2"],
+    ["Apple Watch Ultra 3 49mm", "", 100000, "aw-ultra-3"],
+  ];
+  for (const [name, description, price, expectedId] of unpricedWatches) {
+    const res = evaluateMaxPriceTable({ name, description, price, tableRaw: table });
+    assert.equal(res.matched, true, `expected pass for unpriced ${name}`);
+    assert.equal(res.row.id, expectedId);
+  }
+});
+
+test("parseMaxPriceTable upgrades legacy saved tables with Apple Watch presets while preserving saved iPad prices", () => {
+  const legacySaved = JSON.stringify({
+    modifiers: { gb128: 3000, gb256: 5000, gb512: 10000, gb1024: 15000, cellular: 4000 },
+    rows: [
+      { id: "row-1", label: "iPad 9", keywords: "ipad 9", baseGb: 64, maxPrice: 25000 },
+      { id: "row-2", label: "Apple Watch S9", keywords: "aw s9 | apple watch series 9", baseGb: 0, maxPrice: 31000 },
+      { id: "row-3", label: "Magic Keyboard 11\"", keywords: "mk 11 | magic keyboard 11", baseGb: 0, maxPrice: 0 },
+    ],
+  });
+
+  const upgraded = parseMaxPriceTable(legacySaved);
+  assert.equal(upgraded.presetVersion, 2);
+  assert.equal(upgraded.rows.find((r) => r.keywords === "ipad 9")?.maxPrice, 25000);
+  assert.equal(upgraded.rows.find((r) => r.id === "aw-s9")?.maxPrice, 31000);
+  assert.equal(upgraded.rows.find((r) => r.id === "aw-s5")?.maxPrice, 299);
+  assert.equal(upgraded.rows.find((r) => r.id === "aw-se-1")?.maxPrice, 299);
+  assert.equal(upgraded.rows.find((r) => r.id === "aw-s6")?.maxPrice, 0);
+  assert.equal(upgraded.rows.find((r) => r.id === "aw-ultra-3")?.maxPrice, 0);
+
+  const afterUserDelete = parseMaxPriceTable(
+    JSON.stringify({
+      presetVersion: 2,
+      modifiers: upgraded.modifiers,
+      rows: upgraded.rows.filter((r) => r.id !== "aw-s1"),
+    }),
+  );
+  assert.equal(afterUserDelete.rows.some((r) => r.id === "aw-s1"), false);
+});

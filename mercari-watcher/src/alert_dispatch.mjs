@@ -1,7 +1,7 @@
-import { matchesDescriptionFilter, shortenTitle } from "./description_filter.mjs";
-import { summarizeDescription } from "./groq_summarizer.mjs";
+import { matchesDescriptionFilter, parseMinBattery, shortenTitle } from "./description_filter.mjs";
+import { summarizeDescription as defaultSummarizeDescription } from "./groq_summarizer.mjs";
 import { evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
-import { sendAlertMessage } from "./telegram.mjs";
+import { sendAlertMessage, updateAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
 const WATCH_FILTER_TTL_MS = 10000;
@@ -22,6 +22,7 @@ export function createAlertDispatcher({
   blockedSellers,
   vipSellers,
   fetchItemDetail,
+  summarizeDescription = defaultSummarizeDescription,
   log = () => {},
 }) {
   let watchFilterCache = new Map();
@@ -64,6 +65,7 @@ export function createAlertDispatcher({
       watchId,
       includeKeywords,
       excludeKeywords,
+      minBattery,
       applyPriceTable,
       maxPriceTableRaw,
       aliasesText,
@@ -78,11 +80,12 @@ export function createAlertDispatcher({
       log({ level: "info", msg: "alert_blocked_seller", watchId, itemId: item.id, sellerId });
       return null;
     }
-    if (excludeKeywords.length > 0) {
+    if (excludeKeywords.length > 0 || minBattery > 0) {
       const titleCheck = matchesDescriptionFilter({
         name: item.name,
         description: "",
         excludeKeywords,
+        minBattery,
         aliasesText,
         defectsText,
       });
@@ -103,13 +106,14 @@ export function createAlertDispatcher({
       }
     }
     const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
-    if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
+    if (includeKeywords.length > 0 || excludeKeywords.length > 0 || minBattery > 0) {
       const check = matchesDescriptionFilter({
         name: item.name,
         description: `${description}\n${attrText}`,
         price: item.price,
         includeKeywords,
         excludeKeywords,
+        minBattery,
         aliasesText,
         defectsText,
         titleAbbreviations,
@@ -147,8 +151,9 @@ export function createAlertDispatcher({
     const maxPriceTableRaw = settings.get("max_price_table") || "";
     const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
     const applyPriceTable = !watch.isVipWatch && Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
+    const minBattery = parseMinBattery(settings.get("min_battery_percent"));
     const countryCode = settings.get("country_code") || undefined;
-    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0 || applyPriceTable;
+    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0 || applyPriceTable || minBattery > 0;
     const needDetail = items.length === 1 || hasFilter;
 
     const results = await Promise.all(
@@ -157,6 +162,7 @@ export function createAlertDispatcher({
           watchId: watch.id,
           includeKeywords,
           excludeKeywords,
+          minBattery,
           applyPriceTable,
           maxPriceTableRaw,
           aliasesText,
@@ -171,6 +177,7 @@ export function createAlertDispatcher({
     if (!enrichedItems.length) return { ok: true, mode: "filtered" };
 
     let payload;
+    let singleItem = null;
     if (enrichedItems.length > 1) {
       const prefix = watch.isVipWatch ? "⭐VIP " : "🔔 ";
       const lines = enrichedItems.map(
@@ -179,20 +186,11 @@ export function createAlertDispatcher({
       );
       payload = { text: `${prefix}${escapeHtml(watch.name)}: ${enrichedItems.length} item mới\n${lines.join("\n")}` };
     } else {
-      const item = enrichedItems[0];
-      const groqApiKey = settings.get("groq_api_key") || "";
-      const summary = groqApiKey
-        ? await summarizeDescription({
-            apiKey: groqApiKey,
-            name: item.name,
-            description: item.description,
-            attributes: item.attributes,
-          })
-        : "";
+      singleItem = enrichedItems[0];
       payload = {
-        text: formatAlert(item, watch.name, { defectsText, isVip: item.isVip, titleAbbreviations, summary }),
-        keyboard: blockSellerKeyboard(item, { isVip: item.isVip }),
-        photoUrl: Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : undefined,
+        text: formatAlert(singleItem, watch.name, { defectsText, isVip: singleItem.isVip, titleAbbreviations }),
+        keyboard: blockSellerKeyboard(singleItem, { isVip: singleItem.isVip }),
+        photoUrl: Array.isArray(singleItem.thumbnails) && singleItem.thumbnails.length ? singleItem.thumbnails[0] : undefined,
       };
     }
     const recipients = alertRecipients();
@@ -204,14 +202,48 @@ export function createAlertDispatcher({
     const sendResults = await Promise.all(
       recipients.map(async (chatId) => ({ chatId, res: await sendAlertMessage(telegram, { ...payload, chatId }) })),
     );
+    const editableTargets = [];
     for (const { chatId, res } of sendResults) {
       if (!res.ok) {
         log({ level: "warn", msg: "alert_send_rejected", watchId: watch.id, chatId, mode: res.mode, description: res.description });
-      } else if (!firstOk) {
-        firstOk = res;
+      } else {
+        if (!firstOk) firstOk = res;
+        if (res.messageId) editableTargets.push({ chatId, messageId: res.messageId, mode: res.mode });
       }
       if (String(chatId) === primaryId) primaryRes = res;
     }
+
+    const groqApiKey = settings.get("groq_api_key") || "";
+    if (singleItem && groqApiKey && singleItem.description && editableTargets.length) {
+      summarizeDescription({
+        apiKey: groqApiKey,
+        name: singleItem.name,
+        description: singleItem.description,
+        attributes: singleItem.attributes,
+      })
+        .then(async (summary) => {
+          if (!summary) return;
+          const updatedText = formatAlert(singleItem, watch.name, {
+            defectsText,
+            isVip: singleItem.isVip,
+            titleAbbreviations,
+            summary,
+          });
+          await Promise.all(
+            editableTargets.map((t) =>
+              updateAlertMessage(telegram, {
+                chatId: t.chatId,
+                messageId: t.messageId,
+                mode: t.mode,
+                text: updatedText,
+                keyboard: payload.keyboard,
+              }).catch((err) => log({ level: "warn", msg: "groq_edit_failed", err: err.message })),
+            ),
+          );
+        })
+        .catch((err) => log({ level: "warn", msg: "groq_bg_failed", err: err.message }));
+    }
+
     return firstOk || primaryRes;
   }
 

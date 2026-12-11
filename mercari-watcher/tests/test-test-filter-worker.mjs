@@ -57,4 +57,31 @@ test("startTestFilterLoop processes pending Turso RPC requests and writes JSON r
   assert.equal(res.ok, true);
   assert.equal(res.passed, true);
   assert.equal(res.item.batteryPercent, 96);
+
+  statusMap.set("test_filter_req:low1", JSON.stringify({ itemId: "m123457", watchId: 13 }));
+  const lowLoop = startTestFilterLoop({
+    store,
+    settings: { get: () => "" },
+    blockedSellers: new Set(),
+    vipSellers: new Set(),
+    fetchItemStatus: async () => ({
+      ok: true,
+      httpStatus: 200,
+      id: "m123457",
+      name: "iPad 第9世代 64GB Wi-Fi",
+      price: 20000,
+      status: "on_sale",
+      sellerId: "558578894",
+      description: "バッテリー最大容量 80%未満",
+      attributes: [],
+    }),
+    searchMercari: async () => ({ items: [] }),
+  });
+  clearInterval(lowLoop.timer);
+  await lowLoop.tick();
+  const lowRes = JSON.parse(statusMap.get("test_filter_res:low1"));
+  assert.equal(lowRes.ok, true);
+  assert.equal(lowRes.passed, false);
+  assert.equal(lowRes.item.batteryPercent, 80);
+  assert.equal(lowRes.item.batteryUnder, true);
 });

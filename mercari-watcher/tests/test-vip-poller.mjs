@@ -228,3 +228,72 @@ test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte B
   assert.equal(kb[0][0].callback_data, "block_seller:467120204:m79925868339");
   assert.ok(Buffer.byteLength(kb[0][0].callback_data, "utf8") <= 64);
 });
+
+test("alert dispatcher blocks items with battery under 80% in title, description, or attributes", async () => {
+  const store = makeFakeStore();
+  const sentPayloads = [];
+  let detailCalls = 0;
+  let minBatSetting = "80";
+  const detailById = {
+    m2: { description: "最大容量 79%", attributes: [] },
+    m3: { description: "本体のみ", attributes: [{ name: "バッテリー最大容量", value: "79%以下" }] },
+    m4: { description: "バッテリー最大容量 80%未満", attributes: [] },
+    m5: { description: "バッテリー最大容量 80%", attributes: [] },
+    m6: { description: "美品 動作良好", attributes: [] },
+  };
+  const { alert } = createAlertDispatcher({
+    store,
+    settings: {
+      get: (k) => (k === "alert_chat_id" ? "-1001" : k === "min_battery_percent" ? minBatSetting : null),
+    },
+    getTelegram: () => ({
+      sendPhoto: async (p) => {
+        sentPayloads.push(p);
+        return { ok: true };
+      },
+      sendMessage: async (p) => {
+        sentPayloads.push(p);
+        return { ok: true };
+      },
+    }),
+    subscribers: new Set(),
+    blockedSellers: new Set(),
+    vipSellers: new Set(),
+    fetchItemDetail: async (id) => {
+      detailCalls += 1;
+      return detailById[id] || { description: "", attributes: [] };
+    },
+  });
+
+  const now = Math.floor(Date.now() / 1000);
+  const titleLow = await alert({ id: 1, name: "w" }, [
+    { id: "m1", sellerId: "1", name: "iPhone 13 バッテリー75%", price: 30000, created: now },
+  ]);
+  assert.equal(titleLow.mode, "filtered");
+  assert.equal(detailCalls, 0);
+
+  for (const id of ["m2", "m3", "m4"]) {
+    const res = await alert({ id: 1, name: "w" }, [
+      { id, sellerId: "1", name: "iPhone 13 128GB", price: 30000, created: now },
+    ]);
+    assert.equal(res.mode, "filtered", `expected ${id} to be filtered`);
+  }
+  assert.equal(sentPayloads.length, 0);
+
+  for (const id of ["m5", "m6"]) {
+    const res = await alert({ id: 1, name: "w" }, [
+      { id, sellerId: "1", name: "iPhone 13 128GB", price: 30000, created: now },
+    ]);
+    assert.equal(res.ok, true, `expected ${id} to pass`);
+    assert.notEqual(res.mode, "filtered");
+  }
+  assert.equal(sentPayloads.length, 2);
+
+  minBatSetting = "0";
+  const allowLowWhenDisabled = await alert({ id: 1, name: "w" }, [
+    { id: "m2", sellerId: "1", name: "iPhone 13 128GB", price: 30000, created: now },
+  ]);
+  assert.equal(allowLowWhenDisabled.ok, true);
+  assert.notEqual(allowLowWhenDisabled.mode, "filtered");
+  assert.equal(sentPayloads.length, 3);
+});

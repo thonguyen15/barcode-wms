@@ -132,6 +132,9 @@ tr:last-child td { border-bottom: none; }
       <label>Múi giờ nghỉ
         <input type="text" id="quietTimezone">
       </label>
+      <label>Pin tối thiểu (% · 0=tắt)
+        <input type="text" id="minBatteryPercent" placeholder="80">
+      </label>
       <label class="full">Chuẩn hóa từ đồng nghĩa &amp; Thu gọn tiêu đề (mỗi dòng: từ_gốc=từ_rút_gọn, bỏ trống sau = để xóa)
         <textarea id="titleAbbreviations" placeholder="apple watch=AW&#10;アップルウォッチ=AW&#10;ミッドナイト="></textarea>
       </label>

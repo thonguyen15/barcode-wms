@@ -131,7 +131,7 @@ export function shortenTitle(title, abbreviationsText, { stripBattery = false } 
   let s = String(title ?? "").normalize("NFKC").trim();
   if (!s) return "";
   if (stripBattery) {
-    s = s.replace(/(?:バッテリー|電池)(?:最大容量|容量|残量|状態)?\s*[:：]?\s*\d{2,3}\s*%/gi, " ");
+    s = s.replace(/(?:バッテリー|電池)(?:最大容量|容量|残量|状態)?\s*[:：]?\s*\d{2,3}\s*%(?:\s*未満)?/gi, " ");
     s = s.replace(/\bbattery(?:\s+health)?\s*[:：]?\s*\d{2,3}\s*%/gi, " ");
   }
   const raw = typeof abbreviationsText === "string" ? abbreviationsText : DEFAULT_TITLE_ABBREVIATIONS_TEXT;
@@ -210,17 +210,55 @@ export function normalizeJapaneseProductText(input, { aliasesText, glueNumbers =
   return s;
 }
 
+export const DEFAULT_MIN_BATTERY = 80;
+
+const BATTERY_GAP = "(?:[^\\d%<\\n。！？!?]{0,18}?|\\s*[:：】\\]」）]?\\s*\\n\\s*(?:約\\s*)?)";
+const BATTERY_VALUE =
+  "(<|under\\s+)?(\\d{2,3})(?:\\s*[~〜\\-]\\s*(\\d{2,3}))?\\s*(?:%|パーセント)(?!\\s*(?:off|オフ|引き|引|割引|値下げ|値引|クーポン|(?:まで)?充電(?:でき|可能|済み|し)))(\\s*(?:未満|を切))?";
+const BATTERY_PRIMARY_RE = new RegExp(
+  `(?:(?:バッテリー|電池)(?:の)?(?:最大容量|容量|状態|パフォーマンス)|最大容量|battery\\s*(?:health|max(?:imum)?\\s*capacity))${BATTERY_GAP}${BATTERY_VALUE}`,
+  "gi",
+);
+const BATTERY_FALLBACK_RE = new RegExp(
+  `(?:(?:バッテリー|電池(?:残量)?|battery)${BATTERY_GAP}|\\bBT\\s*[:：]?\\s*)${BATTERY_VALUE}`,
+  "gi",
+);
+
+function matchBatteryRegex(nfkc, re) {
+  for (const m of nfkc.matchAll(re)) {
+    const val = Number(m[2]);
+    if (!Number.isInteger(val) || val < 1 || val > 100) continue;
+    if (m[3] !== undefined) {
+      const upper = Number(m[3]);
+      if (!Number.isInteger(upper) || upper < val || upper > 100) continue;
+    }
+    return { batteryPercent: val, batteryUnder: Boolean(m[1] || m[4]) };
+  }
+  return null;
+}
+
+/** Parse minimum battery threshold (0 disables filtering; empty/unset uses fallback). */
+export function parseMinBattery(raw, fallback = DEFAULT_MIN_BATTERY) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(100, Math.floor(n));
+}
+
+/** Check whether extracted item battery info falls below the configured minimum threshold. */
+export function isBatteryBelowMin(info, minBattery) {
+  const min = Number(minBattery);
+  if (!Number.isFinite(min) || min <= 0) return false;
+  if (!info || info.batteryPercent === null || info.batteryPercent === undefined) return false;
+  return info.batteryPercent < min || (Boolean(info.batteryUnder) && info.batteryPercent <= min);
+}
+
 /** Extract structured battery percentage and defect flags from item text. */
 export function extractItemInfo(input, { defectsText } = {}) {
   const nfkc = String(input ?? "").normalize("NFKC");
-  let batteryPercent = null;
-  const batteryMatch = nfkc.match(/(?:バッテリー|最大容量|電池残量|battery)[^\d%\n]{0,16}(\d{2,3})\s*%/i);
-  if (batteryMatch) {
-    const val = Number(batteryMatch[1]);
-    if (Number.isInteger(val) && val >= 1 && val <= 100) {
-      batteryPercent = val;
-    }
-  }
+  const bat = matchBatteryRegex(nfkc, BATTERY_PRIMARY_RE) || matchBatteryRegex(nfkc, BATTERY_FALLBACK_RE);
+  const batteryPercent = bat ? bat.batteryPercent : null;
+  const batteryUnder = bat ? bat.batteryUnder : false;
   let storage = null;
   const storageMatch = nfkc.match(/\b(16|32|64|128|256|512)\s*gb\b|\b([1248])\s*tb\b/i);
   if (storageMatch) {
@@ -234,7 +272,7 @@ export function extractItemInfo(input, { defectsText } = {}) {
       defects.push(rule);
     }
   }
-  return { batteryPercent, storage, defects };
+  return { batteryPercent, batteryUnder, storage, defects };
 }
 
 /** Parse newline/semicolon-separated conditional price rules like `ipad 9 < 30000`. */
@@ -350,8 +388,9 @@ export function matchesDescriptionFilter({
     return { matched: false, reason: `defect:${info.defects[0].key}`, info };
   }
 
-  if (minBattery !== null && minBattery !== undefined && info.batteryPercent !== null && info.batteryPercent < Number(minBattery)) {
-    return { matched: false, reason: `low_battery:${info.batteryPercent}`, info };
+  if (minBattery !== null && minBattery !== undefined && minBattery !== "" && isBatteryBelowMin(info, minBattery)) {
+    const tag = info.batteryUnder ? `<${info.batteryPercent}` : String(info.batteryPercent);
+    return { matched: false, reason: `low_battery:${tag}`, info };
   }
 
   return { matched: true, reason: null, info };

@@ -86,4 +86,50 @@ test("evaluateItemAgainstConfig returns true when passing and false with exact r
     settings,
   });
   assert.equal(auctionItem.passed, false);
+
+  const lowBattery = evaluateItemAgainstConfig({
+    item: {
+      id: "m100005",
+      name: "Apple iPad 第9世代 64GB",
+      price: 18000,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "バッテリー最大容量 78%",
+      attributes: [],
+      isAuction: false,
+    },
+    settings,
+  });
+  assert.equal(lowBattery.passed, false);
+  assert.ok(lowBattery.checks.some((c) => c.step === "Pin tối thiểu" && c.ok === false));
+
+  const battery80Pass = evaluateItemAgainstConfig({
+    item: {
+      id: "m100006",
+      name: "Apple iPad 第9世代 64GB",
+      price: 18000,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "バッテリー最大容量 80%",
+      attributes: [],
+      isAuction: false,
+    },
+    settings,
+  });
+  assert.equal(battery80Pass.passed, true);
+
+  const batteryDisabled = evaluateItemAgainstConfig({
+    item: {
+      id: "m100007",
+      name: "Apple iPad 第9世代 64GB",
+      price: 18000,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "バッテリー最大容量 72%",
+      attributes: [],
+      isAuction: false,
+    },
+    settings: { ...settings, min_battery_percent: "0" },
+  });
+  assert.equal(batteryDisabled.passed, true);
 });

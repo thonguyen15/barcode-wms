@@ -1,4 +1,10 @@
-import { extractItemInfo, matchesDescriptionFilter, shortenTitle } from "./description_filter.mjs";
+import {
+  extractItemInfo,
+  isBatteryBelowMin,
+  matchesDescriptionFilter,
+  parseMinBattery,
+  shortenTitle,
+} from "./description_filter.mjs";
 import { detectCellular, detectStorageGb, evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
 
 const POLL_MS = 1500;
@@ -111,6 +117,22 @@ export async function runTestFilter({
     checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
   }
 
+  const minBattery = parseMinBattery(allSettings.min_battery_percent ?? settings.get("min_battery_percent"));
+  if (minBattery > 0) {
+    if (isBatteryBelowMin(info, minBattery)) {
+      passed = false;
+      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+      checks.push({ step: "Pin tối thiểu", ok: false, detail: `Pin ${shown} thấp hơn ngưỡng ${minBattery}% → bị chặn` });
+    } else if (info.batteryPercent !== null) {
+      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Pin ${shown} đạt ngưỡng ≥ ${minBattery}%` });
+    } else {
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Không ghi % pin → cho qua (ngưỡng ≥ ${minBattery}%)` });
+    }
+  } else {
+    checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
+  }
+
   const maxPriceTableRaw = allSettings.max_price_table || "";
   const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
   const shouldUseTable = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
@@ -151,6 +173,7 @@ export async function runTestFilter({
       status: st.status,
       sellerId: st.sellerId,
       batteryPercent: info.batteryPercent,
+      batteryUnder: Boolean(info.batteryUnder),
       storage: detectedGb ? (detectedGb >= 1024 ? `${detectedGb / 1024}TB` : `${detectedGb}GB`) : info.storage,
       isCellular,
       defects: info.defects.map((d) => d.label),

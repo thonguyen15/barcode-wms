@@ -11,6 +11,29 @@ export const DEFAULT_MODIFIERS = {
   cellular: 4000,
 };
 
+export const CURRENT_PRESET_VERSION = 2;
+const BLOCK_CEILING_THRESHOLD = 300;
+
+export const DEFAULT_APPLE_WATCH_ROWS = [
+  { id: "aw-s1", label: "Apple Watch Series 1 / 初代", keywords: "aw s1 | apple watch series 1 | aw 初代 | apple watch 初代", baseGb: 0, maxPrice: 299 },
+  { id: "aw-s2", label: "Apple Watch Series 2", keywords: "aw s2 | apple watch series 2", baseGb: 0, maxPrice: 299 },
+  { id: "aw-s3", label: "Apple Watch Series 3", keywords: "aw s3 | apple watch series 3", baseGb: 0, maxPrice: 299 },
+  { id: "aw-s4", label: "Apple Watch Series 4", keywords: "aw s4 | apple watch series 4", baseGb: 0, maxPrice: 299 },
+  { id: "aw-s5", label: "Apple Watch Series 5", keywords: "aw s5 | apple watch series 5", baseGb: 0, maxPrice: 299 },
+  { id: "aw-se-1", label: "Apple Watch SE 1 (第1世代)", keywords: "aw se 1 | aw se1 | apple watch se 1 | aw se 初代 | aw se 2020", baseGb: 0, maxPrice: 299 },
+  { id: "aw-s6", label: "Apple Watch Series 6", keywords: "aw s6 | apple watch series 6", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s7", label: "Apple Watch Series 7", keywords: "aw s7 | apple watch series 7", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s8", label: "Apple Watch Series 8", keywords: "aw s8 | apple watch series 8", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s9", label: "Apple Watch Series 9", keywords: "aw s9 | apple watch series 9", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s10", label: "Apple Watch Series 10", keywords: "aw s10 | apple watch series 10", baseGb: 0, maxPrice: 0 },
+  { id: "aw-s11", label: "Apple Watch Series 11", keywords: "aw s11 | apple watch series 11", baseGb: 0, maxPrice: 0 },
+  { id: "aw-se-2", label: "Apple Watch SE 2 (第2世代)", keywords: "aw se 2 | aw se2 | apple watch se 2 | aw se 2022", baseGb: 0, maxPrice: 0 },
+  { id: "aw-se-3", label: "Apple Watch SE 3 (第3世代)", keywords: "aw se 3 | aw se3 | apple watch se 3 | aw se 2025", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-1", label: "Apple Watch Ultra 1", keywords: "aw ultra 1 | aw ultra1 | aw ultra | apple watch ultra", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-2", label: "Apple Watch Ultra 2", keywords: "aw ultra 2 | aw ultra2 | apple watch ultra 2", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-3", label: "Apple Watch Ultra 3", keywords: "aw ultra 3 | aw ultra3 | apple watch ultra 3", baseGb: 0, maxPrice: 0 },
+];
+
 export const DEFAULT_IPAD_ROWS = [
   { id: "ipad-8", label: "iPad 8 (10.2\", 2020)", keywords: "ipad 8", baseGb: 32, maxPrice: 0 },
   { id: "ipad-9", label: "iPad 9 (10.2\", 2021)", keywords: "ipad 9", baseGb: 64, maxPrice: 0 },
@@ -36,14 +59,7 @@ export const DEFAULT_IPAD_ROWS = [
   { id: "ipad-pro-13-m4", label: "iPad Pro 13\" M4 (OLED)", keywords: "ipad pro 13 m4 | ipad pro 13 7", baseGb: 256, maxPrice: 0 },
   { id: "ipad-pro-11-m5", label: "iPad Pro 11\" M5 (OLED)", keywords: "ipad pro 11 m5", baseGb: 256, maxPrice: 0 },
   { id: "ipad-pro-13-m5", label: "iPad Pro 13\" M5 (OLED)", keywords: "ipad pro 13 m5", baseGb: 256, maxPrice: 0 },
-  { id: "aw-se-2", label: "Apple Watch SE 2", keywords: "aw se 2 | apple watch se 2", baseGb: 0, maxPrice: 0 },
-  { id: "aw-se-3", label: "Apple Watch SE 3", keywords: "aw se 3 | apple watch se 3", baseGb: 0, maxPrice: 0 },
-  { id: "aw-s8", label: "Apple Watch S8", keywords: "aw s8 | apple watch series 8", baseGb: 0, maxPrice: 0 },
-  { id: "aw-s9", label: "Apple Watch S9", keywords: "aw s9 | apple watch series 9", baseGb: 0, maxPrice: 0 },
-  { id: "aw-s10", label: "Apple Watch S10", keywords: "aw s10 | apple watch series 10", baseGb: 0, maxPrice: 0 },
-  { id: "aw-s11", label: "Apple Watch S11", keywords: "aw s11 | apple watch series 11", baseGb: 0, maxPrice: 0 },
-  { id: "aw-ultra-1", label: "Apple Watch Ultra 1", keywords: "aw ultra 1 | aw ultra | apple watch ultra", baseGb: 0, maxPrice: 0 },
-  { id: "aw-ultra-2", label: "Apple Watch Ultra 2", keywords: "aw ultra 2 | apple watch ultra 2", baseGb: 0, maxPrice: 0 },
+  ...DEFAULT_APPLE_WATCH_ROWS,
   { id: "mk-11", label: "Magic Keyboard 11\"", keywords: "mk 11 | magic keyboard 11", baseGb: 0, maxPrice: 0 },
   { id: "mk-11-m4", label: "Magic Keyboard 11\" M4", keywords: "mk 11 m4 | magic keyboard 11 m4", baseGb: 0, maxPrice: 0 },
   { id: "mk-129", label: "Magic Keyboard 12.9\"", keywords: "mk 12.9 | magic keyboard 12.9", baseGb: 0, maxPrice: 0 },
@@ -52,6 +68,40 @@ export const DEFAULT_IPAD_ROWS = [
   { id: "mba-m2", label: "MacBook Air M2", keywords: "mba m2 | macbook air m2", baseGb: 256, maxPrice: 0 },
   { id: "mbp-m1", label: "MacBook Pro M1", keywords: "mbp m1 | macbook pro m1", baseGb: 256, maxPrice: 0 },
 ];
+
+function firstKeyword(keywords) {
+  return String(keywords || "").split("|")[0].trim().toLowerCase();
+}
+
+function mergeAppleWatchPresets(rows) {
+  const presetByFirstKw = new Map(DEFAULT_APPLE_WATCH_ROWS.map((p) => [firstKeyword(p.keywords), p]));
+  const presetById = new Map(DEFAULT_APPLE_WATCH_ROWS.map((p) => [p.id, p]));
+  const matchedSaved = new Map();
+  const kept = [];
+  let insertAt = -1;
+
+  for (const r of rows) {
+    const preset = presetById.get(r.id) || presetByFirstKw.get(firstKeyword(r.keywords));
+    if (preset) {
+      if (insertAt === -1) insertAt = kept.length;
+      if (!matchedSaved.has(preset.id)) matchedSaved.set(preset.id, r);
+    } else {
+      kept.push(r);
+    }
+  }
+
+  const mergedAw = DEFAULT_APPLE_WATCH_ROWS.map((preset) => {
+    const saved = matchedSaved.get(preset.id);
+    if (!saved) return { ...preset };
+    return {
+      ...preset,
+      maxPrice: saved.maxPrice > 0 ? saved.maxPrice : preset.maxPrice,
+    };
+  });
+
+  if (insertAt === -1) return [...kept, ...mergedAw];
+  return [...kept.slice(0, insertAt), ...mergedAw, ...kept.slice(insertAt)];
+}
 
 /** Parse raw JSON into a normalized Max Price Table object with defaults. */
 export function parseMaxPriceTable(raw) {
@@ -70,8 +120,9 @@ export function parseMaxPriceTable(raw) {
     gb1024: Math.max(0, Number(m.gb1024 ?? DEFAULT_MODIFIERS.gb1024) || 0),
     cellular: Math.max(0, Number(m.cellular ?? DEFAULT_MODIFIERS.cellular) || 0),
   };
-  const sourceRows = Array.isArray(parsed?.rows) && parsed.rows.length ? parsed.rows : DEFAULT_IPAD_ROWS;
-  const rows = sourceRows
+  const hasSavedRows = Array.isArray(parsed?.rows) && parsed.rows.length > 0;
+  const sourceRows = hasSavedRows ? parsed.rows : DEFAULT_IPAD_ROWS;
+  let rows = sourceRows
     .map((r, idx) => ({
       id: String(r?.id || `row-${idx + 1}`).trim(),
       label: String(r?.label || "").trim(),
@@ -80,7 +131,11 @@ export function parseMaxPriceTable(raw) {
       maxPrice: Math.max(0, Math.round(Number(r?.maxPrice) || 0)),
     }))
     .filter((r) => r.keywords);
-  return { modifiers, rows };
+  const savedVersion = Number(parsed?.presetVersion) || 0;
+  if (hasSavedRows && savedVersion < CURRENT_PRESET_VERSION) {
+    rows = mergeAppleWatchPresets(rows);
+  }
+  return { presetVersion: CURRENT_PRESET_VERSION, modifiers, rows };
 }
 
 /** Detect storage size in GB (e.g. 64, 256, 1024) from item text. */
@@ -110,30 +165,12 @@ function storageBonus(detectedGb, baseGb, modifiers) {
   return 0;
 }
 
-/** Evaluate an item against the structured Max Price Table (Base + Storage + Cellular). */
-export function evaluateMaxPriceTable({
-  name = "",
-  description = "",
-  price = 0,
-  tableRaw,
-  aliasesText,
-  titleAbbreviations,
-} = {}) {
-  const table = parseMaxPriceTable(tableRaw);
-  const hasAnyActive = table.rows.some((r) => r.maxPrice > 0);
-  if (!hasAnyActive) return { matched: true, reason: null };
-
-  const titleShort = shortenTitle(name, titleAbbreviations);
-  const combinedShort = `${titleShort}\n${shortenTitle(description, titleAbbreviations)}`;
-  const normGlued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: true });
-  const normUnglued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: false });
-  const padded = ` ${normUnglued} ${normGlued} `;
-
+function findBestMatchingRow(rows, padded, { aliasesText, titleAbbreviations }) {
   let bestRow = null;
   let bestScore = -1;
   let bestLen = -1;
 
-  for (const row of table.rows) {
+  for (const row of rows) {
     const variants = row.keywords.split("|").map((s) => s.trim()).filter(Boolean);
     for (const variant of variants) {
       const shortVar = shortenTitle(variant, titleAbbreviations);
@@ -148,6 +185,34 @@ export function evaluateMaxPriceTable({
       }
     }
   }
+  return bestRow;
+}
+
+/** Evaluate an item against the structured Max Price Table (Base + Storage + Cellular). */
+export function evaluateMaxPriceTable({
+  name = "",
+  description = "",
+  price = 0,
+  tableRaw,
+  aliasesText,
+  titleAbbreviations,
+} = {}) {
+  const table = parseMaxPriceTable(tableRaw);
+  const hasAnyActive = table.rows.some((r) => r.maxPrice > 0);
+  if (!hasAnyActive) return { matched: true, reason: null };
+
+  const titleShort = shortenTitle(name, titleAbbreviations);
+  const titleGlued = normalizeJapaneseProductText(titleShort, { aliasesText, glueNumbers: true });
+  const titleUnglued = normalizeJapaneseProductText(titleShort, { aliasesText, glueNumbers: false });
+  const titlePadded = ` ${titleUnglued} ${titleGlued} `;
+  const combinedShort = `${titleShort}\n${shortenTitle(description, titleAbbreviations)}`;
+  const normGlued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: true });
+  const normUnglued = normalizeJapaneseProductText(combinedShort, { aliasesText, glueNumbers: false });
+  const padded = ` ${normUnglued} ${normGlued} `;
+
+  const bestRow =
+    findBestMatchingRow(table.rows, titlePadded, { aliasesText, titleAbbreviations }) ||
+    findBestMatchingRow(table.rows, padded, { aliasesText, titleAbbreviations });
 
   if (!bestRow) return { matched: true, reason: "no_model_match" };
   if (bestRow.maxPrice <= 0) return { matched: true, reason: `no_ceiling:${bestRow.id}`, row: bestRow };
@@ -156,9 +221,11 @@ export function evaluateMaxPriceTable({
   const gb = detectStorageGb(combinedRaw);
   const isCel = detectCellular(combinedRaw);
   const ceiling =
-    bestRow.maxPrice +
-    storageBonus(gb, bestRow.baseGb, table.modifiers) +
-    (isCel ? table.modifiers.cellular : 0);
+    bestRow.maxPrice < BLOCK_CEILING_THRESHOLD
+      ? bestRow.maxPrice
+      : bestRow.maxPrice +
+        storageBonus(gb, bestRow.baseGb, table.modifiers) +
+        (isCel ? table.modifiers.cellular : 0);
 
   const numPrice = Number(price || 0);
   if (numPrice > ceiling) {

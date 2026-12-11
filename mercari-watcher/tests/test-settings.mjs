@@ -28,6 +28,7 @@ test("seeds missing keys from env and defaults, never overwrites existing rows",
   assert.equal(store.rows.admin_user_ids, undefined);
   assert.equal(store.rows.budget_per_minute, "36");
   assert.equal(store.rows.fresh_window_min, "15");
+  assert.equal(store.rows.min_battery_percent, "80");
 });
 
 test("get falls back to env then default when key absent", async () => {

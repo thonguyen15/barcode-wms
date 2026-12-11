@@ -71,6 +71,7 @@ async function loadSettings() {
   $("quietTimezone").value = s.quietTimezone || "";
   $("defectKeywords").value = s.defectKeywords || "";
   $("titleAbbreviations").value = s.titleAbbreviations || "";
+  $("minBatteryPercent").value = s.minBatteryPercent ?? "80";
 }
 $("settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -91,6 +92,7 @@ $("settingsForm").addEventListener("submit", async (e) => {
       quietTimezone: $("quietTimezone").value,
       defectKeywords: $("defectKeywords").value,
       titleAbbreviations: $("titleAbbreviations").value,
+      minBatteryPercent: $("minBatteryPercent").value.trim(),
     };
     if ($("botToken").value) body.botToken = $("botToken").value;
     if ($("groqApiKey").value.trim()) body.groqApiKey = $("groqApiKey").value.trim();
@@ -339,7 +341,7 @@ function renderPriceTable() {
   $("activePriceCount").textContent = String(rows.filter((r) => Number(r.maxPrice) > 0).length);
   const gbOpts = [0, 32, 64, 128, 256, 512];
   $("priceTableBody").innerHTML = rows.map((r, i) => \`
-    <tr>
+    <tr data-pt-id="\${esc(r.id || \`row-\${i + 1}\`)}">
       <td><input type="text" data-pt-label="\${i}" value="\${esc(r.label)}" style="width:190px;padding:5px 7px;font-size:13px"></td>
       <td><input type="text" data-pt-kw="\${i}" value="\${esc(r.keywords)}" style="width:240px;padding:5px 7px;font-size:12px"></td>
       <td>
@@ -347,7 +349,7 @@ function renderPriceTable() {
           \${gbOpts.map((g) => \`<option value="\${g}" \${Number(r.baseGb) === g ? "selected" : ""}>\${g === 0 ? "Không" : g + "GB"}</option>\`).join("")}
         </select>
       </td>
-      <td><input type="number" data-pt-price="\${i}" value="\${Number(r.maxPrice) > 0 ? Number(r.maxPrice) : ""}" placeholder="Bỏ qua" min="0" step="500" style="width:140px;padding:5px 8px;font-size:13px;\${Number(r.maxPrice) > 0 ? "border-color:#2b7de9;color:#7ab8ff;font-weight:600" : ""}"></td>
+      <td><input type="number" data-pt-price="\${i}" value="\${Number(r.maxPrice) > 0 ? Number(r.maxPrice) : ""}" placeholder="Bỏ qua" min="0" step="1" style="width:140px;padding:5px 8px;font-size:13px;\${Number(r.maxPrice) > 0 ? "border-color:#2b7de9;color:#7ab8ff;font-weight:600" : ""}"></td>
       <td><button type="button" class="ghost" data-pt-del="\${i}" style="padding:4px 8px;font-size:12px">✕</button></td>
     </tr>\`).join("");
 }
@@ -355,14 +357,16 @@ function collectPriceTableFromDom() {
   const rows = [];
   const trs = $("priceTableBody").querySelectorAll("tr");
   trs.forEach((tr, i) => {
+    const id = tr.dataset.ptId || \`row-\${i + 1}\`;
     const label = tr.querySelector(\`[data-pt-label="\${i}"]\`)?.value.trim() || "";
     const keywords = tr.querySelector(\`[data-pt-kw="\${i}"]\`)?.value.trim() || "";
     const gbVal = tr.querySelector(\`[data-pt-gb="\${i}"]\`)?.value;
     const baseGb = gbVal !== undefined ? Number(gbVal) : 64;
     const maxPrice = Math.max(0, Number(tr.querySelector(\`[data-pt-price="\${i}"]\`)?.value) || 0);
-    if (keywords) rows.push({ id: \`row-\${i + 1}\`, label, keywords, baseGb, maxPrice });
+    if (keywords) rows.push({ id, label, keywords, baseGb, maxPrice });
   });
   return {
+    presetVersion: priceTableState.presetVersion || 2,
     modifiers: {
       gb128: Math.max(0, Number($("modGb128").value) || 0),
       gb256: Math.max(0, Number($("modGb256").value) || 0),
@@ -421,7 +425,9 @@ $("testFilterForm").addEventListener("submit", async (e) => {
     const it = r.item || {};
     const meta = [
       \`¥\${Number(it.price || 0).toLocaleString("ja-JP")}\`,
-      it.batteryPercent !== null && it.batteryPercent !== undefined ? \`🔋\${it.batteryPercent}%\` : "",
+      it.batteryPercent !== null && it.batteryPercent !== undefined
+        ? \`🔋\${it.batteryUnder ? "<" : ""}\${it.batteryPercent}%\`
+        : "",
       it.storage ? \`💾\${it.storage}\` : "",
       it.isCellular ? "📶Cellular" : "",
       it.defects && it.defects.length ? \`⚠️\${it.defects.join(", ")}\` : "",

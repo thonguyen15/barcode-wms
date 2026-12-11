@@ -185,3 +185,37 @@ test("matchesDescriptionFilter applies titleAbbreviations before price rules and
     true,
   );
 });
+
+test("extractItemInfo and matchesDescriptionFilter detect <80% battery variants without false positives", () => {
+  const blockedCases = [
+    ["iPhone 13 128GB", "バッテリー最大容量 79%"],
+    ["iPad 第9世代", "最大容量：\n75％"],
+    ["Apple Watch S8", "バッテリー最大容量: 79%以下"],
+    ["Apple Watch S8", "バッテリー最大容量 80%未満"],
+    ["iPhone 12", "バッテリーは80%を切っています"],
+    ["iPhone 12", "バッテリー最大容量 75〜79%"],
+    ["iPhone 12", "BT 78% 本体のみ"],
+    ["iPhone 12", "battery under 80%"],
+    ["iPhone 12", "バッテリー <80%"],
+    ["iPhone 12", "バッテリーは100%まで充電できます。最大容量は76%です。"],
+  ];
+  for (const [name, description] of blockedCases) {
+    const res = matchesDescriptionFilter({ name, description, minBattery: 80 });
+    assert.equal(res.matched, false, `expected block for "${description}"`);
+    assert.match(res.reason, /^low_battery:/);
+  }
+
+  const passCases = [
+    ["iPhone 13 128GB", "バッテリー最大容量 80%"],
+    ["iPhone 13 128GB", "バッテリー最大容量: 80~84%"],
+    ["iPhone 13 128GB", "バッテリー最大容量 85%未満"],
+    ["Magic Keyboard 11", "美品 箱付き 動作良好"],
+    ["iPhone 13", "バッテリー良好。今だけ10%OFF！"],
+    ["iPhone 13", "バッテリー交換済み 15%引き"],
+    ["iPhone 13", "バッテリーは100%まで充電できます。"],
+  ];
+  for (const [name, description] of passCases) {
+    const res = matchesDescriptionFilter({ name, description, minBattery: 80 });
+    assert.equal(res.matched, true, `expected pass for "${description}", got ${res.reason}`);
+  }
+});

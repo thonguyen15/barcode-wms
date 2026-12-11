@@ -31,6 +31,7 @@ const SETTINGS_DEFAULTS = {
   normalize_aliases: DEFAULT_ALIASES_TEXT,
   defect_keywords: DEFAULT_DEFECTS_TEXT,
   title_abbreviations: DEFAULT_TITLE_ABBREVIATIONS_TEXT,
+  min_battery_percent: "80",
 };
 
 export const watcherRoutes = new Hono();
@@ -121,6 +122,7 @@ const SETTINGS_VALIDATORS = {
   normalizeAliases: (v) => v.length <= 8000,
   defectKeywords: (v) => v.length <= 8000,
   titleAbbreviations: (v) => v.length <= 8000,
+  minBatteryPercent: (v) => isIntIn(v, 0, 100),
 };
 
 /** Read the settings rows into a keyed map of values. */
@@ -159,6 +161,7 @@ function settingsResponse(values) {
     normalizeAliases: values.normalize_aliases,
     defectKeywords: values.defect_keywords,
     titleAbbreviations: values.title_abbreviations,
+    minBatteryPercent: values.min_battery_percent,
   };
 }
 

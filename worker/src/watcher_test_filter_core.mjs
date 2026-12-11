@@ -1,6 +1,8 @@
 import {
   extractItemInfo,
+  isBatteryBelowMin,
   matchesDescriptionFilter,
+  parseMinBattery,
   shortenTitle,
 } from "../../mercari-watcher/src/description_filter.mjs";
 import {
@@ -199,6 +201,22 @@ export function evaluateItemAgainstConfig({
     checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
   }
 
+  const minBattery = parseMinBattery(settings.min_battery_percent);
+  if (minBattery > 0) {
+    if (isBatteryBelowMin(info, minBattery)) {
+      passed = false;
+      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+      checks.push({ step: "Pin tối thiểu", ok: false, detail: `Pin ${shown} thấp hơn ngưỡng ${minBattery}% → bị chặn` });
+    } else if (info.batteryPercent !== null) {
+      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Pin ${shown} đạt ngưỡng ≥ ${minBattery}%` });
+    } else {
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Không ghi % pin → cho qua (ngưỡng ≥ ${minBattery}%)` });
+    }
+  } else {
+    checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
+  }
+
   const maxPriceTableRaw = settings.max_price_table || "";
   const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
   const shouldUseTable = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
@@ -236,6 +254,7 @@ export function evaluateItemAgainstConfig({
       status: item.status,
       sellerId: item.sellerId,
       batteryPercent: info.batteryPercent,
+      batteryUnder: Boolean(info.batteryUnder),
       storage: detectedGb ? (detectedGb >= 1024 ? `${detectedGb / 1024}TB` : `${detectedGb}GB`) : info.storage,
       isCellular,
       defects: info.defects.map((d) => d.label),

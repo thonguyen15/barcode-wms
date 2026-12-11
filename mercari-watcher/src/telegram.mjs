@@ -37,7 +37,22 @@ export function createTelegram(token, { fetchImpl = fetch } = {}) {
     return apiCall("answerCallbackQuery", payload);
   }
 
-  return { getUpdates, sendMessage, sendPhoto, answerCallbackQuery };
+  async function editMessageCaption(payload) {
+    return apiCall("editMessageCaption", payload);
+  }
+
+  async function editMessageText(payload) {
+    return apiCall("editMessageText", payload);
+  }
+
+  return {
+    getUpdates,
+    sendMessage,
+    sendPhoto,
+    answerCallbackQuery,
+    editMessageCaption,
+    editMessageText,
+  };
 }
 
 export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, plain = false, chatId }) {
@@ -58,12 +73,38 @@ export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, pla
       parse_mode: parseMode,
       ...markup,
     });
-    if (photo.ok) return { ok: true, mode: "photo" };
+    if (photo.ok) return { ok: true, mode: "photo", messageId: photo.result?.message_id ?? null };
   }
   const withKb = await telegram.sendMessage({ ...base, ...markup });
-  if (withKb.ok) return { ok: true, mode: keyboard ? "keyboard" : "plain" };
+  if (withKb.ok) return { ok: true, mode: keyboard ? "keyboard" : "plain", messageId: withKb.result?.message_id ?? null };
   const fallbackPlain = await telegram.sendMessage(base);
   return fallbackPlain.ok
-    ? { ok: true, mode: "plain" }
+    ? { ok: true, mode: "plain", messageId: fallbackPlain.result?.message_id ?? null }
     : { ok: false, mode: "failed", description: fallbackPlain.description };
+}
+
+/** Update an already-sent alert message with an AI summary caption or text. */
+export async function updateAlertMessage(telegram, { chatId, messageId, mode, text, keyboard }) {
+  if (!telegram || !chatId || !messageId) return { ok: false };
+  const markup = keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {};
+  if (mode === "photo" && typeof telegram.editMessageCaption === "function") {
+    return telegram.editMessageCaption({
+      chat_id: chatId,
+      message_id: messageId,
+      caption: text.slice(0, 1024),
+      parse_mode: "HTML",
+      ...markup,
+    });
+  }
+  if (typeof telegram.editMessageText === "function") {
+    return telegram.editMessageText({
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...markup,
+    });
+  }
+  return { ok: false };
 }
