@@ -148,14 +148,10 @@ async function loadWatches() {
       <td>
         <div>\${esc(summarize(w.paramsJson))}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center">
-          <input type="text" data-inc="\${esc(w.id)}" value="\${esc(w.includeKeywords || "")}" placeholder="Lọc: kw1, kw2" style="width:140px;padding:4px 6px;font-size:12px">
-          <input type="text" data-exc="\${esc(w.id)}" value="\${esc(w.excludeKeywords || "")}" placeholder="Loại trừ: kw1, kw2" style="width:140px;padding:4px 6px;font-size:12px">
-          <label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:#cbd5e1;cursor:pointer">
-            <input type="checkbox" data-use-pt="\${esc(w.id)}" \${w.useMaxPriceTable ? "checked" : ""} style="width:14px;height:14px"> 📊 Bảng giá trần
-          </label>
+          <input type="text" data-inc="\${esc(w.id)}" value="\${esc(w.includeKeywords || "")}" placeholder="Lọc: kw1, kw2" style="width:150px;padding:4px 6px;font-size:12px">
+          <input type="text" data-exc="\${esc(w.id)}" value="\${esc(w.excludeKeywords || "")}" placeholder="Loại trừ: kw1, kw2" style="width:150px;padding:4px 6px;font-size:12px">
           <button type="button" class="ghost" data-save-filter="\${esc(w.id)}" style="padding:4px 10px;font-size:12px">Lưu lọc</button>
         </div>
-        <textarea data-price-rules="\${esc(w.id)}" placeholder="Luật giá riêng (tùy chọn): ipad 9 < 30000" style="margin-top:6px;min-height:42px;font-size:12px;padding:4px 6px">\${esc(w.priceRules || "")}</textarea>
       </td>
       <td><label class="switch"><input type="checkbox" data-id="\${esc(w.id)}" \${w.enabled ? "checked" : ""}><span class="slider"></span></label></td>
       <td>\${esc(w.intervalSec)}</td>
@@ -183,8 +179,6 @@ $("watchesBody").addEventListener("click", async (e) => {
   if (saveId) {
     const incEl = $("watchesBody").querySelector(\`input[data-inc="\${saveId}"]\`);
     const excEl = $("watchesBody").querySelector(\`input[data-exc="\${saveId}"]\`);
-    const priceEl = $("watchesBody").querySelector(\`textarea[data-price-rules="\${saveId}"]\`);
-    const ptEl = $("watchesBody").querySelector(\`input[data-use-pt="\${saveId}"]\`);
     try {
       await api(\`/api/watcher/watches/\${saveId}\`, {
         method: "PATCH",
@@ -192,11 +186,9 @@ $("watchesBody").addEventListener("click", async (e) => {
         body: JSON.stringify({
           includeKeywords: incEl ? incEl.value.trim() : "",
           excludeKeywords: excEl ? excEl.value.trim() : "",
-          priceRules: priceEl ? priceEl.value.trim() : "",
-          useMaxPriceTable: Boolean(ptEl && ptEl.checked),
         }),
       });
-      toast("Đã lưu bộ lọc keyword & giá");
+      toast("Đã lưu bộ lọc keyword");
     } catch (err) {
       toast(\`Lỗi: \${err.message}\`);
     }
@@ -223,15 +215,11 @@ $("addForm").addEventListener("submit", async (e) => {
         url: $("watchUrl").value.trim(),
         includeKeywords: $("watchInclude").value.trim(),
         excludeKeywords: $("watchExclude").value.trim(),
-        priceRules: $("watchPriceRules").value.trim(),
-        useMaxPriceTable: $("watchUsePriceTable").checked,
       }),
     });
     $("watchUrl").value = "";
     $("watchInclude").value = "";
     $("watchExclude").value = "";
-    $("watchPriceRules").value = "";
-    $("watchUsePriceTable").checked = false;
     toast("Đã thêm watch");
     loadWatches();
   } catch (err) {
@@ -341,7 +329,6 @@ async function loadAlerts() {
 }
 let priceTableState = { modifiers: {}, rows: [] };
 function renderPriceTable() {
-  $("ptApplyToAll").checked = priceTableState.applyToAll !== false;
   const m = priceTableState.modifiers || {};
   $("modGb128").value = m.gb128 ?? 3000;
   $("modGb256").value = m.gb256 ?? 5000;
@@ -376,7 +363,6 @@ function collectPriceTableFromDom() {
     if (keywords) rows.push({ id: \`row-\${i + 1}\`, label, keywords, baseGb, maxPrice });
   });
   return {
-    applyToAll: $("ptApplyToAll").checked,
     modifiers: {
       gb128: Math.max(0, Number($("modGb128").value) || 0),
       gb256: Math.max(0, Number($("modGb256").value) || 0),

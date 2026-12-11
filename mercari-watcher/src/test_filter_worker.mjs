@@ -45,21 +45,19 @@ export async function runTestFilter({
       );
       const hit = (searchRes.items || []).find((it) => String(it.id) === itemId);
       if (hit && hit.auction) isAuction = true;
-    } catch {}
+    } catch { }
   }
 
   const allSettings = await store.getAllSettings();
-  let watchFilter = { include: "", exclude: "", priceRules: "", useMaxPriceTable: false };
+  let watchFilter = { include: "", exclude: "" };
   if (Number(watchId) > 0 && allSettings[`watch_filter:${Number(watchId)}`]) {
     try {
       const parsed = JSON.parse(allSettings[`watch_filter:${Number(watchId)}`]);
       watchFilter = {
         include: typeof parsed.include === "string" ? parsed.include : "",
         exclude: typeof parsed.exclude === "string" ? parsed.exclude : "",
-        priceRules: typeof parsed.priceRules === "string" ? parsed.priceRules : "",
-        useMaxPriceTable: Boolean(parsed.useMaxPriceTable),
       };
-    } catch {}
+    } catch { }
   }
 
   const titleAbbreviations = allSettings.title_abbreviations ?? settings.get("title_abbreviations") ?? undefined;
@@ -92,33 +90,30 @@ export async function runTestFilter({
 
   const includeKeywords = splitCsv(watchFilter.include);
   const excludeKeywords = splitCsv(watchFilter.exclude);
-  const priceRulesText = String(watchFilter.priceRules || "").trim();
-  if (includeKeywords.length || excludeKeywords.length || priceRulesText) {
+  if (includeKeywords.length || excludeKeywords.length) {
     const wf = matchesDescriptionFilter({
       name: st.name,
       description: fullDesc,
       price: st.price,
       includeKeywords,
       excludeKeywords,
-      priceRulesText,
       aliasesText,
       defectsText,
       titleAbbreviations,
     });
     if (!wf.matched) {
       passed = false;
-      checks.push({ step: "Lọc từ khóa & Luật giá Watch", ok: false, detail: `Bị chặn: ${wf.reason}` });
+      checks.push({ step: "Lọc từ khóa Watch", ok: false, detail: `Bị chặn: ${wf.reason}` });
     } else {
-      checks.push({ step: "Lọc từ khóa & Luật giá Watch", ok: true, detail: "Đạt bộ lọc của Watch" });
+      checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Đạt bộ lọc từ khóa" });
     }
   } else {
-    checks.push({ step: "Lọc từ khóa & Luật giá Watch", ok: true, detail: "Không đặt lọc riêng trên Watch" });
+    checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
   }
 
   const maxPriceTableRaw = allSettings.max_price_table || "";
   const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
-  const tableHasActive = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
-  const shouldUseTable = tableHasActive && (Boolean(watchFilter.useMaxPriceTable) || Boolean(parsedTable?.applyToAll));
+  const shouldUseTable = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
   if (shouldUseTable) {
     const pt = evaluateMaxPriceTable({
       name: st.name,
@@ -135,9 +130,10 @@ export async function runTestFilter({
         : pt.reason;
       checks.push({ step: "Bảng Giá Trần chung", ok: false, detail: `Bị chặn: ${modelInfo} [${pt.reason}]` });
     } else {
-      const modelInfo = pt.row
-        ? `${pt.row.label || pt.row.id} · trần ¥${Number(pt.ceiling || 0).toLocaleString("ja-JP")}`
-        : "Đạt";
+      const modelInfo =
+        pt.row && pt.ceiling
+          ? `Khớp ${pt.row.label || pt.row.id} · trần ¥${Number(pt.ceiling).toLocaleString("ja-JP")}`
+          : "Không trùng model có giá trần → cho qua";
       checks.push({ step: "Bảng Giá Trần chung", ok: true, detail: `Đạt (${modelInfo})` });
     }
   } else {
@@ -165,7 +161,7 @@ export async function runTestFilter({
 
 /** Poll mercari_status for pending test-filter requests from the Worker UI and write results back. */
 export function startTestFilterLoop(deps) {
-  const { store, log = () => {} } = deps;
+  const { store, log = () => { } } = deps;
   let running = false;
   async function tick() {
     if (running) return;

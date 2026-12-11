@@ -35,7 +35,7 @@ export function createAlertDispatcher({
   }
 
   async function getWatchFilter(watchId) {
-    if (!watchId) return { includeKeywords: [], excludeKeywords: [], priceRules: "", useMaxPriceTable: false };
+    if (!watchId) return { includeKeywords: [], excludeKeywords: [] };
     const nowMs = Date.now();
     if (nowMs - watchFilterLoadedAt > WATCH_FILTER_TTL_MS) {
       try {
@@ -48,8 +48,6 @@ export function createAlertDispatcher({
             next.set(k.slice("watch_filter:".length), {
               includeKeywords: splitCsvKeywords(parsed.include),
               excludeKeywords: splitCsvKeywords(parsed.exclude),
-              priceRules: typeof parsed.priceRules === "string" ? parsed.priceRules.trim() : "",
-              useMaxPriceTable: Boolean(parsed.useMaxPriceTable),
             });
           } catch {}
         }
@@ -57,14 +55,7 @@ export function createAlertDispatcher({
         watchFilterLoadedAt = nowMs;
       } catch {}
     }
-    return (
-      watchFilterCache.get(String(watchId)) || {
-        includeKeywords: [],
-        excludeKeywords: [],
-        priceRules: "",
-        useMaxPriceTable: false,
-      }
-    );
+    return watchFilterCache.get(String(watchId)) || { includeKeywords: [], excludeKeywords: [] };
   }
 
   async function enrichAndFilterItem(
@@ -73,8 +64,7 @@ export function createAlertDispatcher({
       watchId,
       includeKeywords,
       excludeKeywords,
-      priceRules,
-      useMaxPriceTable,
+      applyPriceTable,
       maxPriceTableRaw,
       aliasesText,
       defectsText,
@@ -113,14 +103,13 @@ export function createAlertDispatcher({
       }
     }
     const attrText = attributes.map((a) => `${a.name}: ${a.value}`).join("\n");
-    if (includeKeywords.length > 0 || excludeKeywords.length > 0 || priceRules) {
+    if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
       const check = matchesDescriptionFilter({
         name: item.name,
         description: `${description}\n${attrText}`,
         price: item.price,
         includeKeywords,
         excludeKeywords,
-        priceRulesText: priceRules,
         aliasesText,
         defectsText,
         titleAbbreviations,
@@ -130,7 +119,7 @@ export function createAlertDispatcher({
         return null;
       }
     }
-    if (useMaxPriceTable && maxPriceTableRaw) {
+    if (applyPriceTable && maxPriceTableRaw) {
       const tableCheck = evaluateMaxPriceTable({
         name: item.name,
         description: `${description}\n${attrText}`,
@@ -149,19 +138,17 @@ export function createAlertDispatcher({
   }
 
   async function alert(watch, items) {
-    const { includeKeywords, excludeKeywords, priceRules, useMaxPriceTable } = watch.isVipWatch
-      ? { includeKeywords: [], excludeKeywords: [], priceRules: "", useMaxPriceTable: false }
+    const { includeKeywords, excludeKeywords } = watch.isVipWatch
+      ? { includeKeywords: [], excludeKeywords: [] }
       : await getWatchFilter(watch.id);
     const titleAbbreviations = settings.get("title_abbreviations") ?? undefined;
     const aliasesText = titleAbbreviations ?? settings.get("normalize_aliases") ?? undefined;
     const defectsText = settings.get("defect_keywords") ?? undefined;
     const maxPriceTableRaw = settings.get("max_price_table") || "";
     const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
-    const tableHasActive = Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
-    const applyPriceTable = !watch.isVipWatch && tableHasActive && (Boolean(useMaxPriceTable) || Boolean(parsedTable?.applyToAll));
+    const applyPriceTable = !watch.isVipWatch && Boolean(parsedTable && parsedTable.rows.some((r) => r.maxPrice > 0));
     const countryCode = settings.get("country_code") || undefined;
-    const hasFilter =
-      includeKeywords.length > 0 || excludeKeywords.length > 0 || Boolean(priceRules) || applyPriceTable;
+    const hasFilter = includeKeywords.length > 0 || excludeKeywords.length > 0 || applyPriceTable;
     const needDetail = items.length === 1 || hasFilter;
 
     const results = await Promise.all(
@@ -170,8 +157,7 @@ export function createAlertDispatcher({
           watchId: watch.id,
           includeKeywords,
           excludeKeywords,
-          priceRules,
-          useMaxPriceTable: applyPriceTable,
+          applyPriceTable,
           maxPriceTableRaw,
           aliasesText,
           defectsText,

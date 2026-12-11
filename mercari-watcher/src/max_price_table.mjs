@@ -62,7 +62,6 @@ export function parseMaxPriceTable(raw) {
       parsed = JSON.parse(raw);
     } catch { }
   }
-  const applyToAll = parsed?.applyToAll !== undefined ? Boolean(parsed.applyToAll) : true;
   const m = parsed?.modifiers || {};
   const modifiers = {
     gb128: Math.max(0, Number(m.gb128 ?? DEFAULT_MODIFIERS.gb128) || 0),
@@ -81,7 +80,7 @@ export function parseMaxPriceTable(raw) {
       maxPrice: Math.max(0, Math.round(Number(r?.maxPrice) || 0)),
     }))
     .filter((r) => r.keywords);
-  return { applyToAll, modifiers, rows };
+  return { modifiers, rows };
 }
 
 /** Detect storage size in GB (e.g. 64, 256, 1024) from item text. */
@@ -150,8 +149,8 @@ export function evaluateMaxPriceTable({
     }
   }
 
-  if (!bestRow) return { matched: false, reason: "no_model_match" };
-  if (bestRow.maxPrice <= 0) return { matched: false, reason: `model_disabled:${bestRow.id}`, row: bestRow };
+  if (!bestRow) return { matched: true, reason: "no_model_match" };
+  if (bestRow.maxPrice <= 0) return { matched: true, reason: `no_ceiling:${bestRow.id}`, row: bestRow };
 
   const combinedRaw = `${name}\n${description}`;
   const gb = detectStorageGb(combinedRaw);

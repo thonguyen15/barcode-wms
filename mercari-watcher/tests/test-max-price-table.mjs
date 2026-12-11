@@ -66,16 +66,24 @@ test("evaluateMaxPriceTable computes Base + Storage + Cellular ceiling and avoid
   assert.equal(pro129M1.row.id, "ipad-pro-129-m1");
 });
 
-test("evaluateMaxPriceTable rejects disabled models without misclassifying Pro 11 as iPad 11, and matches across title and description", () => {
+test("evaluateMaxPriceTable passes through unmatched or unpriced models without blocking, and matches across title and description", () => {
   const table = buildSampleTable();
 
-  const disabledPro11M2 = evaluateMaxPriceTable({
+  const unpricedPro11M2 = evaluateMaxPriceTable({
     name: "iPad Pro 11インチ 第4世代 M2 128GB",
-    price: 35000,
+    price: 85000,
     tableRaw: table,
   });
-  assert.equal(disabledPro11M2.matched, false);
-  assert.match(disabledPro11M2.reason, /^model_disabled:ipad-pro-11-m2/);
+  assert.equal(unpricedPro11M2.matched, true);
+  assert.match(unpricedPro11M2.reason, /^no_ceiling:ipad-pro-11-m2/);
+
+  const unmatchedModel = evaluateMaxPriceTable({
+    name: "Sony WH-1000XM5 ヘッドホン",
+    price: 45000,
+    tableRaw: table,
+  });
+  assert.equal(unmatchedModel.matched, true);
+  assert.equal(unmatchedModel.reason, "no_model_match");
 
   const inDescOnly = evaluateMaxPriceTable({
     name: "アップル タブレット 本体",
