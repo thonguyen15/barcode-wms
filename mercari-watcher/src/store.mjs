@@ -195,6 +195,22 @@ export function createStore(client) {
     );
   }
 
+  async function listStatusByPrefix(prefix) {
+    const rs = await client.execute({
+      sql: "SELECT key, value_json, updated_at FROM mercari_status WHERE key LIKE ?",
+      args: [`${prefix}%`],
+    });
+    return rs.rows.map((r) => ({
+      key: String(r.key),
+      valueJson: String(r.value_json),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  async function deleteStatus(key) {
+    await client.execute({ sql: "DELETE FROM mercari_status WHERE key = ?", args: [String(key)] });
+  }
+
   async function pruneAlerts(beforeIso) {
     const rs = await client.execute({
       sql: "DELETE FROM mercari_alerts WHERE sent_at < ?",
@@ -340,6 +356,8 @@ export function createStore(client) {
     getAllSettings,
     insertAlert,
     setStatus,
+    listStatusByPrefix,
+    deleteStatus,
     pruneAlerts,
     upsertSubscriber,
     removeSubscriber,

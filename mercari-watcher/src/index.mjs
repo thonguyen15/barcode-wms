@@ -5,6 +5,7 @@ import { searchMercari, parseMercariSearchUrl, fetchItemDetail, fetchItemStatus 
 import { createPoller } from "./poller.mjs";
 import { createVipPoller } from "./vip_poller.mjs";
 import { createProfileChecker } from "./profile_checker.mjs";
+import { startTestFilterLoop } from "./test_filter_worker.mjs";
 import { createAlertDispatcher } from "./alert_dispatch.mjs";
 import { createTelegramHandlers } from "./telegram_handlers.mjs";
 import { createQuietHoursChecker, createSettings } from "./settings.mjs";
@@ -344,6 +345,15 @@ async function main() {
   poller.loop();
   vipPoller.loop();
   profileChecker.loop();
+  startTestFilterLoop({
+    store,
+    settings,
+    blockedSellers,
+    vipSellers,
+    fetchItemStatus,
+    searchMercari: searchMercariWithSettings,
+    log,
+  });
   const sellerSyncTimer = setInterval(syncSellersFromStore, 10000);
   if (typeof sellerSyncTimer.unref === "function") sellerSyncTimer.unref();
   pruneLoop();

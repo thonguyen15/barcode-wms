@@ -98,7 +98,7 @@ export function buildSearchBody(condition, { pageSize = 60 } = {}) {
   });
 }
 
-export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetch, countryCode } = {}) {
+export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetch, countryCode, includeAuctions = false } = {}) {
   rotateSessionIfNeeded();
   const nowMs = Date.now();
   const dpop = await buildDpopProof(SEARCH_URL, "POST", nowMs);
@@ -138,7 +138,7 @@ export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetc
     throw err;
   }
   const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
-  const items = rawItems.filter((it) => !it?.auction);
+  const items = includeAuctions ? rawItems : rawItems.filter((it) => !it?.auction);
   return { items, numFound: Number(parsed.meta?.numFound ?? items.length) };
 }
 
@@ -211,7 +211,7 @@ export async function fetchItemStatus(itemId, { fetchImpl = fetch, countryCode }
     "accept-language": "ja",
     ...(cookieJar.size ? { cookie: [...cookieJar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
   };
-  const url = `${ITEM_DETAIL_URL}?id=${encodeURIComponent(id)}`;
+  const url = `${ITEM_DETAIL_URL}?id=${encodeURIComponent(id)}&include_item_attributes=true`;
   const res = await fetchImpl(url, {
     method: "GET",
     headers,
@@ -219,11 +219,18 @@ export async function fetchItemStatus(itemId, { fetchImpl = fetch, countryCode }
   });
   captureCookies(res);
   if (res.status !== 200) {
-    return { ok: false, httpStatus: res.status, id, name: "", price: 0, status: "", txStatus: null, shippingFee: 0, shippingName: null };
+    return { ok: false, httpStatus: res.status, id, name: "", price: 0, status: "", sellerId: "", description: "", attributes: [], txStatus: null, shippingFee: 0, shippingName: null };
   }
   try {
     const parsed = JSON.parse(await res.text());
     const d = parsed?.data || {};
+    const rawAttrs = Array.isArray(d.item_attributes) ? d.item_attributes : [];
+    const attributes = [];
+    for (const a of rawAttrs) {
+      if (!a || a.show_on_ui === false || !a.text) continue;
+      const vals = Array.isArray(a.values) ? a.values.map((v) => String(v?.text ?? "").trim()).filter(Boolean) : [];
+      if (vals.length) attributes.push({ name: String(a.text).trim(), value: vals.join(", ") });
+    }
     return {
       ok: true,
       httpStatus: 200,
@@ -231,11 +238,14 @@ export async function fetchItemStatus(itemId, { fetchImpl = fetch, countryCode }
       name: String(d.name || "").trim(),
       price: Number(d.price || 0),
       status: String(d.status || "").trim(),
+      sellerId: String(d.seller?.id || "").trim(),
+      description: String(d.description || "").trim(),
+      attributes,
       txStatus: d.transaction_evidence?.status ? String(d.transaction_evidence.status) : null,
       shippingFee: Number(d.shipping_class?.total_fee || 0),
       shippingName: d.shipping_class?.name ? String(d.shipping_class.name) : null,
     };
   } catch {
-    return { ok: false, httpStatus: 200, id, name: "", price: 0, status: "", txStatus: null, shippingFee: 0, shippingName: null };
+    return { ok: false, httpStatus: 200, id, name: "", price: 0, status: "", sellerId: "", description: "", attributes: [], txStatus: null, shippingFee: 0, shippingName: null };
   }
 }
