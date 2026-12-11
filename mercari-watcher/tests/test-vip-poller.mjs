@@ -315,7 +315,7 @@ test("alert dispatcher bypasses filters when product info is inconsistent betwee
     subscribers: new Set(),
     blockedSellers: new Set(),
     vipSellers: new Set(),
-    fetchItemDetail: async () => ({ description: "バッテリー最大容量 74%", attributes: [] }),
+    fetchItemDetail: async () => ({ description: "美品 動作良好", attributes: [] }),
   });
 
   const now = Math.floor(Date.now() / 1000);
@@ -325,4 +325,32 @@ test("alert dispatcher bypasses filters when product info is inconsistent betwee
   assert.equal(res.ok, true);
   assert.notEqual(res.mode, "filtered");
   assert.equal(sentPayloads.length, 1);
+});
+
+test("vip poller makes zero API calls while paused and resumes immediately on unpause", async () => {
+  const store = makeFakeStore();
+  let fakeNow = 1_800_000_000_000;
+  let paused = true;
+  let calls = 0;
+  const vipPoller = createVipPoller({
+    store,
+    searchMercari: async () => {
+      calls += 1;
+      return { items: [], numFound: 0 };
+    },
+    getVipSellers: () => new Set(["467120204"]),
+    alert: async () => ({ ok: true, mode: "plain" }),
+    now: () => fakeNow,
+    isPaused: () => paused,
+  });
+  vipPoller.markBaselined(["467120204"]);
+
+  await vipPoller.tick();
+  fakeNow += 20_000;
+  await vipPoller.tick();
+  assert.equal(calls, 0);
+
+  paused = false;
+  await vipPoller.tick();
+  assert.equal(calls, 1);
 });

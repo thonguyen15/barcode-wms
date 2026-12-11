@@ -149,3 +149,32 @@ test("budget change takes effect on next tick", async () => {
   assert.equal(snapshot.budgetUsedLastMinute, 1);
   assert.equal(snapshot.watches[0].lastNumFound, 0);
 });
+
+test("paused poller skips all Mercari API calls and resumes immediately when unpaused", async () => {
+  const store = fakeStore();
+  let ts = 10_000_000;
+  let paused = true;
+  let polls = 0;
+  const poller = createPoller({
+    store,
+    searchMercari: async () => {
+      polls += 1;
+      return { items: [], numFound: 0 };
+    },
+    alert: async () => ({ ok: true, mode: "plain" }),
+    alertError: async () => {},
+    now: () => ts,
+    isPaused: () => paused,
+  });
+
+  await poller.tick();
+  ts += 10_000;
+  await poller.tick();
+  assert.equal(polls, 0);
+  assert.equal(JSON.parse(store.statusRows.snapshot).paused, true);
+
+  paused = false;
+  await poller.tick();
+  assert.equal(polls, 1);
+  assert.equal(JSON.parse(store.statusRows.snapshot).paused, false);
+});

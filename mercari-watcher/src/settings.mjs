@@ -22,6 +22,7 @@ export const SETTINGS_KEYS = [
   "groq_api_key",
   "max_price_table",
   "min_battery_percent",
+  "watcher_paused",
 ];
 
 const DEFAULTS = {
@@ -41,6 +42,7 @@ const DEFAULTS = {
   defect_keywords: DEFAULT_DEFECTS_TEXT,
   title_abbreviations: DEFAULT_TITLE_ABBREVIATIONS_TEXT,
   min_battery_percent: "80",
+  watcher_paused: "0",
 };
 
 const ENV_SOURCES = {
@@ -65,6 +67,7 @@ const ENV_SOURCES = {
   groq_api_key: ["GROQ_API_KEY"],
   max_price_table: [],
   min_battery_percent: [],
+  watcher_paused: [],
 };
 
 export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 10000 }) {

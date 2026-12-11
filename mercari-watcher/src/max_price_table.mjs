@@ -38,7 +38,7 @@ export const DEFAULT_MODIFIERS = {
   cellular: 4000,
 };
 
-export const CURRENT_PRESET_VERSION = 2;
+export const CURRENT_PRESET_VERSION = 3;
 const BLOCK_CEILING_THRESHOLD = 300;
 
 export const DEFAULT_APPLE_WATCH_ROWS = [
@@ -47,18 +47,18 @@ export const DEFAULT_APPLE_WATCH_ROWS = [
   { id: "aw-s3", label: "Apple Watch Series 3", keywords: "aw s3 | apple watch series 3", baseGb: 0, maxPrice: 299 },
   { id: "aw-s4", label: "Apple Watch Series 4", keywords: "aw s4 | apple watch series 4", baseGb: 0, maxPrice: 299 },
   { id: "aw-s5", label: "Apple Watch Series 5", keywords: "aw s5 | apple watch series 5", baseGb: 0, maxPrice: 299 },
-  { id: "aw-se-1", label: "Apple Watch SE 1 (第1世代)", keywords: "aw se 1 | aw se1 | apple watch se 1 | aw se 初代 | aw se 2020", baseGb: 0, maxPrice: 299 },
+  { id: "aw-se-1", label: "Apple Watch SE 1 (第1世代)", keywords: "aw se1 | apple watch se1 | aw se 初代 | aw se 2020", baseGb: 0, maxPrice: 299 },
   { id: "aw-s6", label: "Apple Watch Series 6", keywords: "aw s6 | apple watch series 6", baseGb: 0, maxPrice: 0 },
   { id: "aw-s7", label: "Apple Watch Series 7", keywords: "aw s7 | apple watch series 7", baseGb: 0, maxPrice: 0 },
   { id: "aw-s8", label: "Apple Watch Series 8", keywords: "aw s8 | apple watch series 8", baseGb: 0, maxPrice: 0 },
   { id: "aw-s9", label: "Apple Watch Series 9", keywords: "aw s9 | apple watch series 9", baseGb: 0, maxPrice: 0 },
   { id: "aw-s10", label: "Apple Watch Series 10", keywords: "aw s10 | apple watch series 10", baseGb: 0, maxPrice: 0 },
   { id: "aw-s11", label: "Apple Watch Series 11", keywords: "aw s11 | apple watch series 11", baseGb: 0, maxPrice: 0 },
-  { id: "aw-se-2", label: "Apple Watch SE 2 (第2世代)", keywords: "aw se 2 | aw se2 | apple watch se 2 | aw se 2022", baseGb: 0, maxPrice: 0 },
-  { id: "aw-se-3", label: "Apple Watch SE 3 (第3世代)", keywords: "aw se 3 | aw se3 | apple watch se 3 | aw se 2025", baseGb: 0, maxPrice: 0 },
-  { id: "aw-ultra-1", label: "Apple Watch Ultra 1", keywords: "aw ultra 1 | aw ultra1 | aw ultra | apple watch ultra", baseGb: 0, maxPrice: 0 },
-  { id: "aw-ultra-2", label: "Apple Watch Ultra 2", keywords: "aw ultra 2 | aw ultra2 | apple watch ultra 2", baseGb: 0, maxPrice: 0 },
-  { id: "aw-ultra-3", label: "Apple Watch Ultra 3", keywords: "aw ultra 3 | aw ultra3 | apple watch ultra 3", baseGb: 0, maxPrice: 0 },
+  { id: "aw-se-2", label: "Apple Watch SE 2 (第2世代)", keywords: "aw se2 | apple watch se2 | aw se 2022", baseGb: 0, maxPrice: 0 },
+  { id: "aw-se-3", label: "Apple Watch SE 3 (第3世代)", keywords: "aw se3 | apple watch se3 | aw se 2025", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-1", label: "Apple Watch Ultra 1", keywords: "aw ultra1 | aw ultra | apple watch ultra", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-2", label: "Apple Watch Ultra 2", keywords: "aw ultra2 | apple watch ultra2", baseGb: 0, maxPrice: 0 },
+  { id: "aw-ultra-3", label: "Apple Watch Ultra 3", keywords: "aw ultra3 | apple watch ultra3", baseGb: 0, maxPrice: 0 },
 ];
 
 export const DEFAULT_IPAD_ROWS = [
@@ -97,7 +97,7 @@ export const DEFAULT_IPAD_ROWS = [
 ];
 
 function firstKeyword(keywords) {
-  return String(keywords || "").split("|")[0].trim().toLowerCase();
+  return String(keywords || "").split("|")[0].trim().toLowerCase().replace(/\b(se|ultra)\s+(\d)\b/g, "$1$2");
 }
 
 function mergeAppleWatchPresets(rows) {
@@ -231,7 +231,10 @@ export function detectProductInfoConflict({
 
   const titleRow = findBestMatchingRow(table.rows, titlePadded, { aliasesText, titleAbbreviations });
   const descRow = description ? findBestMatchingRow(table.rows, descPadded, { aliasesText, titleAbbreviations }) : null;
-  if (titleRow && descRow && titleRow.id !== descRow.id) {
+  const descConfirmsTitle = Boolean(
+    titleRow && description && findBestMatchingRow([titleRow], descPadded, { aliasesText, titleAbbreviations }),
+  );
+  if (titleRow && descRow && titleRow.id !== descRow.id && !descConfirmsTitle) {
     return {
       reason: `conflict:model:${titleRow.id}_vs_${descRow.id}`,
       detail: `Tiêu đề ghi ${titleRow.label || titleRow.id} nhưng mô tả ghi ${descRow.label || descRow.id}`,

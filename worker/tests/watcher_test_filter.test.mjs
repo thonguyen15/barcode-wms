@@ -140,7 +140,7 @@ test("evaluateItemAgainstConfig returns true when passing and false with exact r
       price: 55000,
       status: "on_sale",
       sellerId: "12345",
-      description: "バッテリー最大容量 75%",
+      description: "美品 バッテリー最大容量 92%",
       attributes: [],
       isAuction: false,
     },
@@ -148,6 +148,22 @@ test("evaluateItemAgainstConfig returns true when passing and false with exact r
   });
   assert.equal(conflictPass.passed, true);
   assert.ok(conflictPass.checks.some((c) => c.step === "Đồng nhất thông tin" && c.ok === true));
+
+  const awSe2WithOneCableAndLowBat = evaluateItemAgainstConfig({
+    item: {
+      id: "m39490491920",
+      name: "Apple Watch 本体 SE 第2世代 40mm 箱・純正充電器2本付き",
+      price: 12800,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "Apple Watch SE（第2世代）40mmです。\n・バッテリー最大容量75％\n（1本は購入時の付属品で未使用）",
+      attributes: [],
+      isAuction: false,
+    },
+    settings,
+  });
+  assert.equal(awSe2WithOneCableAndLowBat.passed, false);
+  assert.ok(awSe2WithOneCableAndLowBat.checks.some((c) => c.step === "Pin tối thiểu" && c.ok === false));
 
   const titleDescBatteryMismatch = evaluateItemAgainstConfig({
     item: {

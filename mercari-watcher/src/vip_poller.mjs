@@ -56,6 +56,7 @@ export function createVipPoller({
   now = () => Date.now(),
   getFreshWindowMin = () => 15,
   isQuietHour = () => false,
+  isPaused = () => false,
   intervalMs = DEFAULT_VIP_INTERVAL_MS,
 }) {
   const baselinedSellers = new Set();
@@ -146,6 +147,7 @@ export function createVipPoller({
   }
 
   async function tick() {
+    if (isPaused()) return;
     const ids = [...getVipSellers()].map((s) => String(s || "").trim()).filter(Boolean);
     const activeSet = new Set(ids);
     for (const old of baselinedSellers) {

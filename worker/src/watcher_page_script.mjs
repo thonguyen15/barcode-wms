@@ -40,6 +40,7 @@ async function loadStatus() {
   try {
     const data = await api("/api/watcher/status");
     const cards = [
+      { k: "Trạng thái quét", v: data.paused ? "⏸ Đang nghỉ" : "▶ Đang chạy", bad: Boolean(data.paused) },
       { k: "Đã alert hôm nay", v: data.alertedToday },
       { k: "Budget dùng trong phút", v: data.budgetUsedLastMinute },
       { k: "Lỗi Telegram", v: data.telegramLastError ? "có" : "không", bad: Boolean(data.telegramLastError), title: data.telegramLastError || "" },
@@ -366,7 +367,7 @@ function collectPriceTableFromDom() {
     if (keywords) rows.push({ id, label, keywords, baseGb, maxPrice });
   });
   return {
-    presetVersion: priceTableState.presetVersion || 2,
+    presetVersion: priceTableState.presetVersion || 3,
     modifiers: {
       gb128: Math.max(0, Number($("modGb128").value) || 0),
       gb256: Math.max(0, Number($("modGb256").value) || 0),

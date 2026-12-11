@@ -187,12 +187,31 @@ export function evaluateItemAgainstConfig({
     aliasesText,
     titleAbbreviations,
   });
+  const batteryConflict = Boolean(conflict && conflict.reason.startsWith("conflict:battery:"));
+
+  const minBattery = parseMinBattery(settings.min_battery_percent);
+  if (batteryConflict) {
+    checks.push({ step: "Pin tối thiểu", ok: true, detail: `⚠️ ${conflict.detail} → cho qua lọc pin` });
+  } else if (minBattery > 0) {
+    if (isBatteryBelowMin(info, minBattery)) {
+      passed = false;
+      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+      checks.push({ step: "Pin tối thiểu", ok: false, detail: `Pin ${shown} thấp hơn ngưỡng ${minBattery}% → bị chặn` });
+    } else if (info.batteryPercent !== null) {
+      const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Pin ${shown} đạt ngưỡng ≥ ${minBattery}%` });
+    } else {
+      checks.push({ step: "Pin tối thiểu", ok: true, detail: `Không ghi % pin → cho qua (ngưỡng ≥ ${minBattery}%)` });
+    }
+  } else {
+    checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
+  }
 
   if (conflict) {
     checks.push({
       step: "Đồng nhất thông tin",
       ok: true,
-      detail: `⚠️ ${conflict.detail} → tự động cho qua toàn bộ bộ lọc`,
+      detail: `⚠️ ${conflict.detail} → tự động cho qua lọc từ khóa & bảng giá`,
     });
   } else {
     const includeKeywords = splitCsv(watchFilter.include);
@@ -216,22 +235,6 @@ export function evaluateItemAgainstConfig({
       }
     } else {
       checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
-    }
-
-    const minBattery = parseMinBattery(settings.min_battery_percent);
-    if (minBattery > 0) {
-      if (isBatteryBelowMin(info, minBattery)) {
-        passed = false;
-        const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
-        checks.push({ step: "Pin tối thiểu", ok: false, detail: `Pin ${shown} thấp hơn ngưỡng ${minBattery}% → bị chặn` });
-      } else if (info.batteryPercent !== null) {
-        const shown = info.batteryUnder ? `<${info.batteryPercent}%` : `${info.batteryPercent}%`;
-        checks.push({ step: "Pin tối thiểu", ok: true, detail: `Pin ${shown} đạt ngưỡng ≥ ${minBattery}%` });
-      } else {
-        checks.push({ step: "Pin tối thiểu", ok: true, detail: `Không ghi % pin → cho qua (ngưỡng ≥ ${minBattery}%)` });
-      }
-    } else {
-      checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
     }
 
     const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;

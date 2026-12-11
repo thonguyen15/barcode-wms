@@ -80,6 +80,7 @@ const { handleVipGroupMessage, handleCallback, handleAdminSellerCommands } = cre
 });
 
 const isInQuietHours = createQuietHoursChecker(settings.get);
+const isWatcherPaused = () => settings.get("watcher_paused") === "1";
 
 const poller = createPoller({
   store,
@@ -93,6 +94,7 @@ const poller = createPoller({
   getPollMinSec: () => Number(settings.get("poll_min_sec")) || 5,
   getPollMaxSec: () => Number(settings.get("poll_max_sec")) || 15,
   isQuietHour: isInQuietHours,
+  isPaused: isWatcherPaused,
 });
 
 const vipPoller = createVipPoller({
@@ -104,6 +106,7 @@ const vipPoller = createVipPoller({
   log,
   getFreshWindowMin: () => Number(settings.get("fresh_window_min")) || 15,
   isQuietHour: isInQuietHours,
+  isPaused: isWatcherPaused,
 });
 
 const profileChecker = createProfileChecker({
@@ -187,24 +190,38 @@ async function pollTelegramLoop(gen) {
         if (text === "/start" || text === BTN_START) {
           await store.upsertSubscriber({ chatId, username: msg.from?.username, firstName: msg.from?.first_name });
           subscribers.add(String(chatId));
+          const canToggleGlobal = isAuthorizedUser(userId) || String(chatId) === String(settings.get("alert_chat_id"));
+          if (canToggleGlobal) {
+            await store.setSetting("watcher_paused", "0", String(userId || chatId));
+            await settings.refresh();
+          }
           const hello = await telegram.sendMessage({
             chat_id: chatId,
-            text: "🔔 Đã bật nhận cảnh báo item mới. Bạn sẽ nhận thông báo tự động khi có hàng mới.\nBấm nút Stop bên dưới để dừng nhận.",
+            text: canToggleGlobal
+              ? "🔔 Đã bật lại hệ thống quét Mercari và nhận thông báo item mới.\nBấm nút Stop bên dưới để nghỉ (ngừng gọi API)."
+              : "🔔 Đã bật nhận cảnh báo item mới. Bạn sẽ nhận thông báo tự động khi có hàng mới.\nBấm nút Stop bên dưới để dừng nhận.",
             reply_markup: buildMenuKeyboard({ subscribed: true }),
           });
           if (!hello.ok) log({ level: "warn", msg: "welcome_failed", chatId, description: hello.description });
-          log({ level: "info", msg: "subscriber_added", chatId, userId });
+          log({ level: "info", msg: "subscriber_added", chatId, userId, resumedWatcher: canToggleGlobal });
           continue;
         }
         if (text === "/stop" || text === BTN_STOP) {
           await store.removeSubscriber(chatId);
           subscribers.delete(String(chatId));
+          const canToggleGlobal = isAuthorizedUser(userId) || String(chatId) === String(settings.get("alert_chat_id"));
+          if (canToggleGlobal) {
+            await store.setSetting("watcher_paused", "1", String(userId || chatId));
+            await settings.refresh();
+          }
           await telegram.sendMessage({
             chat_id: chatId,
-            text: "🔕 Đã dừng nhận cảnh báo. Bấm nút Start bên dưới để bật lại.",
+            text: canToggleGlobal
+              ? "⏸ Đã tạm dừng hệ thống — ngừng gọi API Mercari.\nBấm nút Start bên dưới để chạy lại và nhận thông báo bình thường."
+              : "🔕 Đã dừng nhận cảnh báo. Bấm nút Start bên dưới để bật lại.",
             reply_markup: buildMenuKeyboard({ subscribed: false }),
           });
-          log({ level: "info", msg: "subscriber_removed", chatId });
+          log({ level: "info", msg: "subscriber_removed", chatId, pausedWatcher: canToggleGlobal });
           continue;
         }
         if (!isAuthorizedUser(userId)) {

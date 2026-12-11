@@ -138,7 +138,7 @@ test("parseMaxPriceTable upgrades legacy saved tables with Apple Watch presets w
   });
 
   const upgraded = parseMaxPriceTable(legacySaved);
-  assert.equal(upgraded.presetVersion, 2);
+  assert.equal(upgraded.presetVersion, 3);
   assert.equal(upgraded.rows.find((r) => r.keywords === "ipad 9")?.maxPrice, 25000);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-s9")?.maxPrice, 31000);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-s5")?.maxPrice, 299);
@@ -148,7 +148,7 @@ test("parseMaxPriceTable upgrades legacy saved tables with Apple Watch presets w
 
   const afterUserDelete = parseMaxPriceTable(
     JSON.stringify({
-      presetVersion: 2,
+      presetVersion: 3,
       modifiers: upgraded.modifiers,
       rows: upgraded.rows.filter((r) => r.id !== "aw-s1"),
     }),

@@ -19,6 +19,7 @@ export function createPoller({
   getPollMinSec = () => 5,
   getPollMaxSec = () => 15,
   isQuietHour = () => false,
+  isPaused = () => false,
 }) {
   function baseInterval() {
     const min = Math.max(1, Number(getPollMinSec()) || 5);
@@ -189,6 +190,7 @@ export function createPoller({
     const watches = await store.listWatches();
     const snapshot = {
       updatedAt: new Date().toISOString(),
+      paused: Boolean(isPaused()),
       alertedToday: alertedTodayCount,
       budgetUsedLastMinute: budgetUsedLastMinute(ts),
       telegramLastError: getTelegramLastError(),
@@ -215,6 +217,10 @@ export function createPoller({
   async function tick() {
     rollDailyCounter();
     const ts = now();
+    if (isPaused()) {
+      await writeSnapshot();
+      return;
+    }
     const watches = await store.listWatches();
     const quiet = isQuietHour(ts);
     const dueWatches = watches
