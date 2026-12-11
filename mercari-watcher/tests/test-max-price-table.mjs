@@ -206,3 +206,30 @@ test("inconsistent product info (impossible storage or title vs description mism
   assert.equal(connMismatch.matched, true);
   assert.match(connMismatch.reason, /^conflict:connectivity:wifi_vs_cellular/);
 });
+
+test("specific model in attributes/description refines generic title like Apple Watch Ultra -> Ultra 3", () => {
+  const table = parseMaxPriceTable("");
+  for (const r of table.rows) {
+    if (r.id === "aw-ultra-1") r.maxPrice = 50000;
+    if (r.id === "aw-ultra-3") r.maxPrice = 90000;
+  }
+
+  const ultra3ViaAttr = evaluateMaxPriceTable({
+    name: "Apple Watch Ultra 49mm ブラックチタニウム 本体",
+    description: "機種：Apple Watch Ultra\nモデル名: Apple Watch Ultra 3",
+    price: 75000,
+    tableRaw: table,
+  });
+  assert.equal(ultra3ViaAttr.matched, true);
+  assert.equal(ultra3ViaAttr.row.id, "aw-ultra-3");
+  assert.equal(ultra3ViaAttr.ceiling, 90000);
+
+  const s5NotHijackedByS10 = evaluateMaxPriceTable({
+    name: "Apple Watch Series 5 44mm",
+    description: "Apple Watch Series 10に買い替えたため出品",
+    price: 5000,
+    tableRaw: table,
+  });
+  assert.equal(s5NotHijackedByS10.matched, true);
+  assert.match(s5NotHijackedByS10.reason, /^conflict:model:aw-s5_vs_aw-s10/);
+});

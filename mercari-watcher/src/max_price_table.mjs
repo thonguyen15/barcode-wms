@@ -229,12 +229,15 @@ export function detectProductInfoConflict({
   const descPadded = buildPaddedText(description, { aliasesText, titleAbbreviations });
   const combinedPadded = `${titlePadded}${descPadded}`;
 
-  const titleRow = findBestMatchingRow(table.rows, titlePadded, { aliasesText, titleAbbreviations });
-  const descRow = description ? findBestMatchingRow(table.rows, descPadded, { aliasesText, titleAbbreviations }) : null;
+  const titleHit = findBestMatchingHit(table.rows, titlePadded, { aliasesText, titleAbbreviations });
+  const descHit = description ? findBestMatchingHit(table.rows, descPadded, { aliasesText, titleAbbreviations }) : null;
+  const titleRow = titleHit ? titleHit.row : null;
+  const descRow = descHit ? descHit.row : null;
   const descConfirmsTitle = Boolean(
-    titleRow && description && findBestMatchingRow([titleRow], descPadded, { aliasesText, titleAbbreviations }),
+    titleRow && description && findBestMatchingHit([titleRow], descPadded, { aliasesText, titleAbbreviations }),
   );
-  if (titleRow && descRow && titleRow.id !== descRow.id && !descConfirmsTitle) {
+  const isRefinement = isMoreSpecificRefinement(titleHit, descHit) || isMoreSpecificRefinement(descHit, titleHit);
+  if (titleRow && descRow && titleRow.id !== descRow.id && !descConfirmsTitle && !isRefinement) {
     return {
       reason: `conflict:model:${titleRow.id}_vs_${descRow.id}`,
       detail: `Tiêu đề ghi ${titleRow.label || titleRow.id} nhưng mô tả ghi ${descRow.label || descRow.id}`,
@@ -251,7 +254,7 @@ export function detectProductInfoConflict({
     };
   }
 
-  const bestRow = titleRow || descRow || findBestMatchingRow(table.rows, combinedPadded, { aliasesText, titleAbbreviations });
+  const bestRow = resolveBestRow(table.rows, titlePadded, combinedPadded, { aliasesText, titleAbbreviations });
   const validGbs = validStorageForRow(bestRow);
   if (validGbs && allGbs.length === 1 && !validGbs.includes(allGbs[0])) {
     return {
@@ -290,10 +293,8 @@ function storageBonus(detectedGb, baseGb, modifiers) {
   return 0;
 }
 
-function findBestMatchingRow(rows, padded, { aliasesText, titleAbbreviations }) {
-  let bestRow = null;
-  let bestScore = -1;
-  let bestLen = -1;
+function findBestMatchingHit(rows, padded, { aliasesText, titleAbbreviations }) {
+  let best = null;
 
   for (const row of rows) {
     const variants = row.keywords.split("|").map((s) => s.trim()).filter(Boolean);
@@ -303,14 +304,35 @@ function findBestMatchingRow(rows, padded, { aliasesText, titleAbbreviations }) 
       const tokens = normVar.split(" ").filter(Boolean);
       if (!tokens.length) continue;
       if (!tokens.every((t) => padded.includes(` ${t} `))) continue;
-      if (tokens.length > bestScore || (tokens.length === bestScore && normVar.length > bestLen)) {
-        bestRow = row;
-        bestScore = tokens.length;
-        bestLen = normVar.length;
+      if (
+        !best ||
+        tokens.length > best.score ||
+        (tokens.length === best.score && normVar.length > best.len)
+      ) {
+        best = { row, score: tokens.length, len: normVar.length, tokens };
       }
     }
   }
-  return bestRow;
+  return best;
+}
+
+function isMoreSpecificRefinement(baseHit, candidateHit) {
+  if (!baseHit || !candidateHit) return false;
+  const moreSpecific =
+    candidateHit.score > baseHit.score ||
+    (candidateHit.score === baseHit.score && candidateHit.len > baseHit.len);
+  if (!moreSpecific) return false;
+  return baseHit.tokens.every((bt) =>
+    candidateHit.tokens.some((ct) => ct === bt || (/[a-z]$/.test(bt) && ct.startsWith(bt))),
+  );
+}
+
+function resolveBestRow(rows, titlePadded, combinedPadded, opts) {
+  const titleHit = findBestMatchingHit(rows, titlePadded, opts);
+  const combinedHit = findBestMatchingHit(rows, combinedPadded, opts);
+  if (!titleHit) return combinedHit ? combinedHit.row : null;
+  if (combinedHit && isMoreSpecificRefinement(titleHit, combinedHit)) return combinedHit.row;
+  return titleHit.row;
 }
 
 /** Evaluate an item against the structured Max Price Table (Base + Storage + Cellular). */
@@ -338,9 +360,7 @@ export function evaluateMaxPriceTable({
   const titlePadded = buildPaddedText(name, { aliasesText, titleAbbreviations });
   const padded = buildPaddedText(`${name}\n${description}`, { aliasesText, titleAbbreviations });
 
-  const bestRow =
-    findBestMatchingRow(table.rows, titlePadded, { aliasesText, titleAbbreviations }) ||
-    findBestMatchingRow(table.rows, padded, { aliasesText, titleAbbreviations });
+  const bestRow = resolveBestRow(table.rows, titlePadded, padded, { aliasesText, titleAbbreviations });
 
   if (!bestRow) return { matched: true, reason: "no_model_match" };
   if (bestRow.maxPrice <= 0) return { matched: true, reason: `no_ceiling:${bestRow.id}`, row: bestRow };
