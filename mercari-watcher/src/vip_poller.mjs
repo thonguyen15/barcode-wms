@@ -116,6 +116,7 @@ export function createVipPoller({
         const res = await alert(vipWatch, batch);
         if (res && res.ok) {
           const sentAt = new Date(now()).toISOString();
+          const storedMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
           for (const item of batch) {
             await store.insertAlert({
               watchId: 0,
@@ -124,7 +125,7 @@ export function createVipPoller({
               price: item.price,
               createdUnix: Number(item.created),
               sentAt,
-              mode: res.mode,
+              mode: storedMode,
             });
           }
         } else {

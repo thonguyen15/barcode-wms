@@ -239,6 +239,8 @@ export async function fetchItemStatus(itemId, { fetchImpl = fetch, countryCode }
       price: Number(d.price || 0),
       status: String(d.status || "").trim(),
       sellerId: String(d.seller?.id || "").trim(),
+      created: Number(d.created || 0),
+      updated: Number(d.updated || 0),
       description: String(d.description || "").trim(),
       attributes,
       txStatus: d.transaction_evidence?.status ? String(d.transaction_evidence.status) : null,

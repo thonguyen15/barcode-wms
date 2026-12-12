@@ -78,7 +78,7 @@ export function createAlertDispatcher({
     const sellerId = String(item?.sellerId || item?.shopId || "").trim();
     if (sellerId && blockedSellers.has(sellerId)) {
       log({ level: "info", msg: "alert_blocked_seller", watchId, itemId: item.id, sellerId });
-      return null;
+      return { filtered: true, reason: "blocked_seller" };
     }
     if (excludeKeywords.length > 0 || minBattery > 0) {
       const titleCheck = matchesDescriptionFilter({
@@ -91,7 +91,7 @@ export function createAlertDispatcher({
       });
       if (!titleCheck.matched) {
         log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: titleCheck.reason });
-        return null;
+        return { filtered: true, reason: titleCheck.reason };
       }
     }
     let description = item.description || "";
@@ -126,7 +126,7 @@ export function createAlertDispatcher({
       });
       if (!batCheck.matched) {
         log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: batCheck.reason });
-        return null;
+        return { filtered: true, reason: batCheck.reason };
       }
     }
     if (conflict) {
@@ -145,7 +145,7 @@ export function createAlertDispatcher({
         });
         if (!check.matched) {
           log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: check.reason });
-          return null;
+          return { filtered: true, reason: check.reason };
         }
       }
       if (applyPriceTable && maxPriceTableRaw) {
@@ -159,12 +159,12 @@ export function createAlertDispatcher({
         });
         if (!tableCheck.matched) {
           log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: tableCheck.reason });
-          return null;
+          return { filtered: true, reason: tableCheck.reason };
         }
       }
     }
     const isVip = Boolean(item.isVip || (sellerId && vipSellers.has(sellerId)));
-    return { ...item, description, attributes, isVip };
+    return { filtered: false, item: { ...item, description, attributes, isVip } };
   }
 
   async function alert(watch, items) {
@@ -199,8 +199,11 @@ export function createAlertDispatcher({
         }),
       ),
     );
-    const enrichedItems = results.filter(Boolean);
-    if (!enrichedItems.length) return { ok: true, mode: "filtered" };
+    const enrichedItems = results.filter((r) => r && !r.filtered).map((r) => r.item);
+    if (!enrichedItems.length) {
+      const reason = results.find((r) => r && r.filtered && r.reason)?.reason || "";
+      return { ok: true, mode: "filtered", reason };
+    }
 
     let payload;
     let singleItem = null;

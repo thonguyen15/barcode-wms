@@ -197,6 +197,8 @@ export async function runTestFilter({
       price: st.price,
       status: st.status,
       sellerId: st.sellerId,
+      createdUnix: Number(st.created || 0) || null,
+      updatedUnix: Number(st.updated || 0) || null,
       batteryPercent: info.batteryPercent,
       batteryUnder: Boolean(info.batteryUnder),
       storage: detectedGb ? (detectedGb >= 1024 ? `${detectedGb / 1024}TB` : `${detectedGb}GB`) : info.storage,

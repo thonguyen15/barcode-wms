@@ -10,7 +10,7 @@ export function createPoller({
   searchMercari,
   alert,
   alertError,
-  log = () => {},
+  log = () => { },
   now = () => Date.now(),
   random = Math.random,
   getBudgetPerMinute = () => 36,
@@ -135,6 +135,7 @@ export function createPoller({
       const failedIds = [];
       const recordSent = async (items, res) => {
         const sentAt = new Date().toISOString();
+        const storedMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
         for (const item of items) {
           await store.insertAlert({
             watchId: watch.id,
@@ -143,7 +144,7 @@ export function createPoller({
             price: item.price,
             createdUnix: Number(item.created),
             sentAt,
-            mode: res.mode,
+            mode: storedMode,
           });
         }
       };
@@ -246,7 +247,7 @@ export function createPoller({
   }
 
   async function loop() {
-    for (;;) {
+    for (; ;) {
       try {
         await tick();
       } catch (err) {

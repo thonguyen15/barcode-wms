@@ -1,3 +1,4 @@
+import { WATCHER_ALERTS_SCRIPT } from "./watcher_alerts_script.mjs";
 import { WATCHER_PAGE_SCRIPT } from "./watcher_page_script.mjs";
 
 /** Serve the watcher admin page HTML. */
@@ -14,7 +15,7 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; ba
 header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #161b24; border-bottom: 1px solid #232a36; }
 header h1 { font-size: 18px; margin: 0; color: #7ab8ff; }
 header a { color: #8b94a3; text-decoration: none; font-size: 13px; }
-main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; }
+main { max-width: 1360px; margin: 0 auto; padding: 20px 24px 60px; }
 h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: #9aa5b5; margin: 28px 0 10px; }
 section.card { background: #161b24; border: 1px solid #232a36; border-radius: 10px; padding: 16px 18px; margin-bottom: 8px; }
 form.inline { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
@@ -50,11 +51,21 @@ tr:last-child td { border-bottom: none; }
 .switch input:checked + .slider::before { transform: translateX(16px); background: #fff; }
 .err { color: #ff7a92; font-size: 12px; }
 .muted { color: #6d7686; }
-.alert { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid #1b212c; }
+.alert { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid #1b212c; }
 .alert:last-child { border-bottom: none; }
-.alert img { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; background: #232a36; }
-.alert .a-name a { color: #dfe6f2; text-decoration: none; }
+.alert img, .alert .a-ph { width: 52px; height: 52px; min-width: 52px; border-radius: 6px; object-fit: cover; background: #232a36; }
+.alert .a-name { min-width: 0; flex: 1; font-size: 12.5px; line-height: 1.35; }
+.alert .a-name a { color: #dfe6f2; text-decoration: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .alert .a-name a:hover { color: #7ab8ff; }
+.alert .a-meta { font-size: 11.5px; color: #9aa5b5; margin-top: 3px; }
+.badge-filtered { color: #ff5c77; font-weight: 700; }
+.badge-sent { color: #6ee7b7; font-weight: 600; }
+.filter-reason { color: #ff9aae; font-size: 11px; margin-top: 2px; word-break: break-word; }
+.alerts-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.alert-col { background: #121720; border: 1px solid #232a36; border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.alert-col h3 { margin: 0 0 8px; font-size: 13px; color: #7ab8ff; border-bottom: 1px solid #232a36; padding-bottom: 6px; }
+@media (max-width: 1024px) { .alerts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .alerts-grid { grid-template-columns: 1fr; } }
 #toast { position: fixed; bottom: 20px; right: 20px; background: #232a36; color: #e2e6ee; border: 1px solid #2b3444; border-radius: 8px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: 1; }
 </style>
@@ -227,11 +238,11 @@ tr:last-child td { border-bottom: none; }
     </div>
   </section>
 
-  <h2>Alerts (50 mới nhất)</h2>
+  <h2>Alerts (AW · iPad · MacBook · Magic Keyboard)</h2>
   <section class="card" id="alertsCard"></section>
 </main>
 <div id="toast"></div>
-<script>${WATCHER_PAGE_SCRIPT}</script>
+<script>${WATCHER_ALERTS_SCRIPT}\n${WATCHER_PAGE_SCRIPT}</script>
 </body>
 </html>
 `;

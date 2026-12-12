@@ -35,6 +35,34 @@ watcherTestFilterRoutes.post("/watcher/test-filter", async (c) => {
     await db.execute({ sql: "DELETE FROM mercari_status WHERE key = ?", args: [resKey] }).catch(() => {});
     const parsed = JSON.parse(String(rows[0].value_json));
     if (parsed.ok === false) return c.json({ error: parsed.error || "Lỗi Mercari API" }, 502);
+    const [alertRs, seenRs] = await Promise.all([
+      db.execute({
+        sql: "SELECT watch_id, price, created_unix, sent_at, mode FROM mercari_alerts WHERE item_id = ? ORDER BY id DESC LIMIT 1",
+        args: [itemId],
+      }),
+      db.execute({
+        sql: "SELECT watch_id, price, created_unix, first_seen_at FROM mercari_seen_items WHERE item_id = ? LIMIT 1",
+        args: [itemId],
+      }),
+    ]);
+    const alertRow = alertRs.rows[0] || null;
+    const seenRow = seenRs.rows[0] || null;
+    const alertMode = alertRow ? String(alertRow.mode || "") : null;
+    const isFiltered = Boolean(alertMode && (alertMode === "filtered" || alertMode.startsWith("filtered:")));
+    const sentToTelegram = Boolean(alertMode && !isFiltered && alertMode !== "failed");
+    parsed.history = {
+      seen: Boolean(seenRow),
+      watchId: seenRow ? Number(seenRow.watch_id) : alertRow ? Number(alertRow.watch_id) : null,
+      firstSeenAt: seenRow ? String(seenRow.first_seen_at || "") : null,
+      firstSeenPrice: seenRow ? String(seenRow.price || "") : null,
+      sentToTelegram,
+      alertMode: isFiltered ? "filtered" : alertMode,
+      filterReason: alertMode && alertMode.startsWith("filtered:") ? alertMode.slice("filtered:".length) : null,
+      sentAt: alertRow ? String(alertRow.sent_at || "") : null,
+      alertPrice: alertRow ? String(alertRow.price || "") : null,
+      createdUnix: Number(parsed.item?.createdUnix || alertRow?.created_unix || seenRow?.created_unix || 0) || null,
+      updatedUnix: Number(parsed.item?.updatedUnix || 0) || null,
+    };
     return c.json(parsed);
   }
 

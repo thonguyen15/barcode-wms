@@ -15,14 +15,16 @@ async function api(path, options) {
   if (!res.ok) throw new Error(data.error || data.description || \`HTTP \${res.status}\`);
   return data;
 }
-function thumbUrl(itemId) {
-  if (!/^m\\d+$/.test(itemId || "")) return null;
-  return \`https://static.mercdn.net/thumb/item/webp/\${itemId.slice(1)}_1.jpg\`;
-}
 function sellerProfileUrl(sellerId) {
   if (/^\\d+$/.test(sellerId || "")) return \`https://jp.mercari.com/user/profile/\${sellerId}\`;
   return \`https://jp.mercari.com/shops/profile/\${sellerId}\`;
 }
+function fmtExactTime(ms) {
+  if (!ms || !Number.isFinite(ms)) return "—";
+  const d = new Date(ms), p = (n) => String(n).padStart(2, "0");
+  return \`\${p(d.getHours())}:\${p(d.getMinutes())}:\${p(d.getSeconds())} \${p(d.getDate())}/\${p(d.getMonth() + 1)}/\${d.getFullYear()}\`;
+}
+function fmtDiffSec(a, b) { return a && b && Number.isFinite(a) && Number.isFinite(b) ? \` (+\${((b - a) / 1000).toFixed(1)}s)\` : ""; }
 function ago(iso) {
   if (!iso) return "—";
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -314,22 +316,6 @@ $("vipBody").addEventListener("click", async (e) => {
     toast(\`Lỗi: \${err.message}\`);
   }
 });
-let lastAlertsJson = "";
-async function loadAlerts() {
-  const data = await api("/api/watcher/alerts?limit=50");
-  const json = JSON.stringify(data.rows);
-  if (json === lastAlertsJson) return;
-  lastAlertsJson = json;
-  $("alertsCard").innerHTML = data.rows.map((a) => {
-    const src = thumbUrl(a.itemId);
-    const media = src
-      ? \`<img src="\${esc(src)}" alt="" loading="lazy">\`
-      : \`<div style="width:64px;height:64px;border-radius:8px;background:#232a36"></div>\`;
-    return \`<div class="alert">\${media}
-      <div class="a-name"><a href="\${esc(a.itemUrl)}" target="_blank" rel="noopener">\${esc(a.name || a.itemId)}</a>
-      <div class="muted">\${esc(a.price || "")} · \${esc(a.mode || "")} · \${esc(a.sentAt)}</div></div></div>\`;
-  }).join("") || \`<p class="muted">Chưa có alert nào.</p>\`;
-}
 let priceTableState = { modifiers: {}, rows: [] };
 function renderPriceTable() {
   const m = priceTableState.modifiers || {};
@@ -436,11 +422,29 @@ $("testFilterForm").addEventListener("submit", async (e) => {
     const steps = (r.checks || []).map((ck) =>
       \`<li style="margin:4px 0;color:\${ck.ok ? "#a7f3d0" : "#ff9aae"}">\${ck.ok ? "✅" : "❌"} <b>\${esc(ck.step)}:</b> \${esc(ck.detail)}</li>\`
     ).join("");
+    const h = r.history || {};
+    const cMs = h.createdUnix ? Number(h.createdUnix) * 1000 : 0, uMs = h.updatedUnix ? Number(h.updatedUnix) * 1000 : 0;
+    const sMs = h.firstSeenAt ? Date.parse(h.firstSeenAt) : 0, tMs = h.sentAt ? Date.parse(h.sentAt) : 0;
+    const tgState = h.sentToTelegram
+      ? \`<span style="color:#6ee7b7;font-weight:600">✅ ĐÃ GỬI TELEGRAM</span> (Watch #\${esc(h.watchId ?? "—")} · \${esc(h.alertMode)} · giá ¥\${Number(h.alertPrice || 0).toLocaleString("ja-JP")})\`
+      : h.alertMode === "filtered"
+        ? \`<span class="badge-filtered">🚫 CHƯA GỬI (filtered)</span> (Watch #\${esc(h.watchId ?? "—")} · giá ¥\${Number(h.alertPrice || h.firstSeenPrice || 0).toLocaleString("ja-JP")}\${h.filterReason ? \` · \${esc(formatFilterReason(h.filterReason))}\` : ""})\`
+        : h.seen
+          ? \`<span style="color:#ffd27d;font-weight:600">👀 Đã thấy nhưng chưa gửi</span> (Watch #\${esc(h.watchId ?? "—")})\`
+          : \`<span class="muted">⚪ Chưa từng được hệ thống quét thấy</span>\`;
+    const soldLine = it.status && it.status !== "on_sale" && uMs ? \`<div>🏷 <b>Cập nhật/Sold (\${esc(it.status)}):</b> \${esc(fmtExactTime(uMs))}\${esc(fmtDiffSec(cMs, uMs))}</div>\` : "";
+    const tgTimeLine = h.sentToTelegram && tMs ? \`<div>📨 <b>Gửi lên Telegram:</b> \${esc(fmtExactTime(tMs))}\${esc(fmtDiffSec(cMs, tMs))}</div>\` : tMs ? \`<div>⏱ <b>Xử lý lọc lúc:</b> \${esc(fmtExactTime(tMs))}\${esc(fmtDiffSec(cMs, tMs))}</div>\` : "";
+    const seenLine = sMs ? \`<div>👀 <b>Bot thấy lần đầu:</b> \${esc(fmtExactTime(sMs))}\${esc(fmtDiffSec(cMs, sMs))}</div>\` : "";
     $("testFilterResult").innerHTML = \`
       <div style="padding:12px;border-radius:8px;background:#0f1218;border:1px solid #232a36">
         <div style="margin-bottom:8px">\${badge}</div>
         <div style="font-size:13px;margin-bottom:4px"><b>\${esc(it.shortName || it.name)}</b> <span class="muted">(\${esc(meta)})</span></div>
         <div class="muted" style="font-size:12px;margin-bottom:8px">Gốc: \${esc(it.name)}</div>
+        <div style="font-size:12.5px;line-height:1.6;padding:8px 10px;margin-bottom:8px;border-radius:6px;background:#161b24;border:1px solid #232a36">
+          <div>📡 <b>Telegram:</b> \${tgState}</div>
+          <div>🕒 <b>Đăng bán Mercari:</b> \${esc(fmtExactTime(cMs))}</div>
+          \${seenLine}\${tgTimeLine}\${soldLine}
+        </div>
         <ul style="margin:0;padding-left:18px;font-size:13px">\${steps}</ul>
       </div>\`;
   } catch (err) {
