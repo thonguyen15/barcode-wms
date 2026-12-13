@@ -1,3 +1,4 @@
+import { detectAppleModelCode } from "../../mercari-watcher/src/apple_model_codes.mjs";
 import {
   extractItemInfo,
   isBatteryBelowMin,
@@ -159,7 +160,9 @@ export function evaluateItemAgainstConfig({
   const info = extractItemInfo(`${item.name}\n${fullDesc}`, { defectsText });
   const shortName = shortenTitle(item.name, titleAbbreviations, { stripBattery: info.batteryPercent !== null });
   const detectedGb = detectStorageGb(`${item.name}\n${fullDesc}`);
-  const isCellular = detectCellular(`${item.name}\n${fullDesc}`);
+  const codeInfo = detectAppleModelCode(`${item.name}\n${fullDesc}`);
+  const resolvedGb = detectedGb ?? codeInfo?.gb ?? null;
+  const isCellular = detectCellular(`${item.name}\n${fullDesc}`) || Boolean(codeInfo?.cellular);
 
   const checks = [];
   let passed = true;
@@ -278,7 +281,8 @@ export function evaluateItemAgainstConfig({
       sellerId: item.sellerId,
       batteryPercent: info.batteryPercent,
       batteryUnder: Boolean(info.batteryUnder),
-      storage: detectedGb ? (detectedGb >= 1024 ? `${detectedGb / 1024}TB` : `${detectedGb}GB`) : info.storage,
+      modelCode: codeInfo ? `${codeInfo.code} → ${codeInfo.label}` : null,
+      storage: resolvedGb ? (resolvedGb >= 1024 ? `${resolvedGb / 1024}TB` : `${resolvedGb}GB`) : info.storage,
       isCellular,
       defects: info.defects.map((d) => d.label),
     },

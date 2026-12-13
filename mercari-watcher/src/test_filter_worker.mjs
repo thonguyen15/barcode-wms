@@ -1,3 +1,4 @@
+import { detectAppleModelCode } from "./apple_model_codes.mjs";
 import {
   extractItemInfo,
   isBatteryBelowMin,
@@ -80,7 +81,9 @@ export async function runTestFilter({
   const info = extractItemInfo(`${st.name}\n${fullDesc}`, { defectsText });
   const shortName = shortenTitle(st.name, titleAbbreviations, { stripBattery: info.batteryPercent !== null });
   const detectedGb = detectStorageGb(`${st.name}\n${fullDesc}`);
-  const isCellular = detectCellular(`${st.name}\n${fullDesc}`);
+  const codeInfo = detectAppleModelCode(`${st.name}\n${fullDesc}`);
+  const resolvedGb = detectedGb ?? codeInfo?.gb ?? null;
+  const isCellular = detectCellular(`${st.name}\n${fullDesc}`) || Boolean(codeInfo?.cellular);
 
   const checks = [];
   let passed = true;
@@ -204,7 +207,8 @@ export async function runTestFilter({
       updatedUnix: Number(st.updated || 0) || null,
       batteryPercent: info.batteryPercent,
       batteryUnder: Boolean(info.batteryUnder),
-      storage: detectedGb ? (detectedGb >= 1024 ? `${detectedGb / 1024}TB` : `${detectedGb}GB`) : info.storage,
+      modelCode: codeInfo ? `${codeInfo.code} → ${codeInfo.label}` : null,
+      storage: resolvedGb ? (resolvedGb >= 1024 ? `${resolvedGb / 1024}TB` : `${resolvedGb}GB`) : info.storage,
       isCellular,
       defects: info.defects.map((d) => d.label),
     },

@@ -1,3 +1,4 @@
+import { detectAppleModelCode } from "./apple_model_codes.mjs";
 import { extractItemInfo, normalizeJapaneseProductText, shortenTitle } from "./description_filter.mjs";
 
 const CELLULAR_RE = /(?:セルラー|cellular|sim\s*フリー|sim\s*free|\blte\b|wi-?fi\s*\+\s*cellular)/i;
@@ -246,7 +247,8 @@ export function detectProductInfoConflict({
 
   const titleGbs = detectAllStorageGbs(name);
   const descGbs = detectAllStorageGbs(description);
-  const allGbs = [...new Set([...titleGbs, ...descGbs])];
+  const codeInfo = detectAppleModelCode(`${name}\n${description}`);
+  const allGbs = [...new Set([...titleGbs, ...descGbs, ...(codeInfo?.gb ? [codeInfo.gb] : [])])];
   if (allGbs.length > 1) {
     return {
       reason: `conflict:storage:${allGbs.map(formatGbLabel).join("_vs_")}`,
@@ -255,11 +257,23 @@ export function detectProductInfoConflict({
   }
 
   const bestRow = resolveBestRow(table.rows, titlePadded, combinedPadded, { aliasesText, titleAbbreviations });
-  const validGbs = validStorageForRow(bestRow);
+  if (bestRow && codeInfo && bestRow.id !== codeInfo.rowId) {
+    const codeRow = table.rows.find((r) => r.id === codeInfo.rowId);
+    const isCodeRefinement =
+      bestRow.id === "aw-ultra-1" && (codeInfo.rowId === "aw-ultra-2" || codeInfo.rowId === "aw-ultra-3");
+    if (codeRow && !isCodeRefinement) {
+      return {
+        reason: `conflict:model_code:${bestRow.id}_vs_${codeInfo.code}`,
+        detail: `Tên ghi ${bestRow.label || bestRow.id} nhưng mã ${codeInfo.code} là ${codeInfo.label}`,
+      };
+    }
+  }
+  const effectiveRow = bestRow || (codeInfo ? table.rows.find((r) => r.id === codeInfo.rowId) : null);
+  const validGbs = validStorageForRow(effectiveRow);
   if (validGbs && allGbs.length === 1 && !validGbs.includes(allGbs[0])) {
     return {
-      reason: `conflict:invalid_storage:${bestRow.id}:${formatGbLabel(allGbs[0])}`,
-      detail: `${bestRow.label || bestRow.id} không có bản ${formatGbLabel(allGbs[0])}`,
+      reason: `conflict:invalid_storage:${effectiveRow.id}:${formatGbLabel(allGbs[0])}`,
+      detail: `${effectiveRow.label || effectiveRow.id} không có bản ${formatGbLabel(allGbs[0])}`,
     };
   }
 
@@ -359,18 +373,26 @@ export function evaluateMaxPriceTable({
 
   const titlePadded = buildPaddedText(name, { aliasesText, titleAbbreviations });
   const padded = buildPaddedText(`${name}\n${description}`, { aliasesText, titleAbbreviations });
+  const combinedRaw = `${name}\n${description}`;
+  const codeInfo = detectAppleModelCode(combinedRaw);
 
-  const bestRow = resolveBestRow(table.rows, titlePadded, padded, { aliasesText, titleAbbreviations });
+  let bestRow = resolveBestRow(table.rows, titlePadded, padded, { aliasesText, titleAbbreviations });
+  if (codeInfo) {
+    const codeRow = table.rows.find((r) => r.id === codeInfo.rowId) || null;
+    if (!bestRow || (bestRow.id === "aw-ultra-1" && (codeInfo.rowId === "aw-ultra-2" || codeInfo.rowId === "aw-ultra-3"))) {
+      bestRow = codeRow;
+    }
+  }
 
   if (!bestRow) return { matched: true, reason: "no_model_match" };
-  if (bestRow.maxPrice <= 0) return { matched: true, reason: `no_ceiling:${bestRow.id}`, row: bestRow };
+  if (bestRow.maxPrice <= 0) return { matched: true, reason: `no_ceiling:${bestRow.id}`, row: bestRow, modelCode: codeInfo };
 
-  const combinedRaw = `${name}\n${description}`;
-  const gb = detectStorageGb(combinedRaw);
+  const gb = detectStorageGb(combinedRaw) ?? codeInfo?.gb ?? null;
   if (bestRow.baseGb > 0 && gb === null && bestRow.maxPrice >= BLOCK_CEILING_THRESHOLD) {
-    return { matched: true, reason: `missing_storage:${bestRow.id}`, row: bestRow };
+    return { matched: true, reason: `missing_storage:${bestRow.id}`, row: bestRow, modelCode: codeInfo };
   }
-  const isCel = detectCellular(combinedRaw);
+  const explicitConn = detectConnectivity(combinedRaw);
+  const isCel = explicitConn === "cellular" || (explicitConn === null && Boolean(codeInfo?.cellular));
   const ceiling =
     bestRow.maxPrice < BLOCK_CEILING_THRESHOLD
       ? bestRow.maxPrice
@@ -380,7 +402,7 @@ export function evaluateMaxPriceTable({
 
   const numPrice = Number(price || 0);
   if (numPrice > ceiling) {
-    return { matched: false, reason: `over_max_table:${bestRow.id}:${numPrice}>${ceiling}`, ceiling, row: bestRow };
+    return { matched: false, reason: `over_max_table:${bestRow.id}:${numPrice}>${ceiling}`, ceiling, row: bestRow, modelCode: codeInfo };
   }
-  return { matched: true, reason: null, ceiling, row: bestRow, detectedGb: gb, isCellular: isCel };
+  return { matched: true, reason: null, ceiling, row: bestRow, detectedGb: gb, isCellular: isCel, modelCode: codeInfo };
 }

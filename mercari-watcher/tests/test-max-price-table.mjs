@@ -263,3 +263,54 @@ test("storage-tiered models (iPad/MacBook) without stated GB pass through automa
   });
   assert.equal(awS9Over.matched, false);
 });
+
+test("Apple A-numbers and JP J/A part numbers identify models, GB, Cellular, and detect conflicts", () => {
+  const table = buildSampleTable();
+  for (const r of table.rows) {
+    if (r.id === "aw-s8") r.maxPrice = 15000;
+    if (r.id === "mk-11") r.maxPrice = 18000;
+  }
+
+  const awS8CelByCode = evaluateMaxPriceTable({
+    name: "Apple Watch 本体 A2773",
+    price: 18500,
+    tableRaw: table,
+  });
+  assert.equal(awS8CelByCode.matched, true);
+  assert.equal(awS8CelByCode.row.id, "aw-s8");
+  assert.equal(awS8CelByCode.isCellular, true);
+  assert.equal(awS8CelByCode.ceiling, 15000 + 4000);
+
+  const ipad9ByJpPart = evaluateMaxPriceTable({
+    name: "Apple タブレット MK2K3J/A",
+    price: 23000,
+    tableRaw: table,
+  });
+  assert.equal(ipad9ByJpPart.matched, true);
+  assert.equal(ipad9ByJpPart.row.id, "ipad-9");
+  assert.equal(ipad9ByJpPart.detectedGb, 64);
+
+  const ipad9ByJpPartOver = evaluateMaxPriceTable({
+    name: "Apple タブレット MK2K3J/A",
+    price: 26000,
+    tableRaw: table,
+  });
+  assert.equal(ipad9ByJpPartOver.matched, false);
+
+  const mk11ByCode = evaluateMaxPriceTable({
+    name: "Apple キーボード A2261",
+    price: 22000,
+    tableRaw: table,
+  });
+  assert.equal(mk11ByCode.matched, false);
+  assert.equal(mk11ByCode.row.id, "mk-11");
+
+  const codeConflict = evaluateMaxPriceTable({
+    name: "iPad 第10世代 64GB",
+    description: "モデル番号 A2602",
+    price: 40000,
+    tableRaw: table,
+  });
+  assert.equal(codeConflict.matched, true);
+  assert.match(codeConflict.reason, /^conflict:model_code:ipad-10_vs_A2602/);
+});

@@ -415,6 +415,7 @@ $("testFilterForm").addEventListener("submit", async (e) => {
       it.batteryPercent !== null && it.batteryPercent !== undefined
         ? \`🔋\${it.batteryUnder ? "<" : ""}\${it.batteryPercent}%\`
         : "",
+      it.modelCode ? \`🔎\${it.modelCode}\` : "",
       it.storage ? \`💾\${it.storage}\` : "",
       it.isCellular ? "📶Cellular" : "",
       it.defects && it.defects.length ? \`⚠️\${it.defects.join(", ")}\` : "",

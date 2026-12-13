@@ -1,3 +1,4 @@
+import { detectAppleModelCode } from "./apple_model_codes.mjs";
 import { parseMercariSearchUrl } from "./mercari.mjs";
 import { extractItemInfo, shortenTitle } from "./description_filter.mjs";
 
@@ -40,7 +41,11 @@ export function formatAlert(item, watchName, { defectsText, isVip = false, title
     .map((a) => `${a.name}: ${a.value}`)
     .join("\n");
   const info = extractItemInfo(`${item.name || ""}\n${rawDesc}\n${attrsForDefect}`, { defectsText });
-  const storageInfo = info.storage || extractItemInfo(attrsAllText, { defectsText }).storage;
+  const codeInfo = detectAppleModelCode(`${item.name || ""}\n${rawDesc}\n${attrsAllText}`);
+  const storageInfo =
+    info.storage ||
+    extractItemInfo(attrsAllText, { defectsText }).storage ||
+    (codeInfo?.gb ? `${codeInfo.gb}GB` : null);
   const shortName =
     titleAbbreviations !== undefined
       ? shortenTitle(item.name || "", titleAbbreviations, { stripBattery: info.batteryPercent !== null })
@@ -66,9 +71,10 @@ export function formatAlert(item, watchName, { defectsText, isVip = false, title
     : clippedDesc
       ? `\n📝 ${escapeHtml(clippedDesc)}\n`
       : "\n";
+  const codePart = codeInfo ? ` | 🔎${escapeHtml(codeInfo.code)} (${escapeHtml(codeInfo.label)})` : "";
   return (
     `${topLine}\n` +
-    `🏷 ${cond} | ⏱ ${ageMin}p` +
+    `🏷 ${cond} | ⏱ ${ageMin}p${codePart}` +
     descBlock +
     itemUrl
   );
