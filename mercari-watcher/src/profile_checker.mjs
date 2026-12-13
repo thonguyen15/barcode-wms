@@ -155,6 +155,34 @@ export function createProfileChecker({
   log = () => {},
   now = () => Date.now(),
 }) {
+  let running = false;
+
+  async function runCheck({ markDaily = false } = {}) {
+    const sellerIds = getSellerIds().map((s) => String(s || "").trim()).filter(Boolean);
+    if (!sellerIds.length) return { ran: false, reason: "no_sellers" };
+    if (running) return { ran: false, reason: "already_running" };
+    running = true;
+    try {
+      const ts = now();
+      const { dateKey } = localDateAndHour(ts, getTimeZone());
+      const results = [];
+      for (const sellerId of sellerIds) {
+        results.push(
+          await checkSellerProfile(sellerId, { searchMercari, fetchItemStatus, fetchItemDetail, store }),
+        );
+      }
+      const text = formatProfileReport(results, dateKey);
+      await sendReport(text);
+      if (markDaily) {
+        await store.setSetting("profile_check_last_date", dateKey, "profile-checker");
+      }
+      log({ level: "info", msg: "profile_check_sent", dateKey, sellers: sellerIds.length, manual: !markDaily });
+      return { ran: true, dateKey, results };
+    } finally {
+      running = false;
+    }
+  }
+
   async function tick() {
     const sellerIds = getSellerIds().map((s) => String(s || "").trim()).filter(Boolean);
     if (!sellerIds.length) return { ran: false, reason: "no_sellers" };
@@ -168,17 +196,11 @@ export function createProfileChecker({
     if (lastDate === dateKey) {
       return { ran: false, reason: "already_ran" };
     }
-    const results = [];
-    for (const sellerId of sellerIds) {
-      results.push(
-        await checkSellerProfile(sellerId, { searchMercari, fetchItemStatus, fetchItemDetail, store }),
-      );
-    }
-    const text = formatProfileReport(results, dateKey);
-    await sendReport(text);
-    await store.setSetting("profile_check_last_date", dateKey, "profile-checker");
-    log({ level: "info", msg: "profile_check_sent", dateKey, sellers: sellerIds.length });
-    return { ran: true, dateKey, results };
+    return runCheck({ markDaily: true });
+  }
+
+  async function runNow() {
+    return runCheck({ markDaily: false });
   }
 
   async function loop(signal) {
@@ -192,5 +214,5 @@ export function createProfileChecker({
     }
   }
 
-  return { tick, loop };
+  return { tick, runNow, loop };
 }

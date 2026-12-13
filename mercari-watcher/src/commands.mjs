@@ -82,11 +82,12 @@ export function formatAlert(item, watchName, { defectsText, isVip = false, title
 
 export const BTN_START = "🔔 Start";
 export const BTN_STOP = "🔕 Stop";
+export const BTN_CHECK_PROFILE = "📋 Check Profile";
 
-/** Build persistent reply keyboard with a single Start/Stop toggle button. */
+/** Build persistent reply keyboard with Start/Stop toggle and Check Profile buttons. */
 export function buildMenuKeyboard({ subscribed }) {
   return {
-    keyboard: [[{ text: subscribed ? BTN_STOP : BTN_START }]],
+    keyboard: [[{ text: subscribed ? BTN_STOP : BTN_START }, { text: BTN_CHECK_PROFILE }]],
     resize_keyboard: true,
     is_persistent: true,
   };

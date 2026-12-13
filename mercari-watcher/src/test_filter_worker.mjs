@@ -17,6 +17,8 @@ import {
 const POLL_MS = 1500;
 const REQ_PREFIX = "test_filter_req:";
 const RES_PREFIX = "test_filter_res:";
+const PROFILE_REQ_PREFIX = "profile_check_req:";
+const PROFILE_RES_PREFIX = "profile_check_res:";
 
 function splitCsv(raw) {
   return String(raw || "")
@@ -242,6 +244,30 @@ export function startTestFilterLoop(deps) {
         }
         await store.setStatus(`${RES_PREFIX}${reqId}`, JSON.stringify(result));
         log({ level: "info", msg: "test_filter_processed", reqId, itemId: req.itemId, passed: result.passed });
+      }
+      if (typeof deps.runProfileCheck === "function") {
+        const profPending = await store.listStatusByPrefix(PROFILE_REQ_PREFIX);
+        for (const row of profPending) {
+          const reqId = row.key.slice(PROFILE_REQ_PREFIX.length);
+          await store.deleteStatus(row.key);
+          let result;
+          try {
+            const r = await deps.runProfileCheck();
+            result = r.ran
+              ? { ok: true, dateKey: r.dateKey, results: r.results }
+              : {
+                  ok: false,
+                  error:
+                    r.reason === "no_sellers"
+                      ? "Chưa cấu hình Profile check Seller IDs"
+                      : "Đang có lượt check profile khác chạy",
+                };
+          } catch (err) {
+            result = { ok: false, error: err.message || "Lỗi check profile" };
+          }
+          await store.setStatus(`${PROFILE_RES_PREFIX}${reqId}`, JSON.stringify(result));
+          log({ level: "info", msg: "profile_check_rpc_processed", reqId, ok: result.ok });
+        }
       }
     } catch (err) {
       log({ level: "warn", msg: "test_filter_poll_error", err: err.message });

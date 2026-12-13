@@ -156,6 +156,7 @@ tr:last-child td { border-bottom: none; }
       </label>
       <button type="submit">Lưu</button>
       <button type="button" class="ghost" id="testBtn">Gửi tin nhắn thử</button>
+      <button type="button" class="ghost" id="checkProfileBtn">📋 Check Profile ngay</button>
     </form>
     <p class="err" id="settingsMsg"></p>
   </section>

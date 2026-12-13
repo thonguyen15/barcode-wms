@@ -69,3 +69,33 @@ watcherTestFilterRoutes.post("/watcher/test-filter", async (c) => {
   await db.execute({ sql: "DELETE FROM mercari_status WHERE key = ?", args: [reqKey] }).catch(() => {});
   return c.json({ error: "Lightsail watcher chưa phản hồi trong 10 giây — hãy kiểm tra container đang chạy." }, 504);
 });
+
+watcherTestFilterRoutes.post("/watcher/profile-check", async (c) => {
+  const db = getDb(c.env);
+  const reqId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const reqKey = `profile_check_req:${reqId}`;
+  const resKey = `profile_check_res:${reqId}`;
+
+  await db.execute({
+    sql: `INSERT INTO mercari_status (key, value_json, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+    args: [reqKey, JSON.stringify({ requestedBy: c.get("user") || "admin" }), new Date().toISOString()],
+  });
+
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, WAIT_STEP_MS));
+    const { rows } = await db.execute({
+      sql: "SELECT value_json FROM mercari_status WHERE key = ?",
+      args: [resKey],
+    });
+    if (!rows.length) continue;
+    await db.execute({ sql: "DELETE FROM mercari_status WHERE key = ?", args: [resKey] }).catch(() => {});
+    const parsed = JSON.parse(String(rows[0].value_json));
+    if (parsed.ok === false) return c.json({ error: parsed.error || "Lỗi check profile" }, 400);
+    return c.json(parsed);
+  }
+
+  await db.execute({ sql: "DELETE FROM mercari_status WHERE key = ?", args: [reqKey] }).catch(() => {});
+  return c.json({ error: "Đang quét profile mất hơn 25 giây — kết quả sẽ được gửi thẳng về Telegram." }, 504);
+});

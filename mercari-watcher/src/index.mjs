@@ -16,6 +16,7 @@ import {
   buildMenuKeyboard,
   BTN_START,
   BTN_STOP,
+  BTN_CHECK_PROFILE,
 } from "./commands.mjs";
 
 const REQUIRED = ["TURSO_DATABASE_URL"];
@@ -225,6 +226,36 @@ async function pollTelegramLoop(gen) {
           log({ level: "info", msg: "subscriber_removed", chatId, pausedWatcher: canToggleGlobal });
           continue;
         }
+        if (text === BTN_CHECK_PROFILE || text === "/checkprofile") {
+          if (!isAuthorizedUser(userId)) {
+            await telegram.sendMessage({
+              chat_id: chatId,
+              text: "Chỉ admin mới có quyền check profile.",
+              reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+            });
+            continue;
+          }
+          await telegram.sendMessage({
+            chat_id: chatId,
+            text: "⏳ Đang quét profile & đối chiếu kho DB...",
+            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(chatId)) }),
+          });
+          profileChecker
+            .runNow()
+            .then(async (r) => {
+              if (!r.ran) {
+                const msgText =
+                  r.reason === "no_sellers"
+                    ? "⚠️ Chưa cấu hình Profile check Seller IDs trên /watcher.html."
+                    : "⏳ Đang có lượt check profile khác chạy, vui lòng đợi.";
+                await telegram.sendMessage({ chat_id: chatId, text: msgText });
+              }
+            })
+            .catch(async (err) => {
+              await telegram.sendMessage({ chat_id: chatId, text: `❌ Check profile lỗi: ${err.message}` });
+            });
+          continue;
+        }
         if (!isAuthorizedUser(userId)) {
           log({ level: "info", msg: "unauthorized_command", userId, text: text.slice(0, 30) });
           const hint = await telegram.sendMessage({
@@ -370,6 +401,7 @@ async function main() {
     vipSellers,
     fetchItemStatus,
     searchMercari: searchMercariWithSettings,
+    runProfileCheck: () => profileChecker.runNow(),
     log,
   });
   const sellerSyncTimer = setInterval(syncSellersFromStore, 10000);

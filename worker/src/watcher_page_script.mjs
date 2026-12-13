@@ -125,6 +125,21 @@ $("testBtn").addEventListener("click", async () => {
     $("testBtn").disabled = false;
   }
 });
+$("checkProfileBtn").addEventListener("click", async () => {
+  $("checkProfileBtn").disabled = true;
+  toast("⏳ Đang check profile & đối chiếu kho DB...");
+  try {
+    const r = await api("/api/watcher/profile-check", { method: "POST" });
+    const list = r.results || [];
+    const unshipped = list.reduce((a, x) => a + (x.unshipped?.length || 0), 0);
+    const updated = list.reduce((a, x) => a + (x.inventorySync?.updated?.length || 0), 0);
+    toast(\`✅ Đã check \${list.length} profile · \${unshipped} chưa ship · +\${updated} IN_STOCK (đã gửi Telegram)\`);
+  } catch (err) {
+    toast(\`Lỗi: \${err.message}\`);
+  } finally {
+    $("checkProfileBtn").disabled = false;
+  }
+});
 function summarize(paramsJson) {
   try {
     const p = JSON.parse(paramsJson);
