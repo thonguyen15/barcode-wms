@@ -167,4 +167,29 @@ test("suggestExcludeKeywords parses Groq JSON and filters out generic brand/mode
     nonAppleTitle.map((r) => r.keyword),
     ["HEADWOLF TITAN", "HEADWOLF"],
   );
+
+  const unrelatedSpecificVsGeneric = await suggestExcludeKeywords({
+    apiKey: "gsk_test_12345678901234567890",
+    name: "キャンバス トートバッグ iPad収納可能",
+    description: "",
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify([
+                { keyword: "バッグ", reason: "too broad" },
+                { keyword: "トートバッグ", reason: "Túi tote không phải đồ Apple" },
+              ]),
+            },
+          },
+        ],
+      }),
+    }),
+  });
+  assert.deepEqual(
+    unrelatedSpecificVsGeneric.map((r) => r.keyword),
+    ["トートバッグ"],
+  );
 });

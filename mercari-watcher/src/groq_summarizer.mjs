@@ -10,13 +10,20 @@ const SYSTEM_PROMPT =
   "Không lặp lại tên sản phẩm hay giá, không chào hỏi, không dùng markdown.";
 
 const REPORT_PROMPT =
-  "Extract 1-3 short exclude keywords from the Mercari product TITLE for a buyer who ONLY wants genuine Apple devices (iPad, Apple Watch, MacBook, Magic Keyboard). " +
-  "1) If the item is a non-Apple brand/product (e.g. HEADWOLF TITAN, Alldocube, Teclast, Lenovo, Xiaomi, Galaxy, Fire HD, Garmin, Logicool), prioritize the brand and brand+model from the TITLE first (e.g. HEADWOLF TITAN, HEADWOLF). " +
-  "2) If it is an empty box, standalone accessory, compatible/3rd-party item, or junk/locked/demo (空箱, 箱のみ, ケースのみ, バンドのみ, 互換, 社外品, ジャンク, 部品取り, デモ機), extract those exact terms. " +
-  "NEVER suggest Apple, iPad, Apple Watch, MacBook, Magic Keyboard, Wi-Fi, GPS, 美品, 本体, 中古, or bundled accessory phrases like 純正カバー付/ケース付/箱付/バンド付. " +
+  "Extract 1-3 specific exclude keywords from the Mercari product TITLE for a buyer who ONLY wants genuine Apple devices (iPad, Apple Watch, MacBook, Magic Keyboard). " +
+  "1) If it is a non-Apple brand/product (e.g. HEADWOLF TITAN, Alldocube, Teclast, Lenovo, Xiaomi, Galaxy, Garmin, COACH, PORTER) or a specific non-Apple item type completely unrelated to Apple hardware (e.g. トートバッグ, ショルダーバッグ, リュック, スニーカー, 財布, ぬいぐるみ), prioritize those exact specific names from the TITLE. " +
+  "2) If it is an empty box, standalone accessory, compatible/3rd-party item, or junk/locked/demo (空箱, 箱のみ, ケースのみ, バンドのみ, 互換, 社外品, ジャンク, 部品取り, デモ機), extract those exact specific terms. " +
+  "NEVER suggest broad/ambiguous words that could appear in genuine Apple listings: Apple, iPad, Apple Watch, MacBook, Magic Keyboard, Wi-Fi, GPS, 美品, 本体, 中古, bare バッグ, ケース, カバー, バンド, ケーブル, 充電器, フィルム, 箱, タブレット, or bundled phrases like カバー付/ケース付/箱付/バッグ付. Prefer specific compound nouns (e.g. トートバッグ, NOT bare バッグ). " +
   'Return ONLY a JSON array: [{"keyword":"...","reason":"lý do ngắn tiếng Việt"}].';
 
 const FALLBACK_EXCLUDE_PATTERNS = [
+  ["トートバッグ", "Túi tote (không phải đồ Apple)"],
+  ["ショルダーバッグ", "Túi đeo chéo (không phải đồ Apple)"],
+  ["ハンドバッグ", "Túi xách tay (không phải đồ Apple)"],
+  ["ボストンバッグ", "Túi du lịch (không phải đồ Apple)"],
+  ["ビジネスバッグ", "Cặp công sở (không phải đồ Apple)"],
+  ["リュック", "Ba lô (không phải đồ Apple)"],
+  ["バックパック", "Ba lô (không phải đồ Apple)"],
   ["空箱", "Chỉ bán hộp rỗng"],
   ["箱のみ", "Chỉ bán hộp"],
   ["化粧箱のみ", "Chỉ bán hộp"],
@@ -40,6 +47,8 @@ const FALLBACK_EXCLUDE_PATTERNS = [
 const BLOCKED_GENERIC_KEYWORDS = new Set([
   "apple", "ipad", "apple watch", "aw", "macbook", "magic keyboard",
   "iphone", "airpods", "wifi", "wi-fi", "gps", "cellular", "美品", "本体", "中古",
+  "バッグ", "ケース", "カバー", "バンド", "ベルト", "ケーブル", "充電器", "フィルム", "箱",
+  "タブレット", "パソコン", "時計", "スマートウォッチ", "ペン",
 ]);
 const APPLE_TARGET_RE = /(?:apple|ipad|アイパッド|iphone|アイフォン|macbook|マックブック|アップルウォッチ|magic\s*keyboard|マジックキーボード|airpods|pencil)/i;
 const GENERIC_LATIN_STOP = new Set(["pro", "air", "mini", "max", "plus", "ultra", "wifi", "lte", "gps", "sim", "gb", "tb", "inch", "usb", "new", "set", "box", "case", "cover", "band", "tablet"]);
