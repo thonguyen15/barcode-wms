@@ -157,4 +157,14 @@ test("suggestExcludeKeywords parses Groq JSON and filters out generic brand/mode
     fallback.map((r) => r.keyword),
     ["バンドのみ", "社外品"],
   );
+
+  const nonAppleTitle = await suggestExcludeKeywords({
+    apiKey: "",
+    name: "（説明準備中）HEADWOLF TITAN 1 タブレット 本体 純正カバー付",
+    description: "HEADWOLFのゲーミングタブレット",
+  });
+  assert.deepEqual(
+    nonAppleTitle.map((r) => r.keyword),
+    ["HEADWOLF TITAN", "HEADWOLF"],
+  );
 });

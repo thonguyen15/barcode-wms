@@ -10,17 +10,18 @@ const SYSTEM_PROMPT =
   "Không lặp lại tên sản phẩm hay giá, không chào hỏi, không dùng markdown.";
 
 const REPORT_PROMPT =
-  "Bạn là trợ lý lọc tin rác Mercari Nhật cho người săn mua máy Apple (iPad, Apple Watch, MacBook, Magic Keyboard). " +
-  "Người dùng vừa bấm REPORT bài đăng này vì đây là tin không muốn mua (phụ kiện rời, hộp rỗng, vỏ/ốp/dây, hàng lỗi/khóa/hư, hàng nhái/tương thích, máy demo, đời quá cũ...). " +
-  "Hãy đề xuất 2 đến 5 từ khóa loại trừ (tiếng Nhật hoặc tiếng Anh xuất hiện trong bài) ngắn gọn, cụ thể để chặn các bài tương tự sau này. " +
-  "TUYỆT ĐỐI KHÔNG đề xuất tên hãng/dòng máy chung như Apple, iPad, Apple Watch, MacBook, Magic Keyboard, Wi-Fi, GPS, 美品, 本体. " +
-  'Chỉ trả về JSON mảng: [{"keyword":"...","reason":"lý do ngắn tiếng Việt"}]. Không giải thích thêm.';
+  "Extract 1-3 short exclude keywords from the Mercari product TITLE for a buyer who ONLY wants genuine Apple devices (iPad, Apple Watch, MacBook, Magic Keyboard). " +
+  "1) If the item is a non-Apple brand/product (e.g. HEADWOLF TITAN, Alldocube, Teclast, Lenovo, Xiaomi, Galaxy, Fire HD, Garmin, Logicool), prioritize the brand and brand+model from the TITLE first (e.g. HEADWOLF TITAN, HEADWOLF). " +
+  "2) If it is an empty box, standalone accessory, compatible/3rd-party item, or junk/locked/demo (空箱, 箱のみ, ケースのみ, バンドのみ, 互換, 社外品, ジャンク, 部品取り, デモ機), extract those exact terms. " +
+  "NEVER suggest Apple, iPad, Apple Watch, MacBook, Magic Keyboard, Wi-Fi, GPS, 美品, 本体, 中古, or bundled accessory phrases like 純正カバー付/ケース付/箱付/バンド付. " +
+  'Return ONLY a JSON array: [{"keyword":"...","reason":"lý do ngắn tiếng Việt"}].';
 
 const FALLBACK_EXCLUDE_PATTERNS = [
   ["空箱", "Chỉ bán hộp rỗng"],
   ["箱のみ", "Chỉ bán hộp"],
   ["化粧箱のみ", "Chỉ bán hộp"],
   ["ケースのみ", "Chỉ bán ốp/hộp"],
+  ["カバーのみ", "Chỉ bán vỏ/ốp"],
   ["バンドのみ", "Chỉ bán dây đeo"],
   ["ベルトのみ", "Chỉ bán dây đeo"],
   ["ケーブルのみ", "Chỉ bán cáp sạc"],
@@ -29,7 +30,6 @@ const FALLBACK_EXCLUDE_PATTERNS = [
   ["社外品", "Phụ kiện bên thứ 3"],
   ["保護フィルム", "Miếng dán màn hình"],
   ["ガラスフィルム", "Kính cường lực"],
-  ["カバー", "Ốp lưng / vỏ bọc"],
   ["ジャンク", "Hàng lỗi / Junk"],
   ["部品取り", "Bán lấy linh kiện"],
   ["アクティベーションロック", "Khóa iCloud"],
@@ -41,14 +41,40 @@ const BLOCKED_GENERIC_KEYWORDS = new Set([
   "apple", "ipad", "apple watch", "aw", "macbook", "magic keyboard",
   "iphone", "airpods", "wifi", "wi-fi", "gps", "cellular", "美品", "本体", "中古",
 ]);
+const APPLE_TARGET_RE = /(?:apple|ipad|アイパッド|iphone|アイフォン|macbook|マックブック|アップルウォッチ|magic\s*keyboard|マジックキーボード|airpods|pencil)/i;
+const GENERIC_LATIN_STOP = new Set(["pro", "air", "mini", "max", "plus", "ultra", "wifi", "lte", "gps", "sim", "gb", "tb", "inch", "usb", "new", "set", "box", "case", "cover", "band", "tablet"]);
 
-function fallbackKeywordSuggestions(text, existingSet) {
-  const nfkc = String(text || "").normalize("NFKC");
+function extractNonAppleTitleKeywords(name, existingSet) {
+  const title = String(name || "").normalize("NFKC").trim();
+  if (!title || APPLE_TARGET_RE.test(title)) return [];
   const out = [];
+  const seen = new Set(existingSet);
+  const cleaned = title.replace(/[（(【\[「『][^）)】\]」』]*[）)】\]」』]/g, " ");
+  const phraseMatch = cleaned.match(/\b([A-Za-z][A-Za-z0-9-]{2,}(?:\s+[A-Za-z][A-Za-z0-9-]{1,}){0,2})\b/);
+  if (phraseMatch) {
+    const words = phraseMatch[1].split(/\s+/).filter((w) => !GENERIC_LATIN_STOP.has(w.toLowerCase()));
+    const candidates = words.length >= 2 ? [words.slice(0, 2).join(" "), words[0]] : words.length === 1 ? [words[0]] : [];
+    for (const kw of candidates) {
+      const lower = kw.toLowerCase();
+      if (kw.length < 3 || BLOCKED_GENERIC_KEYWORDS.has(lower) || seen.has(lower)) continue;
+      seen.add(lower);
+      out.push({ keyword: kw, reason: "Thương hiệu / dòng máy không phải Apple" });
+    }
+  }
+  return out;
+}
+
+function fallbackKeywordSuggestions(name, text, existingSet) {
+  const out = extractNonAppleTitleKeywords(name, existingSet);
+  const seen = new Set([...existingSet, ...out.map((o) => o.keyword.toLowerCase())]);
+  const nfkc = String(text || "").normalize("NFKC");
   for (const [keyword, reason] of FALLBACK_EXCLUDE_PATTERNS) {
     if (out.length >= 5) break;
-    if (existingSet.has(keyword.toLowerCase())) continue;
-    if (nfkc.includes(keyword)) out.push({ keyword, reason });
+    if (seen.has(keyword.toLowerCase())) continue;
+    if (nfkc.includes(keyword)) {
+      seen.add(keyword.toLowerCase());
+      out.push({ keyword, reason });
+    }
   }
   return out;
 }
@@ -72,12 +98,12 @@ export async function suggestExcludeKeywords({
     : "";
   const combined = `${name}\n${description}\n${attrLines}`;
   const key = String(apiKey || "").trim();
-  if (!key) return fallbackKeywordSuggestions(combined, existingSet);
+  if (!key) return fallbackKeywordSuggestions(name, combined, existingSet);
 
   const userContent = [
-    name ? `Tiêu đề: ${String(name).slice(0, 160)}` : "",
-    attrLines ? `Thuộc tính: ${attrLines.slice(0, 240)}` : "",
-    description ? `Mô tả:\n${String(description).slice(0, MAX_INPUT_CHARS)}` : "",
+    name ? `Title: ${String(name).slice(0, 160)}` : "",
+    attrLines ? `Attributes: ${attrLines.slice(0, 200)}` : "",
+    description ? `Description:\n${String(description).slice(0, 600)}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -89,7 +115,7 @@ export async function suggestExcludeKeywords({
       body: JSON.stringify({
         model,
         temperature: 0.1,
-        max_tokens: 350,
+        max_tokens: 600,
         reasoning_effort: "low",
         messages: [
           { role: "system", content: REPORT_PROMPT },
@@ -98,13 +124,13 @@ export async function suggestExcludeKeywords({
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return fallbackKeywordSuggestions(combined, existingSet);
+    if (!res.ok) return fallbackKeywordSuggestions(name, combined, existingSet);
     const data = await res.json();
     const raw = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const match = raw.match(/\[[\s\S]*\]/);
-    if (!match) return fallbackKeywordSuggestions(combined, existingSet);
+    if (!match) return fallbackKeywordSuggestions(name, combined, existingSet);
     const parsed = JSON.parse(match[0]);
-    if (!Array.isArray(parsed)) return fallbackKeywordSuggestions(combined, existingSet);
+    if (!Array.isArray(parsed)) return fallbackKeywordSuggestions(name, combined, existingSet);
     const seen = new Set(existingSet);
     const out = [];
     for (const entry of parsed) {
@@ -115,9 +141,9 @@ export async function suggestExcludeKeywords({
       out.push({ keyword: kw, reason: String(entry?.reason || "AI đề xuất lọc").trim().slice(0, 120) });
       if (out.length >= 5) break;
     }
-    return out.length ? out : fallbackKeywordSuggestions(combined, existingSet);
+    return out.length ? out : fallbackKeywordSuggestions(name, combined, existingSet);
   } catch {
-    return fallbackKeywordSuggestions(combined, existingSet);
+    return fallbackKeywordSuggestions(name, combined, existingSet);
   }
 }
 
