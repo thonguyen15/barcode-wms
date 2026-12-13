@@ -128,3 +128,104 @@ watcherSellersRoutes.put("/watcher/price-table", async (c) => {
   });
   return c.json(normalized);
 });
+
+function parseGlobalExcludeList(raw) {
+  return [...new Set(String(raw || "").split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean))];
+}
+
+function parseSuggestionsList(raw) {
+  try {
+    const arr = JSON.parse(raw || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+async function readReportSettings(db) {
+  const { rows } = await db.execute({
+    sql: "SELECT key, value FROM mercari_settings WHERE key IN ('reported_keyword_suggestions', 'global_exclude_keywords')",
+    args: [],
+  });
+  const map = Object.fromEntries(rows.map((r) => [String(r.key), String(r.value || "")]));
+  return {
+    suggestions: parseSuggestionsList(map.reported_keyword_suggestions),
+    globalExclude: parseGlobalExcludeList(map.global_exclude_keywords),
+  };
+}
+
+async function writeSetting(db, key, value, user) {
+  await db.execute({
+    sql: `INSERT INTO mercari_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
+          updated_by = excluded.updated_by`,
+    args: [key, value, new Date().toISOString(), user || "admin"],
+  });
+}
+
+watcherSellersRoutes.get("/watcher/reports", async (c) => {
+  const db = getDb(c.env);
+  return c.json(await readReportSettings(db));
+});
+
+watcherSellersRoutes.post("/watcher/reports/approve", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const id = String(body.id || "").trim();
+  const db = getDb(c.env);
+  const { suggestions, globalExclude } = await readReportSettings(db);
+  const target = suggestions.find((s) => String(s?.id || "") === id);
+  const keyword = String(body.keyword || target?.keyword || "").trim();
+  if (!keyword) return c.json({ error: "Thiếu từ khóa cần duyệt" }, 400);
+  const lower = keyword.toLowerCase();
+  const nextExclude = globalExclude.some((k) => k.toLowerCase() === lower)
+    ? globalExclude
+    : [...globalExclude, keyword];
+  const nextSuggestions = suggestions.filter(
+    (s) => String(s?.id || "") !== id && String(s?.keyword || "").trim().toLowerCase() !== lower,
+  );
+  const user = c.get("user") || "admin";
+  await Promise.all([
+    writeSetting(db, "global_exclude_keywords", nextExclude.join(", "), user),
+    writeSetting(db, "reported_keyword_suggestions", JSON.stringify(nextSuggestions), user),
+  ]);
+  return c.json({ ok: true, suggestions: nextSuggestions, globalExclude: nextExclude });
+});
+
+watcherSellersRoutes.post("/watcher/reports/reject", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const id = String(body.id || "").trim();
+  const db = getDb(c.env);
+  const { suggestions, globalExclude } = await readReportSettings(db);
+  const nextSuggestions = suggestions.filter((s) => String(s?.id || "") !== id);
+  await writeSetting(db, "reported_keyword_suggestions", JSON.stringify(nextSuggestions), c.get("user") || "admin");
+  return c.json({ ok: true, suggestions: nextSuggestions, globalExclude });
+});
+
+watcherSellersRoutes.post("/watcher/reports/global-exclude", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const added = parseGlobalExcludeList(body.keyword || "");
+  if (!added.length) return c.json({ error: "Thiếu từ khóa" }, 400);
+  const db = getDb(c.env);
+  const { suggestions, globalExclude } = await readReportSettings(db);
+  const existingLower = new Set(globalExclude.map((k) => k.toLowerCase()));
+  const nextExclude = [...globalExclude];
+  for (const kw of added) {
+    if (!existingLower.has(kw.toLowerCase())) {
+      existingLower.add(kw.toLowerCase());
+      nextExclude.push(kw);
+    }
+  }
+  await writeSetting(db, "global_exclude_keywords", nextExclude.join(", "), c.get("user") || "admin");
+  return c.json({ ok: true, suggestions, globalExclude: nextExclude });
+});
+
+watcherSellersRoutes.delete("/watcher/reports/global-exclude", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const kw = String(body.keyword || "").trim().toLowerCase();
+  if (!kw) return c.json({ error: "Thiếu từ khóa" }, 400);
+  const db = getDb(c.env);
+  const { suggestions, globalExclude } = await readReportSettings(db);
+  const nextExclude = globalExclude.filter((k) => k.toLowerCase() !== kw);
+  await writeSetting(db, "global_exclude_keywords", nextExclude.join(", "), c.get("user") || "admin");
+  return c.json({ ok: true, suggestions, globalExclude: nextExclude });
+});

@@ -223,9 +223,11 @@ test("formatAlert shows ⭐VIP badge and blockSellerKeyboard renders <=64-byte B
   assert.ok(text.startsWith("⭐VIP | <b>¥16,800</b> | Apple Watch SE2"));
 
   const kb = blockSellerKeyboard(item);
-  assert.equal(kb[0].length, 1);
+  assert.equal(kb[0].length, 2);
   assert.equal(kb[0][0].text, "🚫 Block người bán");
   assert.equal(kb[0][0].callback_data, "block_seller:467120204:m79925868339");
+  assert.equal(kb[0][1].text, "🚩 Report SP");
+  assert.equal(kb[0][1].callback_data, "report_item:m79925868339");
   assert.ok(Buffer.byteLength(kb[0][0].callback_data, "utf8") <= 64);
 });
 

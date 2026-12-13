@@ -19,7 +19,7 @@ const RES_PREFIX = "test_filter_res:";
 
 function splitCsv(raw) {
   return String(raw || "")
-    .split(",")
+    .split(/[\r\n,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -136,7 +136,8 @@ export async function runTestFilter({
     });
   } else {
     const includeKeywords = splitCsv(watchFilter.include);
-    const excludeKeywords = splitCsv(watchFilter.exclude);
+    const globalExcludeKeywords = splitCsv(allSettings.global_exclude_keywords ?? settings.get("global_exclude_keywords") ?? "");
+    const excludeKeywords = [...new Set([...splitCsv(watchFilter.exclude), ...globalExcludeKeywords])];
     if (includeKeywords.length || excludeKeywords.length) {
       const wf = matchesDescriptionFilter({
         name: st.name,
@@ -150,12 +151,12 @@ export async function runTestFilter({
       });
       if (!wf.matched) {
         passed = false;
-        checks.push({ step: "Lọc từ khóa Watch", ok: false, detail: `Bị chặn: ${wf.reason}` });
+        checks.push({ step: "Lọc từ khóa (Watch & Report)", ok: false, detail: `Bị chặn: ${wf.reason}` });
       } else {
-        checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Đạt bộ lọc từ khóa" });
+        checks.push({ step: "Lọc từ khóa (Watch & Report)", ok: true, detail: "Đạt bộ lọc từ khóa" });
       }
     } else {
-      checks.push({ step: "Lọc từ khóa Watch", ok: true, detail: "Không đặt lọc từ khóa riêng" });
+      checks.push({ step: "Lọc từ khóa (Watch & Report)", ok: true, detail: "Không đặt lọc từ khóa riêng" });
     }
 
     const parsedTable = maxPriceTableRaw ? parseMaxPriceTable(maxPriceTableRaw) : null;
@@ -179,7 +180,9 @@ export async function runTestFilter({
         const modelInfo =
           pt.row && pt.ceiling
             ? `Khớp ${pt.row.label || pt.row.id} · trần ¥${Number(pt.ceiling).toLocaleString("ja-JP")}`
-            : "Không trùng model có giá trần → cho qua";
+            : pt.reason && pt.reason.startsWith("missing_storage:")
+              ? `Khớp ${pt.row?.label || pt.row?.id} nhưng không ghi dung lượng (GB) → cho qua`
+              : "Không trùng model có giá trần → cho qua";
         checks.push({ step: "Bảng Giá Trần chung", ok: true, detail: `Đạt (${modelInfo})` });
       }
     } else {

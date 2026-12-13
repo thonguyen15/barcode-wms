@@ -77,4 +77,97 @@ async function loadAlerts() {
     : "";
   $("alertsCard").innerHTML = gridHtml + otherHtml;
 }
+function renderReports(data) {
+  const sugs = data.suggestions || [];
+  const excs = data.globalExclude || [];
+  $("reportPendingCount").textContent = String(sugs.length);
+  $("globalExcludeCount").textContent = String(excs.length);
+  if (sugs.length > 0 && !$("reportsBox").dataset.autoOpened) {
+    $("reportsBox").open = true;
+    $("reportsBox").dataset.autoOpened = "1";
+  }
+  $("reportSuggestionsBody").innerHTML = sugs.map((s) => \`
+    <tr>
+      <td><input type="text" data-rep-kw="\${esc(s.id)}" value="\${esc(s.keyword)}" style="width:160px;padding:4px 7px;font-size:13px"></td>
+      <td style="font-size:12px">\${esc(s.reason || "")}</td>
+      <td style="font-size:12px"><a href="https://jp.mercari.com/item/\${esc(s.itemId)}" target="_blank" rel="noopener" style="color:#7ab8ff">\${esc(s.itemName || s.itemId)}</a></td>
+      <td style="white-space:nowrap">
+        <button type="button" data-rep-approve="\${esc(s.id)}" style="padding:4px 10px;font-size:12px">✅ Duyệt</button>
+        <button type="button" class="ghost" data-rep-reject="\${esc(s.id)}" style="padding:4px 8px;font-size:12px">✕</button>
+      </td>
+    </tr>\`).join("") || \`<tr><td colspan="4" class="muted">Chưa có gợi ý nào chờ duyệt.</td></tr>\`;
+  $("globalExcludeTags").innerHTML = excs.map((kw) =>
+    \`<span class="kw-tag">\${esc(kw)} <button type="button" data-del-gexc="\${esc(kw)}">✕</button></span>\`
+  ).join("") || \`<span class="muted" style="font-size:12px">Chưa có từ khóa chặn chung nào.</span>\`;
+}
+async function loadReports() {
+  const data = await api("/api/watcher/reports");
+  renderReports(data);
+}
+function bindReportEvents() {
+  $("reportSuggestionsBody").addEventListener("click", async (e) => {
+    const approveId = e.target.dataset && e.target.dataset.repApprove;
+    if (approveId) {
+      const inp = $("reportSuggestionsBody").querySelector(\`input[data-rep-kw="\${approveId}"]\`);
+      const keyword = inp ? inp.value.trim() : "";
+      try {
+        const res = await api("/api/watcher/reports/approve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: approveId, keyword }),
+        });
+        renderReports(res);
+        toast(\`Đã duyệt chặn từ khóa: \${keyword}\`);
+      } catch (err) {
+        toast(\`Lỗi: \${err.message}\`);
+      }
+      return;
+    }
+    const rejectId = e.target.dataset && e.target.dataset.repReject;
+    if (!rejectId) return;
+    try {
+      const res = await api("/api/watcher/reports/reject", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: rejectId }),
+      });
+      renderReports(res);
+      toast("Đã bỏ qua gợi ý");
+    } catch (err) {
+      toast(\`Lỗi: \${err.message}\`);
+    }
+  });
+  $("globalExcludeTags").addEventListener("click", async (e) => {
+    const kw = e.target.dataset && e.target.dataset.delGexc;
+    if (!kw) return;
+    try {
+      const res = await api("/api/watcher/reports/global-exclude", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyword: kw }),
+      });
+      renderReports(res);
+      toast(\`Đã xóa từ khóa chặn: \${kw}\`);
+    } catch (err) {
+      toast(\`Lỗi: \${err.message}\`);
+    }
+  });
+  $("addGlobalExcludeForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const kw = $("globalExcludeInput").value.trim();
+    if (!kw) return;
+    try {
+      const res = await api("/api/watcher/reports/global-exclude", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyword: kw }),
+      });
+      $("globalExcludeInput").value = "";
+      renderReports(res);
+      toast("Đã thêm từ khóa chặn chung");
+    } catch (err) {
+      toast(\`Lỗi: \${err.message}\`);
+    }
+  });
+}
 `;

@@ -180,4 +180,19 @@ test("evaluateItemAgainstConfig returns true when passing and false with exact r
   });
   assert.equal(titleDescBatteryMismatch.passed, true);
   assert.ok(titleDescBatteryMismatch.checks.some((c) => c.step === "Đồng nhất thông tin" && c.ok === true));
+
+  const blockedByGlobalReport = evaluateItemAgainstConfig({
+    item: {
+      id: "m100010",
+      name: "iPad 第9世代 64GB 空箱のみ",
+      price: 1500,
+      status: "on_sale",
+      sellerId: "12345",
+      description: "箱だけです",
+      attributes: [],
+      isAuction: false,
+    },
+    settings: { ...settings, global_exclude_keywords: "空箱, ケースのみ" },
+  });
+  assert.equal(blockedByGlobalReport.passed, false);
 });

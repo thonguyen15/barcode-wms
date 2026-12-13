@@ -103,12 +103,18 @@ export function extractSellerIdsFromText(text) {
   return [...found];
 }
 
-/** Build inline keyboard with Block Seller button. */
+/** Build inline keyboard with Block Seller and Report Item buttons. */
 export function blockSellerKeyboard(item) {
   const sellerId = String(item?.sellerId || item?.shopId || "").trim().slice(0, 24);
-  if (!sellerId) return undefined;
   const itemId = String(item?.id || "").trim().slice(0, 22);
-  return [[{ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` }]];
+  const row = [];
+  if (sellerId) {
+    row.push({ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` });
+  }
+  if (itemId) {
+    row.push({ text: "🚩 Report SP", callback_data: `report_item:${itemId}` });
+  }
+  return row.length ? [row] : undefined;
 }
 
 export function buildAuthorizedChecker(authorizedIdsEnv) {

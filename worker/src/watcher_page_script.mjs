@@ -454,9 +454,10 @@ $("testFilterForm").addEventListener("submit", async (e) => {
   }
 });
 async function refreshAll() {
-  await Promise.all([loadStatus(), loadWatches(), loadPriceTable(), loadSellers(), loadAlerts()]);
+  await Promise.all([loadStatus(), loadWatches(), loadPriceTable(), loadSellers(), loadReports(), loadAlerts()]);
 }
 (async () => {
+  bindReportEvents();
   try {
     await loadSettings();
     await refreshAll();

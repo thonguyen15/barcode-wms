@@ -367,6 +367,9 @@ export function evaluateMaxPriceTable({
 
   const combinedRaw = `${name}\n${description}`;
   const gb = detectStorageGb(combinedRaw);
+  if (bestRow.baseGb > 0 && gb === null && bestRow.maxPrice >= BLOCK_CEILING_THRESHOLD) {
+    return { matched: true, reason: `missing_storage:${bestRow.id}`, row: bestRow };
+  }
   const isCel = detectCellular(combinedRaw);
   const ceiling =
     bestRow.maxPrice < BLOCK_CEILING_THRESHOLD

@@ -23,6 +23,8 @@ export const SETTINGS_KEYS = [
   "max_price_table",
   "min_battery_percent",
   "watcher_paused",
+  "global_exclude_keywords",
+  "reported_keyword_suggestions",
 ];
 
 const DEFAULTS = {
@@ -43,6 +45,8 @@ const DEFAULTS = {
   title_abbreviations: DEFAULT_TITLE_ABBREVIATIONS_TEXT,
   min_battery_percent: "80",
   watcher_paused: "0",
+  global_exclude_keywords: "",
+  reported_keyword_suggestions: "[]",
 };
 
 const ENV_SOURCES = {
@@ -68,6 +72,8 @@ const ENV_SOURCES = {
   max_price_table: [],
   min_battery_percent: [],
   watcher_paused: [],
+  global_exclude_keywords: [],
+  reported_keyword_suggestions: [],
 };
 
 export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 10000 }) {

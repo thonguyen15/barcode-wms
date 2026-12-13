@@ -1,4 +1,12 @@
 import { escapeHtml, buildMenuKeyboard, extractSellerIdsFromText } from "./commands.mjs";
+import { suggestExcludeKeywords as defaultSuggestExcludeKeywords } from "./groq_summarizer.mjs";
+
+function parseListSetting(raw) {
+  return String(raw || "")
+    .split(/[\r\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 /** Create handlers for Telegram inline callbacks, VIP group links, and admin seller commands. */
 export function createTelegramHandlers({
@@ -9,6 +17,8 @@ export function createTelegramHandlers({
   subscribers,
   blockedSellers,
   vipSellers,
+  fetchItemStatus = null,
+  suggestExcludeKeywords = defaultSuggestExcludeKeywords,
   log = () => {},
 }) {
   async function handleVipGroupMessage(msg) {
@@ -53,6 +63,75 @@ export function createTelegramHandlers({
     }
     const parts = String(cb.data || "").split(":");
     const action = parts[0];
+    if (action === "report_item") {
+      const targetItemId = parts[1] || "";
+      if (!targetItemId) return;
+      await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: "🚩 Đang dùng AI phân tích từ khóa..." });
+      let itemName = "";
+      let description = "";
+      let attributes = [];
+      if (typeof fetchItemStatus === "function") {
+        try {
+          const st = await fetchItemStatus(targetItemId);
+          if (st?.ok) {
+            itemName = st.name || "";
+            description = st.description || "";
+            attributes = st.attributes || [];
+          }
+        } catch (err) {
+          log({ level: "warn", msg: "report_fetch_failed", itemId: targetItemId, err: err.message });
+        }
+      }
+      if (!itemName && cb.message) {
+        itemName = String(cb.message.caption || cb.message.text || "").split("\n")[0].slice(0, 120);
+        description = String(cb.message.caption || cb.message.text || "");
+      }
+      const allSettings = await store.getAllSettings().catch(() => ({}));
+      const existingGlobal = parseListSetting(allSettings.global_exclude_keywords || settings.get("global_exclude_keywords") || "");
+      let pending = [];
+      try {
+        const parsed = JSON.parse(allSettings.reported_keyword_suggestions || "[]");
+        if (Array.isArray(parsed)) pending = parsed;
+      } catch {}
+      const existingKeys = [
+        ...existingGlobal,
+        ...pending.map((p) => p?.keyword).filter(Boolean),
+      ];
+      const suggested = await suggestExcludeKeywords({
+        apiKey: settings.get("groq_api_key") || "",
+        name: itemName,
+        description,
+        attributes,
+        existingKeywords: existingKeys,
+      });
+      const nowIso = new Date().toISOString();
+      const addedEntries = suggested.map((s, idx) => ({
+        id: `rep-${Date.now()}-${idx}`,
+        keyword: s.keyword,
+        reason: s.reason,
+        itemId: targetItemId,
+        itemName: itemName.slice(0, 120),
+        reportedAt: nowIso,
+      }));
+      if (addedEntries.length) {
+        const nextPending = [...addedEntries, ...pending].slice(0, 100);
+        await store.setSetting("reported_keyword_suggestions", JSON.stringify(nextPending), String(cbUserId));
+      }
+      if (cbChatId) {
+        const kwText = addedEntries.length
+          ? addedEntries.map((e) => `• <code>${escapeHtml(e.keyword)}</code> — ${escapeHtml(e.reason)}`).join("\n")
+          : "Không phát hiện thêm từ khóa mới (hoặc đã có trong danh sách lọc).";
+        await telegram.sendMessage({
+          chat_id: cbChatId,
+          text: `🚩 Đã report <code>${escapeHtml(targetItemId)}</code>\n🤖 AI đề xuất từ khóa lọc:\n${kwText}\n👉 Vào trang <b>/watcher.html</b> để duyệt áp dụng.`,
+          parse_mode: "HTML",
+          reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+        });
+      }
+      log({ level: "info", msg: "item_reported", itemId: targetItemId, suggested: addedEntries.map((e) => e.keyword), by: cbUserId });
+      return;
+    }
+
     const sellerId = parts[1];
     const itemId = parts[2] || "";
     if (!sellerId) return;

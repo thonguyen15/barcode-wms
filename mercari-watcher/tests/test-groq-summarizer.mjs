@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeDescription } from "../src/groq_summarizer.mjs";
+import { summarizeDescription, suggestExcludeKeywords } from "../src/groq_summarizer.mjs";
 import { formatAlert } from "../src/commands.mjs";
 
 test("summarizeDescription returns concise Vietnamese summary from Groq response", async () => {
@@ -117,4 +117,44 @@ test("alert dispatcher sends Telegram immediately without waiting for Groq, then
   assert.equal(edited[0].message_id, 777);
   assert.match(edited[0].caption, /🤖 Đẹp như mới, đủ hộp và cáp sạc\./);
   assert.equal(edited[0].reply_markup.inline_keyboard[0][0].text, "🚫 Block người bán");
+});
+
+test("suggestExcludeKeywords parses Groq JSON and filters out generic brand/model names", async () => {
+  const res = await suggestExcludeKeywords({
+    apiKey: "gsk_test_12345678901234567890",
+    name: "iPad Pro 11 空箱のみ 互換ケース",
+    description: "本体なし、空箱のみです",
+    existingKeywords: ["箱のみ"],
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify([
+                { keyword: "iPad", reason: "generic" },
+                { keyword: "空箱", reason: "Hộp rỗng" },
+                { keyword: "箱のみ", reason: "Duplicate" },
+                { keyword: "互換ケース", reason: "Ốp bên thứ 3" },
+              ]),
+            },
+          },
+        ],
+      }),
+    }),
+  });
+  assert.deepEqual(
+    res.map((r) => r.keyword),
+    ["空箱", "互換ケース"],
+  );
+
+  const fallback = await suggestExcludeKeywords({
+    apiKey: "",
+    name: "Apple Watch バンドのみ 社外品",
+    description: "",
+  });
+  assert.deepEqual(
+    fallback.map((r) => r.keyword),
+    ["バンドのみ", "社外品"],
+  );
 });

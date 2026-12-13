@@ -233,3 +233,33 @@ test("specific model in attributes/description refines generic title like Apple 
   assert.equal(s5NotHijackedByS10.matched, true);
   assert.match(s5NotHijackedByS10.reason, /^conflict:model:aw-s5_vs_aw-s10/);
 });
+
+test("storage-tiered models (iPad/MacBook) without stated GB pass through automatically while Apple Watch still enforces ceiling", () => {
+  const table = buildSampleTable();
+  for (const r of table.rows) {
+    if (r.id === "aw-s9") r.maxPrice = 25000;
+  }
+
+  const ipadA16NoGb = evaluateMaxPriceTable({
+    name: "Apple iPad A16 Wi-Fiモデル 美品",
+    description: "本体と箱のみです",
+    price: 60000,
+    tableRaw: table,
+  });
+  assert.equal(ipadA16NoGb.matched, true);
+  assert.equal(ipadA16NoGb.reason, "missing_storage:ipad-11");
+
+  const ipadA16WithGbOver = evaluateMaxPriceTable({
+    name: "Apple iPad A16 128GB Wi-Fi",
+    price: 60000,
+    tableRaw: table,
+  });
+  assert.equal(ipadA16WithGbOver.matched, false);
+
+  const awS9Over = evaluateMaxPriceTable({
+    name: "Apple Watch Series 9 41mm GPS",
+    price: 35000,
+    tableRaw: table,
+  });
+  assert.equal(awS9Over.matched, false);
+});

@@ -8,7 +8,7 @@ const WATCH_FILTER_TTL_MS = 10000;
 
 function splitCsvKeywords(raw) {
   return String(raw || "")
-    .split(",")
+    .split(/[\r\n,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -168,9 +168,11 @@ export function createAlertDispatcher({
   }
 
   async function alert(watch, items) {
-    const { includeKeywords, excludeKeywords } = watch.isVipWatch
+    const { includeKeywords, excludeKeywords: watchExcludeKeywords } = watch.isVipWatch
       ? { includeKeywords: [], excludeKeywords: [] }
       : await getWatchFilter(watch.id);
+    const globalExcludeKeywords = splitCsvKeywords(settings.get("global_exclude_keywords") || "");
+    const excludeKeywords = [...new Set([...watchExcludeKeywords, ...globalExcludeKeywords])];
     const titleAbbreviations = settings.get("title_abbreviations") ?? undefined;
     const aliasesText = titleAbbreviations ?? settings.get("normalize_aliases") ?? undefined;
     const defectsText = settings.get("defect_keywords") ?? undefined;

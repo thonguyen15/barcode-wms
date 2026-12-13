@@ -64,6 +64,8 @@ tr:last-child td { border-bottom: none; }
 .alerts-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .alert-col { background: #121720; border: 1px solid #232a36; border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .alert-col h3 { margin: 0 0 8px; font-size: 13px; color: #7ab8ff; border-bottom: 1px solid #232a36; padding-bottom: 6px; }
+.kw-tag { display: inline-flex; align-items: center; gap: 6px; background: #2a1820; border: 1px solid #5a2230; color: #ff9aae; border-radius: 999px; padding: 3px 10px; font-size: 12px; margin: 0 6px 6px 0; }
+.kw-tag button { background: transparent; color: #ff9aae; padding: 0; font-size: 12px; line-height: 1; }
 @media (max-width: 1024px) { .alerts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .alerts-grid { grid-template-columns: 1fr; } }
 #toast { position: fixed; bottom: 20px; right: 20px; background: #232a36; color: #e2e6ee; border: 1px solid #2b3444; border-radius: 8px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -207,6 +209,24 @@ tr:last-child td { border-bottom: none; }
 
   <h2>Blocked &amp; VIP Sellers</h2>
   <section class="card">
+    <details class="seller-box" id="reportsBox" style="margin-bottom:14px">
+      <summary style="color:#ffd27d"><span>🚩 Duyệt Từ Khóa Report AI (Chờ duyệt: <span id="reportPendingCount">0</span> · Đang chặn chung: <span id="globalExcludeCount">0</span>)</span></summary>
+      <div class="seller-inner">
+        <p class="muted" style="margin:0 0 10px;font-size:12px">Khi bạn bấm <b>🚩 Report SP</b> trên Telegram, AI sẽ gợi ý từ khóa tại đây. Bấm <b>✅ Duyệt</b> để tự động chặn mọi sản phẩm chứa từ khóa đó trên tất cả các Watch.</p>
+        <table>
+          <thead><tr><th>Từ khóa gợi ý</th><th>Lý do AI</th><th>Sản phẩm đã report</th><th></th></tr></thead>
+          <tbody id="reportSuggestionsBody"></tbody>
+        </table>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #232a36">
+          <div style="font-size:12px;color:#9aa5b5;margin-bottom:8px">Từ khóa đang chặn chung (áp dụng mọi Watch):</div>
+          <div id="globalExcludeTags" style="margin-bottom:8px"></div>
+          <form class="inline" id="addGlobalExcludeForm">
+            <input type="text" id="globalExcludeInput" placeholder="Thêm từ khóa chặn (vd: 空箱, ケースのみ)" style="width:280px">
+            <button type="submit" class="danger">Thêm chặn</button>
+          </form>
+        </div>
+      </div>
+    </details>
     <input type="text" id="sellerSearch" placeholder="Tìm theo Seller ID..." style="width:280px;margin-bottom:14px">
     <div class="two-col">
       <details class="seller-box" id="blockedBox">

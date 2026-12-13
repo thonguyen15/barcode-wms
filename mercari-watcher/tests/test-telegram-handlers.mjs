@@ -10,11 +10,12 @@ test("extractSellerIdsFromText parses Mercari user and shop profile links", () =
   assert.deepEqual(ids, ["558578894", "abcShop_123"]);
 });
 
-test("blockSellerKeyboard includes only Block Seller button", () => {
+test("blockSellerKeyboard includes Block Seller and Report SP buttons", () => {
   const kb = blockSellerKeyboard({ id: "m75613210750", sellerId: "558578894" });
   assert.equal(kb.length, 1);
-  assert.equal(kb[0].length, 1);
+  assert.equal(kb[0].length, 2);
   assert.equal(kb[0][0].callback_data, "block_seller:558578894:m75613210750");
+  assert.equal(kb[0][1].callback_data, "report_item:m75613210750");
 });
 
 test("handleVipGroupMessage adds sellers posted to VIP group -5084425247", async () => {
@@ -46,4 +47,52 @@ test("handleVipGroupMessage adds sellers posted to VIP group -5084425247", async
   assert.equal(vipSellers.has("558578894"), true);
   assert.equal(blockedSellers.has("558578894"), false);
   assert.equal(sent.length, 1);
+});
+
+test("handleCallback report_item runs AI keyword suggestion and stores pending suggestions", async () => {
+  const savedSettings = {};
+  const sent = [];
+  const answered = [];
+  const handlers = createTelegramHandlers({
+    store: {
+      getAllSettings: async () => ({ ...savedSettings }),
+      setSetting: async (k, v) => {
+        savedSettings[k] = v;
+      },
+    },
+    settings: { get: () => "" },
+    getTelegram: () => ({
+      answerCallbackQuery: async (p) => answered.push(p),
+      sendMessage: async (p) => sent.push(p),
+    }),
+    isAuthorizedUser: () => true,
+    subscribers: new Set(["7818712996"]),
+    blockedSellers: new Set(),
+    vipSellers: new Set(),
+    fetchItemStatus: async () => ({
+      ok: true,
+      name: "iPad Pro 11 空箱のみ 化粧箱",
+      description: "本体は付属しません。空箱のみです。",
+      attributes: [],
+    }),
+    suggestExcludeKeywords: async () => [
+      { keyword: "空箱", reason: "Chỉ bán hộp rỗng" },
+      { keyword: "箱のみ", reason: "Chỉ bán hộp" },
+    ],
+  });
+
+  await handlers.handleCallback({
+    id: "cb1",
+    from: { id: 7818712996 },
+    message: { chat: { id: 7818712996 } },
+    data: "report_item:m555666777",
+  });
+
+  assert.equal(answered.length, 1);
+  const pending = JSON.parse(savedSettings.reported_keyword_suggestions || "[]");
+  assert.equal(pending.length, 2);
+  assert.equal(pending[0].keyword, "空箱");
+  assert.equal(pending[0].itemId, "m555666777");
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /空箱/);
 });

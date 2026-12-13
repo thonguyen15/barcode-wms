@@ -76,6 +76,7 @@ const { handleVipGroupMessage, handleCallback, handleAdminSellerCommands } = cre
   subscribers,
   blockedSellers,
   vipSellers,
+  fetchItemStatus: (itemId) => fetchItemStatus(itemId, { countryCode: settings.get("country_code") || undefined }),
   log,
 });
 
@@ -176,7 +177,7 @@ async function pollTelegramLoop(gen) {
       for (const update of res.result) {
         offset = update.update_id + 1;
         const cb = update.callback_query;
-        if (cb && cb.data && /^(?:block_seller|vip_seller|unvip_seller):/.test(cb.data)) {
+        if (cb && cb.data && /^(?:block_seller|vip_seller|unvip_seller|report_item):/.test(cb.data)) {
           await handleCallback(cb);
           continue;
         }
