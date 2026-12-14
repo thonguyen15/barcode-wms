@@ -53,6 +53,21 @@
     <div id="reMsg" style="margin-top:12px; font-weight:600; font-size:14px"></div>
   </div>
 
+  <div class="card" style="border-left:5px solid #f59e0b; background:#fffbeb">
+    <h3 style="margin-bottom:12px">Phí ship mặc định theo loại hàng (¥)</h3>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:16px">Tự động áp dụng khi tạo đơn, gán MVD và tính lãi lúc Sold (trừ khi nhập phí ship riêng).</p>
+    <div class="row" style="gap:12px; flex-wrap:wrap; align-items:flex-end">
+      <div style="width:130px"><label>Apple Watch (AW)</label><input id="fee_aw" type="number" min="0" value="210" /></div>
+      <div style="width:130px"><label>iPad</label><input id="fee_ipad" type="number" min="0" value="850" /></div>
+      <div style="width:130px"><label>MacBook</label><input id="fee_macbook" type="number" min="0" value="1000" /></div>
+      <div style="width:130px"><label>Keyboard</label><input id="fee_keyboard" type="number" min="0" value="750" /></div>
+      <div style="width:130px"><label>Pencil</label><input id="fee_pencil" type="number" min="0" value="210" /></div>
+      <div style="width:130px"><label>Khác (else)</label><input id="fee_else" type="number" min="0" value="1000" /></div>
+      <button onclick="saveShipFees()" id="saveShipBtn" style="background:#d97706; color:white; padding:10px 20px">💾 Lưu phí ship</button>
+    </div>
+    <div id="shipFeeMsg" style="margin-top:10px; font-weight:600; font-size:13px"></div>
+  </div>
+
   <div class="card" style="border-left:5px solid #2563eb; background:#f8faff">
     <h3 style="margin-bottom:12px">Telegram Bot</h3>
     <p style="font-size:13px; color:var(--muted); margin-bottom:16px">Kiểm tra kết nối và quyền của Bot Telegram (Gửi tin nhắn & Gửi file CSV).</p>
@@ -210,8 +225,53 @@ async function loadBongStats() {
   }
 }
 
+async function loadShipFees() {
+  try {
+    const r = await fetch("/api/admin/ship-fees");
+    const j = await r.json();
+    if (!r.ok || !j.fees) return;
+    for (const k of ["aw", "ipad", "macbook", "keyboard", "pencil", "else"]) {
+      const el = document.getElementById(`fee_${k}`);
+      if (el && j.fees[k] !== undefined) el.value = j.fees[k];
+    }
+  } catch {}
+}
+
+async function saveShipFees() {
+  const btn = document.getElementById("saveShipBtn");
+  const msg = document.getElementById("shipFeeMsg");
+  btn.disabled = true;
+  msg.textContent = "⏳ Đang lưu...";
+  msg.style.color = "#d97706";
+  try {
+    const fees = {};
+    for (const k of ["aw", "ipad", "macbook", "keyboard", "pencil", "else"]) {
+      fees[k] = Math.max(0, parseInt(document.getElementById(`fee_${k}`).value, 10) || 0);
+    }
+    const r = await fetch("/api/admin/ship-fees", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fees }),
+    });
+    const j = await r.json();
+    if (r.ok) {
+      msg.textContent = "✅ Đã lưu cấu hình phí ship.";
+      msg.style.color = "#16a34a";
+    } else {
+      msg.textContent = "❌ Lỗi: " + (j.error || "Không thể lưu");
+      msg.style.color = "#ef4444";
+    }
+  } catch {
+    msg.textContent = "❌ Lỗi kết nối server.";
+    msg.style.color = "#ef4444";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   loadCategories();
+  loadShipFees();
   loadBongStats();
 });
 </script>

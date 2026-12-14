@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getDb } from "../db.mjs";
 import { escapeTelegramHtml as escTg } from "../format_utils.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { detectShipFee, extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate } from "../order_utils.mjs";
+import { extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
@@ -242,10 +242,9 @@ externalRoutes.post("/external/create-order", async (c) => {
       rawShipFee !== undefined && rawShipFee !== null && String(rawShipFee).trim() !== ""
         ? parseFloat(rawShipFee)
         : null;
-    const ship_fee = Number.isFinite(parsedShipFee) ? parsedShipFee : detectShipFee(name);
-    const profit = sold_price * 0.9 - buy_price - ship_fee;
-
     const db = getDb(c.env);
+    const ship_fee = Number.isFinite(parsedShipFee) ? parsedShipFee : await resolveShipFee(db, name);
+    const profit = sold_price * 0.9 - buy_price - ship_fee;
     await db.execute({
       sql: `
         INSERT INTO items (
@@ -359,7 +358,7 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
       });
     }
 
-    const updated_ship_fee = ship_fee !== null ? ship_fee : order.ship_fee || detectShipFee(order.name);
+    const updated_ship_fee = ship_fee !== null ? ship_fee : order.ship_fee || (await resolveShipFee(db, order.name));
     const updated_profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - updated_ship_fee;
     const t = nowISO();
 

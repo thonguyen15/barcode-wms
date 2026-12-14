@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { detectShipFee, parseAndNormalizeDate } from "../order_utils.mjs";
+import { parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -33,7 +33,6 @@ export const orderRoutes = new Hono()
       const name = (body.name ?? "").trim();
       const buy_price = parseFloat(body.buy_price ?? 0);
       const sold_price = parseFloat(body.sold_price ?? 0);
-      const ship_fee = body.ship_fee !== undefined && parseFloat(body.ship_fee) !== 0 ? parseFloat(body.ship_fee) : detectShipFee(name);
       const link = (body.link ?? "").trim();
       const note = (body.note ?? "no").trim();
       const mvd = (body.mvd ?? "").trim();
@@ -43,6 +42,10 @@ export const orderRoutes = new Hono()
       const order_date = parseAndNormalizeDate(body.order_date);
       const env = c.env;
       const db = getDb(env);
+      const ship_fee =
+        body.ship_fee !== undefined && parseFloat(body.ship_fee) !== 0
+          ? parseFloat(body.ship_fee)
+          : await resolveShipFee(db, name);
       const package_id = await nextPackageId(env);
       const token = genToken();
       const t = nowISO();

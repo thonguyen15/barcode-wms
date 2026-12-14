@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAndNormalizeDate } from "../src/order_utils.mjs";
+import { detectShipFee, parseAndNormalizeDate, parseShipFees } from "../src/order_utils.mjs";
 import {
   allocateBuyPrices,
   classifyProductCategory,
@@ -90,4 +90,18 @@ test("parseAndNormalizeDate keeps naive Shortcut Current Date on the same day wi
   assert.equal(parseAndNormalizeDate("2026-12-14 18:30"), "2026-12-14");
   assert.equal(parseAndNormalizeDate("14/12/2026 21:00"), "2026-12-14");
   assert.equal(parseAndNormalizeDate("2026-12-14T10:50:00Z"), "2026-12-14");
+});
+
+test("detectShipFee applies default and custom per-category shipping fees", () => {
+  assert.equal(detectShipFee("Apple Watch SE 2"), 210);
+  assert.equal(detectShipFee("iPad 第10世代 64GB"), 850);
+  assert.equal(detectShipFee("MacBook Air M2"), 1000);
+  assert.equal(detectShipFee("Magic Keyboard iPad Pro 11"), 750);
+  assert.equal(detectShipFee("Apple Pencil 第2世代 iPad用"), 210);
+  assert.equal(detectShipFee("Dyson Airwrap"), 1000);
+
+  const custom = parseShipFees({ ipad: 900, keyboard: 600 });
+  assert.equal(detectShipFee("iPad Air 5", custom), 900);
+  assert.equal(detectShipFee("Magic Keyboard 11", custom), 600);
+  assert.equal(detectShipFee("Apple Watch S9", custom), 210);
 });

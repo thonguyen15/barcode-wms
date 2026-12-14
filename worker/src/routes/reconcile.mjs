@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getDb } from "../db.mjs";
 import { genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { detectShipFee, extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate } from "../order_utils.mjs";
+import { extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import {
   classifyProductCategory,
   detectModelSignature,
@@ -57,7 +57,7 @@ async function ensureReconcileTables(db) {
 async function insertCalendarOrderRow(env, db, { name, buyPrice, expectedSellPrice, link, orderDate, category, mvd, now }) {
   const packageId = await nextPackageId(env);
   const token = genToken();
-  const shipFee = detectShipFee(name);
+  const shipFee = await resolveShipFee(db, name);
   const profit = expectedSellPrice * 0.9 - buyPrice - shipFee;
   await db.execute({
     sql: `INSERT INTO items (
@@ -394,7 +394,7 @@ reconcileRoutes.post("/reconcile/sold", async (c) => {
   const shipFee =
     body.ship_fee !== undefined && body.ship_fee !== null && String(body.ship_fee).trim() !== ""
       ? Number(body.ship_fee)
-      : detectShipFee(String(item.name || ""));
+      : await resolveShipFee(db, String(item.name || ""));
   const buyPrice = Number(item.buy_price || 0);
   const profit = Math.round(soldPrice * 0.9 - buyPrice - (Number.isFinite(shipFee) ? shipFee : 0));
   const now = nowISO();

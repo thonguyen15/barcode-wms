@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireAuth, requireAdmin, requireSuperAdmin } from "../auth.mjs";
 import { batch, getDb } from "../db.mjs";
 import { detectCategory, loadCategories, nowISO, todayKey } from "../item_utils.mjs";
+import { loadShipFees, parseShipFees } from "../order_utils.mjs";
 import { sendTelegramMessage } from "../telegram.mjs";
 import { sendTelegramDocument } from "../tg_sync.mjs";
 
@@ -59,6 +60,25 @@ adminRoutes.post("/categories/reclassify", requireAuth, requireAdmin, async (c) 
       await batch(c.env, chunk);
     }
     return c.json({ ok: true, count: items.length });
+  } catch (err) {
+    return c.json({ error: err.message }, 500);
+  }
+});
+
+adminRoutes.get("/admin/ship-fees", requireAuth, requireAdmin, async (c) => {
+  const fees = await loadShipFees(getDb(c.env));
+  return c.json({ ok: true, fees });
+});
+
+adminRoutes.put("/admin/ship-fees", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const fees = parseShipFees(body.fees || body);
+  try {
+    await getDb(c.env).execute({
+      sql: "INSERT OR REPLACE INTO kv_store (key, value) VALUES ('ship_fees_json', ?)",
+      args: [JSON.stringify(fees)],
+    });
+    return c.json({ ok: true, fees });
   } catch (err) {
     return c.json({ error: err.message }, 500);
   }

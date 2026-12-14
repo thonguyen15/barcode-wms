@@ -1,12 +1,58 @@
+export const DEFAULT_SHIP_FEES = {
+  aw: 210,
+  ipad: 850,
+  macbook: 1000,
+  keyboard: 750,
+  pencil: 210,
+  else: 1000,
+};
+
+/** Parse stored JSON shipping fee map merged with defaults. */
+export function parseShipFees(raw) {
+  let obj = null;
+  if (raw && typeof raw === "object") obj = raw;
+  else if (typeof raw === "string" && raw.trim()) {
+    try {
+      obj = JSON.parse(raw);
+    } catch {}
+  }
+  const out = { ...DEFAULT_SHIP_FEES };
+  if (!obj) return out;
+  for (const k of Object.keys(DEFAULT_SHIP_FEES)) {
+    const v = Number(obj[k]);
+    if (Number.isFinite(v) && v >= 0) out[k] = Math.round(v);
+  }
+  return out;
+}
+
 /** Ship fee heuristics by product name keywords, JPY. */
-export function detectShipFee(name) {
-  const n = (name || "").toLowerCase();
-  if (n.includes("watch")) return 210;
-  if (n.includes("ipad")) return 780;
-  if (n.includes("pencil")) return 210;
-  if (n.includes("keyboard") || n.includes("magic keyboard")) return 780;
-  if (n.includes("macbook") || n.includes("mac mini") || n.includes("mac studio") || n.includes("imac")) return 1200;
-  return 1200;
+export function detectShipFee(name, fees = DEFAULT_SHIP_FEES) {
+  const f = parseShipFees(fees);
+  const n = String(name || "").normalize("NFKC").toLowerCase();
+  if (/pencil|ペンシル/.test(n)) return f.pencil;
+  if (/keyboard|キーボード|\bmk\b/.test(n)) return f.keyboard;
+  if (/apple\s*watch|アップルウォッチ|\bwatch\b|\baw\b/.test(n)) return f.aw;
+  if (/macbook|マックブック|\bmba\b|\bmbp\b/.test(n)) return f.macbook;
+  if (/ipad|アイパッド/.test(n)) return f.ipad;
+  return f.else;
+}
+
+/** Load configurable shipping fees from kv_store (fallback to defaults). */
+export async function loadShipFees(db) {
+  try {
+    const { rows } = await db.execute({
+      sql: "SELECT value FROM kv_store WHERE key = 'ship_fees_json' LIMIT 1",
+      args: [],
+    });
+    return parseShipFees(rows[0]?.value);
+  } catch {
+    return { ...DEFAULT_SHIP_FEES };
+  }
+}
+
+/** Resolve shipping fee for an item name using saved settings in kv_store. */
+export async function resolveShipFee(db, name) {
+  return detectShipFee(name, await loadShipFees(db));
 }
 
 function tokyoSvSeDate(d) {
