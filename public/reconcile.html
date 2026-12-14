@@ -764,6 +764,14 @@
           <a id="editOrderMvdTrackLink" href="#" target="_blank" style="display:none; font-size:11px; text-decoration:underline; color:#0071E3; white-space:nowrap; font-weight:700;">🔗 Theo dõi</a>
         </div>
       </div>
+      <div class="form-group" id="editOrderTrackingGroup" style="display:none; padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid var(--border)">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px">
+          <label style="margin:0; font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase">Trạng thái vận chuyển</label>
+          <button type="button" id="checkTrackingBtn" onclick="checkOrderTrackingNow()" style="padding:3px 9px; font-size:11px; font-weight:700; border-radius:7px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; cursor:pointer">🔄 Kiểm tra ngay</button>
+        </div>
+        <div id="editOrderTrackingStatus" style="font-size:13px; font-weight:700; color:#1d1d1f">Chưa có dữ liệu</div>
+        <div id="editOrderTrackingMeta" style="font-size:11px; color:var(--muted); margin-top:2px"></div>
+      </div>
       <div class="form-row-2">
         <div class="form-group">
           <label>Giá mua</label>
@@ -1175,6 +1183,11 @@
             }
           }
 
+          const trackingBadge = getTrackingStyle(o.tracking_status);
+          const trackingCardHtml = o.tracking_status
+            ? `<div style="color:${trackingBadge.color}; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc((o.tracking_carrier ? o.tracking_carrier + ': ' : '') + o.tracking_status)}">${trackingBadge.icon} ${esc(o.tracking_status)}</div>`
+            : "";
+
           // Generate card HTML
           dayHtml += `
             <div class="order-card ${statusClass} ${matchClass}" 
@@ -1192,6 +1205,7 @@
               </div>
               <div style="font-size:9px; color:var(--muted); margin-top:4px; padding-top:4px; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:1px">
                 <div>MVD: ${mvdHtml}</div>
+                ${trackingCardHtml}
               </div>
             </div>
           `;
@@ -1526,6 +1540,98 @@
       document.getElementById("arrivedItemModal").classList.remove("active");
     }
 
+    function getTrackingStyle(statusText) {
+      const s = String(statusText || "");
+      if (/配達完了|お届け済|投函完了|窓口でお渡し/.test(s)) {
+        return { icon: "✅", color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" };
+      }
+      if (/不在|持戻|持ち戻り|保管/.test(s)) {
+        return { icon: "⚠️", color: "#dc2626", bg: "#fef2f2", border: "#fca5a5" };
+      }
+      if (/配達中|持ち出し中|持出中/.test(s)) {
+        return { icon: "🚚", color: "#1d4ed8", bg: "#eff6ff", border: "#bfdbfe" };
+      }
+      return { icon: "📦", color: "#334155", bg: "#f8fafc", border: "#e2e8f0" };
+    }
+
+    function renderModalTrackingBox(carrier, statusText, updatedAt) {
+      const box = document.getElementById("editOrderTrackingGroup");
+      const statusEl = document.getElementById("editOrderTrackingStatus");
+      const metaEl = document.getElementById("editOrderTrackingMeta");
+      if (!box || !statusEl || !metaEl) return;
+      box.style.display = "block";
+      if (statusText) {
+        const st = getTrackingStyle(statusText);
+        box.style.background = st.bg;
+        box.style.borderColor = st.border;
+        statusEl.style.color = st.color;
+        statusEl.textContent = `${st.icon} ${statusText}`;
+        const parts = [];
+        if (carrier) parts.push(`Hãng: ${carrier}`);
+        if (updatedAt) {
+          try {
+            parts.push(`Cập nhật: ${new Date(updatedAt).toLocaleString("vi-VN")}`);
+          } catch (e) {
+            parts.push(`Cập nhật: ${updatedAt}`);
+          }
+        }
+        metaEl.textContent = parts.join(" • ");
+      } else {
+        box.style.background = "#f8fafc";
+        box.style.borderColor = "var(--border)";
+        statusEl.style.color = "#64748b";
+        statusEl.textContent = "Chưa có dữ liệu (cron tự check mỗi 15 phút hoặc bấm Kiểm tra ngay)";
+        metaEl.textContent = "";
+      }
+    }
+
+    async function checkOrderTrackingNow() {
+      const orderId = document.getElementById("editOrderId").value;
+      const mvd = document.getElementById("editOrderMvd").value.trim();
+      if (!orderId) return;
+      if (!mvd) {
+        showToast("❌ Vui lòng nhập mã vận đơn (MVD) trước", true);
+        return;
+      }
+      const btn = document.getElementById("checkTrackingBtn");
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang kiểm tra...";
+      try {
+        const r = await fetch(`/api/orders/${orderId}/check-tracking`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mvd }),
+        });
+        const data = await r.json();
+        if (!r.ok || !data.ok) {
+          showToast("❌ " + (data.error || "Không kiểm tra được vận đơn"), true);
+          return;
+        }
+        if (data.found) {
+          renderModalTrackingBox(data.carrier, data.statusText, data.tracking_updated_at);
+          ordersList.forEach(item => {
+            if (String(item.id) === String(orderId) || (item.mvd && item.mvd.trim() === mvd)) {
+              item.tracking_carrier = data.carrier;
+              item.tracking_status = data.statusText;
+              item.tracking_updated_at = data.tracking_updated_at;
+            }
+          });
+          renderCalendar();
+          showToast(`✅ ${data.carrier}: ${data.statusText}`);
+        } else {
+          renderModalTrackingBox("", "", "");
+          document.getElementById("editOrderTrackingStatus").textContent = "Chưa tìm thấy thông tin trên Yamato / JP Post / Sagawa";
+          showToast("ℹ️ Hãng chưa có dữ liệu cho mã vận đơn này");
+        }
+      } catch (e) {
+        showToast("❌ Lỗi kết nối khi kiểm tra vận đơn", true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+
     // Modal Control: Create / Edit Orders
     function openAddOrderModal(dateStr) {
       document.getElementById("modalTitle").textContent = "Thêm đơn mua hàng mới";
@@ -1534,6 +1640,7 @@
       document.getElementById("editOrderLink").value = "";
       document.getElementById("editOrderMvd").value = "";
       document.getElementById("editOrderMvdTrackLink").style.display = "none";
+      document.getElementById("editOrderTrackingGroup").style.display = "none";
       document.getElementById("editOrderBuyPrice").value = 0;
       document.getElementById("editOrderSoldPrice").value = 0;
       document.getElementById("editOrderShipFee").value = 0;
@@ -1567,6 +1674,8 @@
       } else {
         trackLinkEl.style.display = "none";
       }
+
+      renderModalTrackingBox(o.tracking_carrier, o.tracking_status, o.tracking_updated_at);
 
       document.getElementById("editOrderBuyPrice").value = o.buy_price || 0;
       document.getElementById("editOrderSoldPrice").value = o.sold_price || 0;

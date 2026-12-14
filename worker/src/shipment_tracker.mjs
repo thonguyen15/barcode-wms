@@ -3,7 +3,7 @@ import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { checkTrackingStatus, classifyShippingStage, isJapanQuietHour } from "./shipment_parsers.mjs";
 import { tgApiNoRetry } from "./telegram.mjs";
 
-const DEFAULT_DELIVERY_GROUP_ID = "-1003214257556";
+const DEFAULT_DELIVERY_GROUP_ID = "7818712996";
 const MAX_ORDERS_PER_RUN = 15;
 
 export {
@@ -121,4 +121,57 @@ export async function checkDeliveredShipments(
   }
   if (updates.length) await db.batch(updates);
   return { checked, changed: changedCount, delivered: deliveredCount };
+}
+
+/** Query carrier status on demand for one order, persist to DB, and return latest state. */
+export async function refreshOrderTracking(
+  env,
+  orderId,
+  mvdOverride = "",
+  { fetchImpl = fetch, nowMs = Date.now() } = {},
+) {
+  const db = getDb(env);
+  await ensureTrackingColumns(db);
+  const { rows } = await db.execute({
+    sql: "SELECT id, mvd, tracking_carrier, tracking_status, tracking_updated_at FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
+    args: [orderId],
+  });
+  const order = rows[0];
+  if (!order) return { ok: false, error: "Order not found", status: 404 };
+
+  const mvd = String(mvdOverride || order.mvd || "").trim();
+  if (!mvd) return { ok: false, error: "Chưa có mã vận đơn (MVD)", status: 400 };
+
+  const status = await checkTrackingStatus(mvd, { fetchImpl });
+  const checkedAt = new Date(nowMs).toISOString();
+  if (!status.found || !status.statusText) {
+    return {
+      ok: true,
+      found: false,
+      carrier: status.carrier || null,
+      statusText: "",
+      latestDate: "",
+      delivered: false,
+      tracking_updated_at: checkedAt,
+    };
+  }
+
+  await db.execute({
+    sql: `UPDATE items
+          SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?,
+              notified_delivered_at = CASE WHEN ? = 1 THEN COALESCE(notified_delivered_at, ?) ELSE notified_delivered_at END
+          WHERE is_order = 1 AND is_deleted = 0 AND (id = ? OR TRIM(mvd) = ?)`,
+    args: [status.carrier, status.statusText, checkedAt, status.delivered ? 1 : 0, checkedAt, order.id, mvd],
+  });
+
+  return {
+    ok: true,
+    found: true,
+    carrier: status.carrier,
+    statusText: status.statusText,
+    latestDate: status.latestDate,
+    delivered: Boolean(status.delivered),
+    stage: classifyShippingStage(status.statusText, status.delivered),
+    tracking_updated_at: checkedAt,
+  };
 }

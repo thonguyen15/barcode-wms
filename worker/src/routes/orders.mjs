@@ -3,6 +3,7 @@ import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
+import { refreshOrderTracking } from "../shipment_tracker.mjs";
 
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -199,6 +200,17 @@ export const orderRoutes = new Hono()
     } catch (e) {
       console.error("Unmerge failed:", e);
       return c.json({ error: e.message || "Unmerge failed" }, 500);
+    }
+  })
+  .post("/orders/:id/check-tracking", requireAuth, requireAdmin, async (c) => {
+    const id = c.req.param("id");
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const result = await refreshOrderTracking(c.env, id, body.mvd || "");
+      return c.json(result, result.status || 200);
+    } catch (e) {
+      console.error("Check tracking failed:", e);
+      return c.json({ ok: false, error: e.message || "Failed to check tracking" }, 500);
     }
   })
   .delete("/orders/:id", requireAuth, requireAdmin, async (c) => {
