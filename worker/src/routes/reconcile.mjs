@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getDb } from "../db.mjs";
-import { nowISO } from "../items_common.mjs";
+import { genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { detectShipFee, extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate } from "../order_utils.mjs";
 import {
   classifyProductCategory,
@@ -52,6 +52,21 @@ async function ensureReconcileTables(db) {
       args: [],
     },
   ]);
+}
+
+async function insertCalendarOrderRow(env, db, { name, buyPrice, expectedSellPrice, link, orderDate, category, mvd, now }) {
+  const packageId = await nextPackageId(env);
+  const token = genToken();
+  const shipFee = detectShipFee(name);
+  const profit = expectedSellPrice * 0.9 - buyPrice - shipFee;
+  await db.execute({
+    sql: `INSERT INTO items (
+      package_id, token, name, buy_price, sold_price, ship_fee, profit, link, is_order, order_date,
+      status, inventory_status, created_at, updated_at, is_deleted, created_by, category, mvd
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'ORDERED', 'UNKNOWN', ?, ?, 0, 'shortcut', ?, ?)`,
+    args: [packageId, token, name, buyPrice, expectedSellPrice, shipFee, profit, link, orderDate, now, now, category, mvd || ""],
+  });
+  return { packageId, token, shipFee, profit };
 }
 
 function isAuthorizedShortcut(c) {
@@ -124,6 +139,8 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
     const nextTitle = `${String(order.title || "")} + ${title}`.slice(0, 240);
     const nextCount = prevRows.length + cleanItems.length;
 
+    const itemLink = link || `https://jp.mercari.com/item/${mercariItemId}`;
+    const orderDateVal = String(order.order_date || orderDate);
     for (const it of cleanItems) {
       const category = classifyProductCategory(it.name);
       const sig = detectModelSignature(it.name);
@@ -132,6 +149,16 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
               (order_id, mercari_item_id, mvd, name, category, model_key, buy_price, expected_sell_price, reconcile_status, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
         args: [orderId, mercariItemId, existingMvd, it.name, category, sig.modelKey || null, it.buyPrice, it.expectedSellPrice, now, now],
+      });
+      await insertCalendarOrderRow(c.env, db, {
+        name: it.name,
+        buyPrice: it.buyPrice,
+        expectedSellPrice: it.expectedSellPrice,
+        link: itemLink,
+        orderDate: orderDateVal,
+        category,
+        mvd: existingMvd || "",
+        now,
       });
     }
 
@@ -162,6 +189,7 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
   const orderId = Number(rs.lastInsertRowid);
 
   const createdItems = [];
+  const itemLink = link || `https://jp.mercari.com/item/${mercariItemId}`;
   for (const it of cleanItems) {
     const category = classifyProductCategory(it.name);
     const sig = detectModelSignature(it.name);
@@ -171,8 +199,19 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
             VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
       args: [orderId, mercariItemId, it.name, category, sig.modelKey || null, it.buyPrice, it.expectedSellPrice, now, now],
     });
+    const cal = await insertCalendarOrderRow(c.env, db, {
+      name: it.name,
+      buyPrice: it.buyPrice,
+      expectedSellPrice: it.expectedSellPrice,
+      link: itemLink,
+      orderDate,
+      category,
+      mvd: "",
+      now,
+    });
     createdItems.push({
       id: Number(irs.lastInsertRowid),
+      package_id: cal.packageId,
       name: it.name,
       category,
       model_key: sig.modelKey || null,
@@ -218,6 +257,10 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
     {
       sql: "UPDATE purchase_order_items SET mvd = ?, updated_at = ? WHERE order_id = ?",
       args: [mvd, now, order.id],
+    },
+    {
+      sql: "UPDATE items SET mvd = ?, updated_at = ? WHERE is_order = 1 AND is_deleted = 0 AND LOWER(COALESCE(link, '')) LIKE ?",
+      args: [mvd, now, `%${String(order.mercari_item_id).toLowerCase()}%`],
     },
   ]);
 
