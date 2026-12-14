@@ -1,33 +1,48 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
-import { checkTrackingStatus, isJapanQuietHour } from "./shipment_parsers.mjs";
+import { checkTrackingStatus, classifyShippingStage, isJapanQuietHour } from "./shipment_parsers.mjs";
 import { tgApiNoRetry } from "./telegram.mjs";
 
 const DEFAULT_DELIVERY_GROUP_ID = "-1003214257556";
 const MAX_ORDERS_PER_RUN = 15;
 
-export { checkTrackingStatus, isJapanQuietHour, parseJapanPostHtml, parseTrackingInput, parseYamatoHtml } from "./shipment_parsers.mjs";
+export {
+  checkTrackingStatus,
+  classifyShippingStage,
+  isJapanQuietHour,
+  parseJapanPostHtml,
+  parseSagawaHtml,
+  parseTrackingInput,
+  parseYamatoHtml,
+} from "./shipment_parsers.mjs";
 
-async function ensureNotifiedColumn(db) {
-  try {
-    await db.execute("ALTER TABLE items ADD COLUMN notified_delivered_at TEXT");
-  } catch {}
+async function ensureTrackingColumns(db) {
+  for (const col of [
+    "notified_delivered_at TEXT",
+    "tracking_carrier TEXT",
+    "tracking_status TEXT",
+    "tracking_updated_at TEXT",
+  ]) {
+    try {
+      await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
+    } catch {}
+  }
 }
 
-/** Check active orders with tracking numbers and notify Telegram once delivered. */
+/** Check active orders across Yamato, JP Post, and Sagawa and notify Telegram on every status change. */
 export async function checkDeliveredShipments(
   env,
   hasBudget = () => true,
   { fetchImpl = fetch, nowMs = Date.now(), sendTelegram = tgApiNoRetry } = {},
 ) {
-  if (isJapanQuietHour(nowMs)) return { checked: 0, delivered: 0, skipped: "quiet_hour" };
-  if (!env.TELEGRAM_BOT_TOKEN) return { checked: 0, delivered: 0, skipped: "no_token" };
+  if (isJapanQuietHour(nowMs)) return { checked: 0, changed: 0, delivered: 0, skipped: "quiet_hour" };
+  if (!env.TELEGRAM_BOT_TOKEN) return { checked: 0, changed: 0, delivered: 0, skipped: "no_token" };
   const chatId = String(env.DELIVERY_GROUP_CHAT_ID || DEFAULT_DELIVERY_GROUP_ID);
   const db = getDb(env);
-  await ensureNotifiedColumn(db);
+  await ensureTrackingColumns(db);
 
   const { rows } = await db.execute({
-    sql: `SELECT id, package_id, name, mvd, link
+    sql: `SELECT id, package_id, name, mvd, link, tracking_carrier, tracking_status
           FROM items
           WHERE is_order = 1
             AND is_deleted = 0
@@ -40,29 +55,49 @@ export async function checkDeliveredShipments(
     args: [MAX_ORDERS_PER_RUN],
   });
 
+  const byMvd = new Map();
+  for (const r of rows) {
+    const mvd = String(r.mvd || "").trim();
+    if (!mvd) continue;
+    if (!byMvd.has(mvd)) byMvd.set(mvd, []);
+    byMvd.get(mvd).push(r);
+  }
+
   let checked = 0;
+  let changedCount = 0;
   let deliveredCount = 0;
   const updates = [];
-  const notifiedAt = new Date(nowMs).toISOString();
+  const checkedAt = new Date(nowMs).toISOString();
 
-  for (const order of rows) {
+  for (const [mvd, group] of byMvd.entries()) {
     if (!hasBudget()) break;
     checked += 1;
     let status;
     try {
-      status = await checkTrackingStatus(order.mvd, { fetchImpl });
+      status = await checkTrackingStatus(mvd, { fetchImpl });
     } catch {
       continue;
     }
-    if (!status.delivered) continue;
+    if (!status.found || !status.statusText) continue;
 
+    const prevStatus = String(group[0].tracking_status || "").trim();
+    if (status.statusText === prevStatus && !status.delivered) continue;
+
+    const stage = classifyShippingStage(status.statusText, status.delivered);
+    const titleList = group.map((o) => o.name || o.package_id || `#${o.id}`).join(" + ");
+    const transition = prevStatus && prevStatus !== status.statusText
+      ? `${escTg(prevStatus)} → <b>${escTg(status.statusText)}</b>`
+      : `<b>${escTg(status.statusText)}</b>`;
+    const header = status.delivered
+      ? `📦 <b>HÀNG ĐÃ GIAO TỚI (${escTg(status.carrier)})</b>`
+      : `${stage.icon} <b>CẬP NHẬT VẬN CHUYỂN — ${escTg(stage.label)} (${escTg(status.carrier)})</b>`;
     const lines = [
-      `📦 <b>HÀNG ĐÃ GIAO TỚI (${escTg(status.carrier)})</b>`,
-      `🏷 Tên: <b>${escTg(order.name || order.package_id || `#${order.id}`)}</b>`,
-      `🚚 MVD: <code>${escTg(order.mvd)}</code>`,
-      `✅ Trạng thái: ${escTg(status.statusText)}${status.latestDate ? ` (${escTg(status.latestDate)})` : ""}`,
+      header,
+      `🏷 Tên: <b>${escTg(titleList)}</b>`,
+      `🚚 MVD: <code>${escTg(mvd)}</code>`,
+      `🔄 Trạng thái: ${transition}${status.latestDate ? ` (${escTg(status.latestDate)})` : ""}`,
     ];
-    if (order.link) lines.push(`🔗 ${escTg(order.link)}`);
+    if (group[0].link) lines.push(`🔗 ${escTg(group[0].link)}`);
 
     const res = await sendTelegram(env, "sendMessage", {
       chat_id: chatId,
@@ -71,13 +106,19 @@ export async function checkDeliveredShipments(
       disable_web_page_preview: true,
     });
     if (res?.ok) {
-      deliveredCount += 1;
-      updates.push({
-        sql: "UPDATE items SET notified_delivered_at = ? WHERE id = ?",
-        args: [notifiedAt, order.id],
-      });
+      changedCount += 1;
+      if (status.delivered) deliveredCount += 1;
+      for (const order of group) {
+        updates.push({
+          sql: `UPDATE items
+                SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?,
+                    notified_delivered_at = CASE WHEN ? = 1 THEN ? ELSE notified_delivered_at END
+                WHERE id = ?`,
+          args: [status.carrier, status.statusText, checkedAt, status.delivered ? 1 : 0, checkedAt, order.id],
+        });
+      }
     }
   }
   if (updates.length) await db.batch(updates);
-  return { checked, delivered: deliveredCount };
+  return { checked, changed: changedCount, delivered: deliveredCount };
 }

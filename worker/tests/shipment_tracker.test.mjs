@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   parseJapanPostHtml,
   parseYamatoHtml,
+  parseSagawaHtml,
   parseTrackingInput,
+  classifyShippingStage,
   checkTrackingStatus,
   isJapanQuietHour,
   normalizeSellerInput,
@@ -85,4 +87,41 @@ test("normalizeSellerInput extracts IDs from raw values and Mercari profile URLs
   assert.equal(normalizeSellerInput("https://jp.mercari.com/shops/profile/abcShop_123"), "abcShop_123");
   assert.equal(normalizeSellerInput("558578894"), "558578894");
   assert.equal(normalizeSellerInput("not a valid url!!"), "");
+});
+
+test("parseSagawaHtml and checkTrackingStatus support Sagawa Express and classify stages", async () => {
+  const sagawaTransit = parseSagawaHtml(`
+    <span class="state">輸送中</span>
+    <table class="table_okurijo_detail2">
+      <tr><td>↓集荷</td><td>12/13 18:10</td><td>東京営業所</td></tr>
+      <tr><td>↓輸送中</td><td>12/14 06:20</td><td>神奈川中継センター</td></tr>
+    </table>
+  `);
+  assert.equal(sagawaTransit.found, true);
+  assert.equal(sagawaTransit.delivered, false);
+  assert.equal(sagawaTransit.statusText, "輸送中");
+  assert.equal(sagawaTransit.latestDate, "12/14 06:20");
+  assert.equal(classifyShippingStage(sagawaTransit.statusText, sagawaTransit.delivered).stage, "in_transit");
+
+  const sagawaDone = parseSagawaHtml(`<span class="state">配達完了</span>`);
+  assert.equal(sagawaDone.found, true);
+  assert.equal(sagawaDone.delivered, true);
+  assert.equal(classifyShippingStage("ご不在", false).stage, "absent");
+  assert.equal(classifyShippingStage("配達中", false).stage, "out_for_delivery");
+
+  assert.equal(
+    parseTrackingInput("https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=401234567890").carrierHint,
+    "sagawa",
+  );
+
+  const fallbackRes = await checkTrackingStatus("401234567890", {
+    fetchImpl: async (url) => {
+      if (url.includes("japanpost")) return { ok: true, text: async () => "お問い合わせ番号が見つかりません" };
+      if (url.includes("kuronekoyamato")) return { ok: true, text: async () => "伝票番号未登録" };
+      return { ok: true, text: async () => `<span class="state">配達中</span>` };
+    },
+  });
+  assert.equal(fallbackRes.carrier, "Sagawa");
+  assert.equal(fallbackRes.found, true);
+  assert.equal(fallbackRes.statusText, "配達中");
 });
