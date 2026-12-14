@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { parseAndNormalizeDate } from "../src/order_utils.mjs";
 import {
   allocateBuyPrices,
   classifyProductCategory,
@@ -81,4 +82,12 @@ test("matchArrivedItems handles 1-item direct match, 3-item multi-category match
   );
   assert.equal(comboIdenticalNeedsReview.matches.length, 2);
   assert.equal(comboIdenticalNeedsReview.matches[0].status, "NEEDS_REVIEW");
+});
+
+test("parseAndNormalizeDate keeps naive Shortcut Current Date on the same day without +9h rollover", () => {
+  assert.equal(parseAndNormalizeDate("14 Dec 2026 at 17:50"), "2026-12-14");
+  assert.equal(parseAndNormalizeDate("Dec 14, 2026 at 19:50"), "2026-12-14");
+  assert.equal(parseAndNormalizeDate("2026-12-14 18:30"), "2026-12-14");
+  assert.equal(parseAndNormalizeDate("14/12/2026 21:00"), "2026-12-14");
+  assert.equal(parseAndNormalizeDate("2026-12-14T10:50:00Z"), "2026-12-14");
 });

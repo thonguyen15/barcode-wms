@@ -13,25 +13,32 @@ function tokyoSvSeDate(d) {
   return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 }
 
-/** Normalize any date-ish input to a YYYY-MM-DD Tokyo-local calendar day. */
+const HAS_TZ_RE = /(?:Z|[+-]\d{2}:?\d{2}|\b(?:GMT|UTC|JST|ICT)\b)\s*$/i;
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+/** Normalize any date-ish input to a YYYY-MM-DD calendar day without double-shifting naive local times. */
 export function parseAndNormalizeDate(input) {
   const fallback = tokyoSvSeDate(new Date());
   if (!input) return fallback;
 
-  const cleaned = String(input).trim().replace(/\bat\b/gi, " ");
-  let parsed = new Date(cleaned);
+  const cleaned = String(input).trim().replace(/\bat\b/gi, " ").replace(/\s+/g, " ");
+  if (HAS_TZ_RE.test(cleaned)) {
+    const withTz = new Date(cleaned);
+    return isNaN(withTz.getTime()) ? fallback : tokyoSvSeDate(withTz);
+  }
 
-  if (isNaN(parsed.getTime())) {
-    const m = cleaned.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-    if (m) parsed = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-  }
-  if (isNaN(parsed.getTime())) {
-    const m = cleaned.match(/(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
-    if (m) parsed = new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
-  }
+  const ymd = cleaned.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (ymd) return `${ymd[1]}-${pad2(ymd[2])}-${pad2(ymd[3])}`;
+
+  const dmy = cleaned.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+  if (dmy) return `${dmy[3]}-${pad2(dmy[2])}-${pad2(dmy[1])}`;
+
+  const parsed = new Date(cleaned);
   if (isNaN(parsed.getTime())) return fallback;
-
-  return tokyoSvSeDate(parsed);
+  return `${parsed.getFullYear()}-${pad2(parsed.getMonth() + 1)}-${pad2(parsed.getDate())}`;
 }
 
 /** Extract product codes like m52146527465 / z123456789 from a code or URL. */
