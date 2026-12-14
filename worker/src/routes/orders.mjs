@@ -104,38 +104,63 @@ export const orderRoutes = new Hono()
       if (!order) return c.json({ error: "Calendar order not found" }, 404);
       if (order.status !== "ORDERED") return c.json({ error: "Calendar order is already merged" }, 400);
       if (!arrived) return c.json({ error: "Arrived physical item not found" }, 404);
-      if (arrived.merged_from_id) return c.json({ error: "Arrived physical item is already merged" }, 400);
+      if (arrived.merged_from_id && Number(arrived.merged_from_id) !== Number(order.id)) {
+        return c.json({ error: "Arrived physical item is already merged" }, 400);
+      }
 
       const t = nowISO();
       const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
+      const mergedName = arrived.name || order.name;
+      const mergedCategory = arrived.category || (await detectCategory(c.env, mergedName));
+      const actor = c.get("user") || "admin";
 
-      await db.execute({
-        sql: `
-          UPDATE items
-          SET
-            name = ?,
-            mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
-            serial_raw = ?,
-            serial_clean = ?,
-            condition = ?,
-            battery = ?,
-            coverage = ?,
-            note = ?,
-            status = 'CREATED',
-            inventory_status = ?,
-            category = ?,
-            profit = ?,
-            merged_from_id = ?,
-            is_order = 0,
-            updated_at = ?
-          WHERE id = ?
-        `,
-        args: [
-          order.name, arrived.mvd, arrived.serial_raw, arrived.serial_clean,
-          arrived.condition, arrived.battery, arrived.coverage, arrived.note,
-          arrived.inventory_status, arrived.category, profit, order.id, t, arrived.id,
-        ],
-      });
+      await db.batch([
+        {
+          sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ?, merged_from_id = NULL WHERE id = ?",
+          args: [t, actor, arrived.id],
+        },
+        {
+          sql: `
+            UPDATE items
+            SET
+              name = ?,
+              mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
+              serial_raw = ?,
+              serial_clean = ?,
+              condition = ?,
+              battery = ?,
+              coverage = ?,
+              note = ?,
+              status = 'CREATED',
+              inventory_status = ?,
+              category = ?,
+              profit = ?,
+              merged_from_id = ?,
+              updated_at = ?
+            WHERE id = ?
+          `,
+          args: [
+            mergedName,
+            arrived.mvd,
+            arrived.serial_raw,
+            arrived.serial_clean,
+            arrived.condition,
+            arrived.battery,
+            arrived.coverage,
+            arrived.note,
+            arrived.inventory_status || "UNKNOWN",
+            mergedCategory,
+            profit,
+            arrived.id,
+            t,
+            order.id,
+          ],
+        },
+        {
+          sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'CREATED', ?, ?)",
+          args: [order.id, order.status, actor, t],
+        },
+      ]);
 
       return c.json({ ok: true, merged_order_id: order.id });
     } catch (e) {
@@ -167,34 +192,34 @@ export const orderRoutes = new Hono()
       });
       const physicalItem = physicalRows[0];
 
+      const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
+      const stmts = [
+        {
+          sql: `
+            UPDATE items
+            SET
+              serial_raw = NULL,
+              serial_clean = NULL,
+              condition = NULL,
+              battery = NULL,
+              coverage = NULL,
+              note = 'no',
+              status = 'ORDERED',
+              profit = ?,
+              merged_from_id = NULL,
+              updated_at = ?
+            WHERE id = ?
+          `,
+          args: [profit, t, order.id],
+        },
+      ];
       if (physicalItem) {
-        await db.execute({
+        stmts.push({
           sql: "UPDATE items SET is_deleted = 0, deleted_at = NULL, deleted_by = NULL, status = 'CREATED' WHERE id = ?",
           args: [physicalItem.id],
         });
       }
-
-      const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0);
-
-      await db.execute({
-        sql: `
-          UPDATE items
-          SET
-            serial_raw = NULL,
-            serial_clean = NULL,
-            condition = NULL,
-            battery = NULL,
-            coverage = NULL,
-            note = 'no',
-            status = 'ORDERED',
-            ship_fee = 0,
-            profit = ?,
-            merged_from_id = NULL,
-            updated_at = ?
-          WHERE id = ?
-        `,
-        args: [profit, t, order.id],
-      });
+      await db.batch(stmts);
 
       return c.json({ ok: true, unmerged_order_id: order.id });
     } catch (e) {
