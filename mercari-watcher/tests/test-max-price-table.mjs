@@ -313,4 +313,15 @@ test("Apple A-numbers and JP J/A part numbers identify models, GB, Cellular, and
   });
   assert.equal(codeConflict.matched, true);
   assert.match(codeConflict.reason, /^conflict:model_code:ipad-10_vs_A2602/);
+
+  for (const r of table.rows) {
+    if (r.id === "aw-se-3") r.maxPrice = 32000;
+  }
+  const gluedPlusTitle = evaluateMaxPriceTable({
+    name: "Apple Watch SE3+スポーツバンドステンレススチールピン",
+    price: 40000,
+    tableRaw: table,
+  });
+  assert.equal(gluedPlusTitle.matched, false);
+  assert.equal(gluedPlusTitle.row.id, "aw-se-3");
 });
