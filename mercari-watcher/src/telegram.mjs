@@ -30,6 +30,28 @@ export function createTelegram(token, { fetchImpl = fetch } = {}) {
   }
 
   async function sendPhoto(payload) {
+    if (payload?.photo && payload.photo.bytes instanceof Uint8Array) {
+      const form = new FormData();
+      form.append("chat_id", String(payload.chat_id));
+      const blob = new Blob([payload.photo.bytes], { type: payload.photo.contentType || "image/jpeg" });
+      form.append("photo", blob, payload.photo.filename || "item.jpg");
+      if (payload.caption) form.append("caption", String(payload.caption));
+      if (payload.parse_mode) form.append("parse_mode", String(payload.parse_mode));
+      if (payload.reply_markup) form.append("reply_markup", JSON.stringify(payload.reply_markup));
+      const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendPhoto`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await res.text();
+      let body = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = { ok: false, description: text.slice(0, 200) };
+      }
+      return { status: res.status, ...body };
+    }
     return apiCall("sendPhoto", payload);
   }
 
@@ -55,7 +77,25 @@ export function createTelegram(token, { fetchImpl = fetch } = {}) {
   };
 }
 
-export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, plain = false, chatId }) {
+/** Prefetch a thumbnail image into memory for direct multipart upload to Telegram. */
+export async function prefetchPhoto(url, { fetchImpl = fetch, timeoutMs = 800 } = {}) {
+  const target = String(url || "").trim();
+  if (!/^https?:\/\//i.test(target)) return null;
+  try {
+    const res = await fetchImpl(target, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const contentType = String(res.headers?.get?.("content-type") || "image/jpeg").split(";")[0].trim();
+    if (!contentType.startsWith("image/")) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf || buf.byteLength === 0 || buf.byteLength > 2_000_000) return null;
+    const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+    return { bytes: new Uint8Array(buf), contentType, filename: `item.${ext}` };
+  } catch {
+    return null;
+  }
+}
+
+export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, photoBuffer, plain = false, chatId }) {
   if (!chatId) return { ok: false, mode: "failed", description: "alert_chat_id is not set" };
   const parseMode = plain ? undefined : "HTML";
   const base = {
@@ -65,6 +105,16 @@ export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, pla
     link_preview_options: { is_disabled: true },
   };
   const markup = keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {};
+  if (photoBuffer && photoBuffer.bytes instanceof Uint8Array) {
+    const photo = await telegram.sendPhoto({
+      chat_id: chatId,
+      photo: photoBuffer,
+      caption: text.slice(0, 1024),
+      parse_mode: parseMode,
+      ...markup,
+    });
+    if (photo.ok) return { ok: true, mode: "photo", messageId: photo.result?.message_id ?? null };
+  }
   if (photoUrl) {
     const photo = await telegram.sendPhoto({
       chat_id: chatId,

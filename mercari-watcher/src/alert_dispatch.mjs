@@ -1,7 +1,7 @@
 import { matchesDescriptionFilter, parseMinBattery, shortenTitle } from "./description_filter.mjs";
 import { summarizeDescription as defaultSummarizeDescription } from "./groq_summarizer.mjs";
 import { detectProductInfoConflict, evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
-import { sendAlertMessage, updateAlertMessage } from "./telegram.mjs";
+import { prefetchPhoto as defaultPrefetchPhoto, sendAlertMessage, updateAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
 const WATCH_FILTER_TTL_MS = 10000;
@@ -23,6 +23,7 @@ export function createAlertDispatcher({
   vipSellers,
   fetchItemDetail,
   summarizeDescription = defaultSummarizeDescription,
+  prefetchPhoto = defaultPrefetchPhoto,
   log = () => {},
 }) {
   let watchFilterCache = new Map();
@@ -73,6 +74,7 @@ export function createAlertDispatcher({
       titleAbbreviations,
       countryCode,
       needDetail,
+      prefetchThumbnail = false,
     },
   ) {
     const sellerId = String(item?.sellerId || item?.shopId || "").trim();
@@ -96,6 +98,11 @@ export function createAlertDispatcher({
     }
     let description = item.description || "";
     let attributes = Array.isArray(item.attributes) ? item.attributes : [];
+    const thumbUrl = Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : "";
+    const photoPromise =
+      prefetchThumbnail && thumbUrl
+        ? Promise.resolve(prefetchPhoto(thumbUrl)).catch(() => null)
+        : Promise.resolve(null);
     if (!description && item.id && needDetail) {
       try {
         const detail = await fetchItemDetail(item.id, { countryCode });
@@ -164,7 +171,8 @@ export function createAlertDispatcher({
       }
     }
     const isVip = Boolean(item.isVip || (sellerId && vipSellers.has(sellerId)));
-    return { filtered: false, item: { ...item, description, attributes, isVip } };
+    const photoBuffer = await photoPromise;
+    return { filtered: false, item: { ...item, description, attributes, isVip, photoBuffer } };
   }
 
   async function alert(watch, items) {
@@ -198,6 +206,7 @@ export function createAlertDispatcher({
           titleAbbreviations,
           countryCode,
           needDetail,
+          prefetchThumbnail: items.length === 1,
         }),
       ),
     );
@@ -222,6 +231,7 @@ export function createAlertDispatcher({
         text: formatAlert(singleItem, watch.name, { defectsText, isVip: singleItem.isVip, titleAbbreviations }),
         keyboard: blockSellerKeyboard(singleItem, { isVip: singleItem.isVip }),
         photoUrl: Array.isArray(singleItem.thumbnails) && singleItem.thumbnails.length ? singleItem.thumbnails[0] : undefined,
+        photoBuffer: singleItem.photoBuffer || undefined,
       };
     }
     const recipients = alertRecipients();
