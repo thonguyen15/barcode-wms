@@ -3,6 +3,7 @@ import { getDb } from "../db.mjs";
 import { escapeTelegramHtml as escTg } from "../format_utils.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
+import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
@@ -289,54 +290,66 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
     const extractedCode = extractProductCode(rawCodeInput) || extractProductCode(link);
 
     const db = getDb(c.env);
-    let order = null;
+    await ensureTrackingColumns(db);
+    let matchedOrders = [];
     if (order_id) {
       const { rows } = await db.execute({
         sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND id = ? LIMIT 1",
         args: [order_id],
       });
-      order = rows[0] || null;
+      matchedOrders = rows;
     } else if (token) {
       const { rows } = await db.execute({
         sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND token = ? LIMIT 1",
         args: [token],
       });
-      order = rows[0] || null;
+      matchedOrders = rows;
     } else if (rawCodeInput || link) {
-      if (link && String(link).trim()) {
+      if (extractedCode) {
         const { rows } = await db.execute({
-          sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND link = ? ORDER BY created_at DESC LIMIT 1",
-          args: [String(link).trim()],
-        });
-        order = rows[0] || null;
-      }
-      if (!order && extractedCode) {
-        const { rows } = await db.execute({
-          sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND LOWER(link) LIKE ? ORDER BY created_at DESC",
+          sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND LOWER(COALESCE(link, '')) LIKE ? ORDER BY created_at DESC",
           args: [`%${extractedCode}%`],
         });
-        order = rows.find((r) => extractProductCode(r.link) === extractedCode) || null;
+        matchedOrders = rows.filter((r) => extractProductCode(r.link) === extractedCode);
       }
-      if (!order && rawCodeInput) {
+      if (!matchedOrders.length && link && String(link).trim()) {
         const { rows } = await db.execute({
-          sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND LOWER(link) LIKE ? ORDER BY created_at DESC LIMIT 1",
+          sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND link = ? ORDER BY created_at DESC",
+          args: [String(link).trim()],
+        });
+        matchedOrders = rows;
+      }
+      if (!matchedOrders.length && rawCodeInput) {
+        const { rows } = await db.execute({
+          sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND LOWER(COALESCE(link, '')) LIKE ? ORDER BY created_at DESC",
           args: [`%${rawCodeInput.toLowerCase()}%`],
         });
-        order = rows[0] || null;
+        matchedOrders = rows;
       }
     } else if (name) {
       const { rows } = await db.execute({
         sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND name = ? ORDER BY created_at DESC LIMIT 1",
         args: [name],
       });
-      order = rows[0] || null;
+      matchedOrders = rows;
     } else {
       const { rows } = await db.execute(
         "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND (mvd IS NULL OR mvd = '') ORDER BY created_at DESC LIMIT 1",
       );
-      order = rows[0] || null;
+      if (rows[0]) {
+        const fallbackCode = extractProductCode(rows[0].link);
+        if (fallbackCode) {
+          const sib = await db.execute({
+            sql: "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND (mvd IS NULL OR mvd = '') AND LOWER(COALESCE(link, '')) LIKE ?",
+            args: [`%${fallbackCode}%`],
+          });
+          matchedOrders = sib.rows.filter((r) => extractProductCode(r.link) === fallbackCode);
+        }
+        if (!matchedOrders.length) matchedOrders = rows;
+      }
     }
 
+    const order = matchedOrders[0] || null;
     if (!order) {
       return c.json(
         { error: extractedCode ? `Order not found for product code: ${extractedCode}` : "Order not found" },
@@ -344,39 +357,58 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
       );
     }
 
-    const existingMvd = String(order.mvd ?? "").trim();
-    if (existingMvd) {
+    const allSameMvd = matchedOrders.every((o) => String(o.mvd ?? "").trim() === updated_mvd);
+    if (allSameMvd) {
       return c.json({
         ok: true,
         already_updated: true,
-        message: `Đơn hàng đã được cập nhật MVD trước đó: ${existingMvd}`,
+        updated_count: 0,
+        message: `Đơn hàng đã có sẵn MVD này: ${updated_mvd}`,
         order_id: order.id,
         package_id: order.package_id,
         name: order.name,
         product_code: extractedCode || extractProductCode(order.link),
-        mvd: existingMvd,
+        mvd: updated_mvd,
       });
     }
 
-    const updated_ship_fee = ship_fee !== null ? ship_fee : order.ship_fee || (await resolveShipFee(db, order.name));
-    const updated_profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - updated_ship_fee;
     const t = nowISO();
-
-    await db.execute({
-      sql: "UPDATE items SET mvd = ?, ship_fee = ?, profit = ?, updated_at = ? WHERE id = ?",
-      args: [updated_mvd, updated_ship_fee, updated_profit, t, order.id],
+    const stmts = [];
+    let firstProfit = 0;
+    const hadPrevMvd = matchedOrders.some((o) => {
+      const prev = String(o.mvd ?? "").trim();
+      return Boolean(prev && prev !== updated_mvd);
     });
+    for (let i = 0; i < matchedOrders.length; i++) {
+      const item = matchedOrders[i];
+      const nextShipFee = ship_fee !== null ? ship_fee : item.ship_fee || (await resolveShipFee(db, item.name));
+      const nextProfit = (item.sold_price || 0) * 0.9 - (item.buy_price || 0) - nextShipFee;
+      if (i === 0) firstProfit = nextProfit;
+      stmts.push({
+        sql: `UPDATE items
+              SET mvd = ?, ship_fee = ?, profit = ?, updated_at = ?,
+                  tracking_carrier = NULL, tracking_status = NULL, tracking_notified_status = NULL,
+                  tracking_updated_at = NULL, tracking_checked_at = NULL, notified_delivered_at = NULL
+              WHERE id = ?`,
+        args: [updated_mvd, nextShipFee, nextProfit, t, item.id],
+      });
+    }
+    await db.batch(stmts);
 
     return c.json({
       ok: true,
       already_updated: false,
-      message: `Đã cập nhật MVD thành công: ${updated_mvd}`,
+      overwritten: hadPrevMvd,
+      updated_count: matchedOrders.length,
+      message: hadPrevMvd
+        ? `Đã ghi đè MVD mới (${matchedOrders.length} món): ${updated_mvd}`
+        : `Đã cập nhật MVD thành công (${matchedOrders.length} món): ${updated_mvd}`,
       order_id: order.id,
       package_id: order.package_id,
-      name: order.name,
+      name: matchedOrders.map((o) => o.name).join(" + "),
       product_code: extractedCode || extractProductCode(order.link),
       mvd: updated_mvd,
-      profit: updated_profit,
+      profit: firstProfit,
     });
   } catch (e) {
     console.error("Update shipment API failed:", e);

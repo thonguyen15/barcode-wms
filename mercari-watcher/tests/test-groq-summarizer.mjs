@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeDescription, suggestExcludeKeywords } from "../src/groq_summarizer.mjs";
+import { resetModelCooldowns, summarizeDescription, suggestExcludeKeywords } from "../src/groq_summarizer.mjs";
 import { formatAlert } from "../src/commands.mjs";
 
 test("summarizeDescription returns concise Vietnamese summary from Groq response", async () => {
@@ -192,4 +192,46 @@ test("suggestExcludeKeywords parses Groq JSON and filters out generic brand/mode
     unrelatedSpecificVsGeneric.map((r) => r.keyword),
     ["トートバッグ"],
   );
+});
+
+test("summarizeDescription rotates Groq models on 429 and falls back to Gemini when Groq exhausted", async () => {
+  resetModelCooldowns();
+  const triedModels = [];
+  const rotated = await summarizeDescription({
+    apiKey: "gsk_test_12345678901234567890",
+    description: "数回使用のみの美品です。箱・充電ケーブル・純正バンド付き。",
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      triedModels.push(body.model);
+      if (body.model === "openai/gpt-oss-20b") {
+        return { ok: false, status: 429, headers: new Headers({ "retry-after": "60" }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: "Đẹp, đủ hộp và phụ kiện." } }] }),
+      };
+    },
+  });
+  assert.equal(rotated, "Đẹp, đủ hộp và phụ kiện.");
+  assert.deepEqual(triedModels, ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
+
+  resetModelCooldowns();
+  const gemOut = await summarizeDescription({
+    apiKey: "gsk_test_12345678901234567890",
+    geminiApiKey: "AIza_test_key",
+    description: "数回使用のみの美品です。箱・充電ケーブル・純正バンド付き。",
+    fetchImpl: async (url) => {
+      if (String(url).includes("api.groq.com")) {
+        return { ok: false, status: 429, headers: new Headers() };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "Tóm tắt từ Gemini dự phòng." }] } }],
+        }),
+      };
+    },
+  });
+  assert.equal(gemOut, "Tóm tắt từ Gemini dự phòng.");
+  resetModelCooldowns();
 });

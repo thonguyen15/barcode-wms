@@ -3,7 +3,7 @@ import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
-import { refreshOrderTracking } from "../shipment_tracker.mjs";
+import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
 
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -225,6 +225,68 @@ export const orderRoutes = new Hono()
     } catch (e) {
       console.error("Unmerge failed:", e);
       return c.json({ error: e.message || "Unmerge failed" }, 500);
+    }
+  })
+  .put("/orders/:id", requireAuth, requireAdmin, async (c) => {
+    const id = c.req.param("id");
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const db = getDb(c.env);
+      await ensureTrackingColumns(db);
+      const { rows } = await db.execute({
+        sql: "SELECT * FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
+        args: [id],
+      });
+      const order = rows[0];
+      if (!order) return c.json({ error: "Order not found" }, 404);
+
+      const num = (v, fallback) => {
+        if (v === undefined || v === null || String(v).trim() === "") return fallback;
+        const n = parseFloat(v);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const name = body.name !== undefined ? String(body.name).trim() : order.name;
+      const link = body.link !== undefined ? String(body.link).trim() : order.link;
+      const buyPrice = num(body.buy_price, order.buy_price || 0);
+      const soldPrice = num(body.sold_price, order.sold_price || 0);
+      const shipFee = num(body.ship_fee, order.ship_fee || 0);
+      const note = body.note !== undefined ? String(body.note).trim() : order.note;
+      const orderDate = body.order_date !== undefined ? parseAndNormalizeDate(body.order_date) : order.order_date;
+      const status = body.status !== undefined ? String(body.status).trim() : order.status;
+      const mvd = body.mvd !== undefined ? String(body.mvd).trim() : String(order.mvd || "");
+      const mvdChanged = mvd !== String(order.mvd || "").trim();
+      const profit = soldPrice * 0.9 - buyPrice - shipFee;
+      const t = nowISO();
+
+      const stmts = [
+        {
+          sql: `UPDATE items
+                SET name = ?, link = ?, buy_price = ?, sold_price = ?, ship_fee = ?, profit = ?,
+                    note = ?, order_date = ?, status = ?, mvd = ?, updated_at = ?
+                WHERE id = ?`,
+          args: [name, link, buyPrice, soldPrice, shipFee, profit, note, orderDate, status, mvd, t, id],
+        },
+      ];
+      if (mvdChanged) {
+        stmts.push({
+          sql: `UPDATE items
+                SET tracking_carrier = NULL, tracking_status = NULL, tracking_notified_status = NULL,
+                    tracking_updated_at = NULL, tracking_checked_at = NULL, notified_delivered_at = NULL
+                WHERE id = ?`,
+          args: [id],
+        });
+      }
+      if (status !== order.status) {
+        stmts.push({
+          sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
+          args: [id, order.status, status, c.get("user") || "admin", t],
+        });
+      }
+      await db.batch(stmts);
+      return c.json({ ok: true, mvd_changed: mvdChanged });
+    } catch (e) {
+      console.error("Update order failed:", e);
+      return c.json({ error: e.message || "Failed to update order" }, 500);
     }
   })
   .post("/orders/:id/check-tracking", requireAuth, requireAdmin, async (c) => {

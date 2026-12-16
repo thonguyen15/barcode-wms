@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTelegram, prefetchPhoto, sendAlertMessage } from "../src/telegram.mjs";
+import { clipHtmlCaption, createTelegram, prefetchPhoto, sendAlertMessage } from "../src/telegram.mjs";
 
 test("prefetchPhoto downloads image bytes and rejects non-image responses", async () => {
   const sample = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
@@ -67,4 +67,12 @@ test("sendAlertMessage uses photoBuffer first and falls back to photoUrl on fail
   assert.equal(calls.length, 2);
   assert.ok(calls[0].bytes instanceof Uint8Array);
   assert.equal(calls[1], "https://static.mercdn.net/m1.jpg");
+});
+
+test("clipHtmlCaption preserves valid HTML tags and strips partial entities within maxLen", () => {
+  const longHtml = `<b>¥50,000</b> | <code>${"A".repeat(980)}&amp;B</code>`;
+  const clipped = clipHtmlCaption(longHtml, 1000);
+  assert.ok(clipped.length <= 1000);
+  assert.ok(clipped.endsWith("</code>"));
+  assert.doesNotMatch(clipped, /&[a-z]{1,3}…/i);
 });

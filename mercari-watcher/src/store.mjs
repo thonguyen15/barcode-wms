@@ -296,7 +296,7 @@ export function createStore(client) {
           sql: `SELECT id, package_id, name, serial_clean, inventory_status
                 FROM items
                 WHERE is_deleted = 0
-                  AND COALESCE(is_order, 0) = 0
+                  AND (COALESCE(is_order, 0) = 0 OR COALESCE(status, '') != 'ORDERED')
                   AND (UPPER(COALESCE(serial_clean, '')) IN (${placeholders})
                        OR UPPER(COALESCE(package_id, '')) IN (${placeholders}))`,
           args: [...chunk, ...chunk],

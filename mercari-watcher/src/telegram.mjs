@@ -95,9 +95,35 @@ export async function prefetchPhoto(url, { fetchImpl = fetch, timeoutMs = 800 } 
   }
 }
 
+/** Safely truncate a Telegram HTML caption without splitting entities or leaving unclosed tags. */
+export function clipHtmlCaption(html, maxLen = 1024) {
+  const src = String(html || "");
+  if (src.length <= maxLen) return src;
+  let cut = maxLen - 1;
+  while (cut > 0) {
+    let part = src.slice(0, cut).replace(/<[^>]*$/, "").replace(/&[A-Za-z0-9#]*$/, "");
+    const stack = [];
+    for (const m of part.matchAll(/<\/?([a-zA-Z0-9]+)(?:\s[^>]*)?>/g)) {
+      const tag = m[1].toLowerCase();
+      if (m[0].startsWith("</")) {
+        const idx = stack.lastIndexOf(tag);
+        if (idx !== -1) stack.splice(idx, 1);
+      } else if (!m[0].endsWith("/>")) {
+        stack.push(tag);
+      }
+    }
+    const closing = stack.reverse().map((t) => `</${t}>`).join("");
+    const candidate = `${part}…${closing}`;
+    if (candidate.length <= maxLen) return candidate;
+    cut -= Math.max(8, candidate.length - maxLen);
+  }
+  return src.slice(0, maxLen).replace(/[<>&]/g, "");
+}
+
 export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, photoBuffer, plain = false, chatId }) {
   if (!chatId) return { ok: false, mode: "failed", description: "alert_chat_id is not set" };
   const parseMode = plain ? undefined : "HTML";
+  const safeCaption = plain ? String(text || "").slice(0, 1024) : clipHtmlCaption(text, 1024);
   const base = {
     chat_id: chatId,
     text,
@@ -109,7 +135,7 @@ export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, pho
     const photo = await telegram.sendPhoto({
       chat_id: chatId,
       photo: photoBuffer,
-      caption: text.slice(0, 1024),
+      caption: safeCaption,
       parse_mode: parseMode,
       ...markup,
     });
@@ -119,7 +145,7 @@ export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, pho
     const photo = await telegram.sendPhoto({
       chat_id: chatId,
       photo: photoUrl,
-      caption: text.slice(0, 1024),
+      caption: safeCaption,
       parse_mode: parseMode,
       ...markup,
     });
@@ -141,7 +167,7 @@ export async function updateAlertMessage(telegram, { chatId, messageId, mode, te
     return telegram.editMessageCaption({
       chat_id: chatId,
       message_id: messageId,
-      caption: text.slice(0, 1024),
+      caption: clipHtmlCaption(text, 1024),
       parse_mode: "HTML",
       ...markup,
     });

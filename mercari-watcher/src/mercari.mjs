@@ -66,12 +66,12 @@ export function rotateSessionIfNeeded(nowMs = Date.now()) {
   }
 }
 
-export function buildSearchBody(condition, { pageSize = 60 } = {}) {
+export function buildSearchBody(condition, { pageSize = 60, pageToken = "" } = {}) {
   return JSON.stringify({
     userId: "",
     config: { responseToggles: ["QUERY_SUGGESTION_WEB_1"] },
     pageSize,
-    pageToken: "",
+    pageToken: String(pageToken || ""),
     searchSessionId,
     source: "BaseSerp",
     indexRouting: "INDEX_ROUTING_UNSPECIFIED",
@@ -98,7 +98,10 @@ export function buildSearchBody(condition, { pageSize = 60 } = {}) {
   });
 }
 
-export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetch, countryCode, includeAuctions = false } = {}) {
+export async function searchMercari(
+  condition,
+  { pageSize = 60, pageToken = "", fetchImpl = fetch, countryCode, includeAuctions = false } = {},
+) {
   rotateSessionIfNeeded();
   const nowMs = Date.now();
   const dpop = await buildDpopProof(SEARCH_URL, "POST", nowMs);
@@ -118,7 +121,7 @@ export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetc
   const res = await fetchImpl(SEARCH_URL, {
     method: "POST",
     headers,
-    body: buildSearchBody(condition, { pageSize }),
+    body: buildSearchBody(condition, { pageSize, pageToken }),
     signal: AbortSignal.timeout(10000),
   });
   captureCookies(res);
@@ -139,7 +142,8 @@ export async function searchMercari(condition, { pageSize = 60, fetchImpl = fetc
   }
   const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
   const items = includeAuctions ? rawItems : rawItems.filter((it) => !it?.auction);
-  return { items, numFound: Number(parsed.meta?.numFound ?? items.length) };
+  const nextPageToken = String(parsed.meta?.nextPageToken || "");
+  return { items, numFound: Number(parsed.meta?.numFound ?? items.length), nextPageToken };
 }
 
 /** Fetch an item's description and UI attributes from Mercari item detail API. */

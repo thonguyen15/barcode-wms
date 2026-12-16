@@ -16,12 +16,15 @@ export {
   parseYamatoHtml,
 } from "./shipment_parsers.mjs";
 
-async function ensureTrackingColumns(db) {
+/** Ensure tracking columns exist on the items table. */
+export async function ensureTrackingColumns(db) {
   for (const col of [
     "notified_delivered_at TEXT",
     "tracking_carrier TEXT",
     "tracking_status TEXT",
     "tracking_updated_at TEXT",
+    "tracking_checked_at TEXT",
+    "tracking_notified_status TEXT",
   ]) {
     try {
       await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
@@ -42,7 +45,7 @@ export async function checkDeliveredShipments(
   await ensureTrackingColumns(db);
 
   const { rows } = await db.execute({
-    sql: `SELECT id, package_id, name, mvd, link, tracking_carrier, tracking_status
+    sql: `SELECT id, package_id, name, mvd, link, tracking_carrier, tracking_status, tracking_notified_status
           FROM items
           WHERE is_order = 1
             AND is_deleted = 0
@@ -50,7 +53,7 @@ export async function checkDeliveredShipments(
             AND mvd IS NOT NULL
             AND TRIM(mvd) != ''
             AND notified_delivered_at IS NULL
-          ORDER BY updated_at DESC
+          ORDER BY COALESCE(tracking_checked_at, '') ASC, id ASC
           LIMIT ?`,
     args: [MAX_ORDERS_PER_RUN],
   });
@@ -76,11 +79,17 @@ export async function checkDeliveredShipments(
     try {
       status = await checkTrackingStatus(mvd, { fetchImpl });
     } catch {
-      continue;
+      status = null;
     }
-    if (!status.found || !status.statusText) continue;
+    for (const order of group) {
+      updates.push({
+        sql: "UPDATE items SET tracking_checked_at = ? WHERE id = ?",
+        args: [checkedAt, order.id],
+      });
+    }
+    if (!status || !status.found || !status.statusText) continue;
 
-    const prevStatus = String(group[0].tracking_status || "").trim();
+    const prevStatus = String(group[0].tracking_notified_status ?? group[0].tracking_status ?? "").trim();
     if (status.statusText === prevStatus && !status.delivered) continue;
 
     const stage = classifyShippingStage(status.statusText, status.delivered);
@@ -111,10 +120,20 @@ export async function checkDeliveredShipments(
       for (const order of group) {
         updates.push({
           sql: `UPDATE items
-                SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?,
+                SET tracking_carrier = ?, tracking_status = ?, tracking_notified_status = ?,
+                    tracking_updated_at = ?, tracking_checked_at = ?,
                     notified_delivered_at = CASE WHEN ? = 1 THEN ? ELSE notified_delivered_at END
                 WHERE id = ?`,
-          args: [status.carrier, status.statusText, checkedAt, status.delivered ? 1 : 0, checkedAt, order.id],
+          args: [
+            status.carrier,
+            status.statusText,
+            status.statusText,
+            checkedAt,
+            checkedAt,
+            status.delivered ? 1 : 0,
+            checkedAt,
+            order.id,
+          ],
         });
       }
     }
@@ -156,12 +175,27 @@ export async function refreshOrderTracking(
     };
   }
 
+  const savedMvd = String(order.mvd || "").trim();
+  if (mvd !== savedMvd) {
+    return {
+      ok: true,
+      found: true,
+      persisted: false,
+      carrier: status.carrier,
+      statusText: status.statusText,
+      latestDate: status.latestDate,
+      delivered: Boolean(status.delivered),
+      stage: classifyShippingStage(status.statusText, status.delivered),
+      tracking_updated_at: checkedAt,
+    };
+  }
+
   await db.execute({
     sql: `UPDATE items
-          SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?,
-              notified_delivered_at = CASE WHEN ? = 1 THEN COALESCE(notified_delivered_at, ?) ELSE notified_delivered_at END
+          SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?, tracking_checked_at = ?,
+              tracking_notified_status = COALESCE(tracking_notified_status, '')
           WHERE is_order = 1 AND is_deleted = 0 AND (id = ? OR TRIM(mvd) = ?)`,
-    args: [status.carrier, status.statusText, checkedAt, status.delivered ? 1 : 0, checkedAt, order.id, mvd],
+    args: [status.carrier, status.statusText, checkedAt, checkedAt, order.id, mvd],
   });
 
   return {

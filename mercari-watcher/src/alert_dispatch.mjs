@@ -255,9 +255,11 @@ export function createAlertDispatcher({
     }
 
     const groqApiKey = settings.get("groq_api_key") || "";
-    if (singleItem && groqApiKey && singleItem.description && editableTargets.length) {
+    const geminiApiKey = process.env.GEMINI_API_KEY || "";
+    if (singleItem && (groqApiKey || geminiApiKey) && singleItem.description && editableTargets.length) {
       summarizeDescription({
         apiKey: groqApiKey,
+        geminiApiKey,
         name: singleItem.name,
         description: singleItem.description,
         attributes: singleItem.attributes,

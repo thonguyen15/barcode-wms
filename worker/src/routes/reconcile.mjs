@@ -7,6 +7,7 @@ import {
   detectModelSignature,
   matchArrivedItems,
 } from "../reconcile_core.mjs";
+import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 
 async function ensureReconcileTables(db) {
   await db.batch([
@@ -249,6 +250,9 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
   if (!order) return c.json({ error: "Không tìm thấy đơn mua phù hợp để gán MVD" }, 404);
 
   const now = nowISO();
+  const prevMvd = String(order.mvd || "").trim();
+  const mvdChanged = prevMvd !== mvd;
+  await ensureTrackingColumns(db);
   await db.batch([
     {
       sql: "UPDATE purchase_orders SET mvd = ?, status = CASE WHEN status = 'ORDERED' THEN 'SHIPPED' ELSE status END, updated_at = ? WHERE id = ?",
@@ -259,8 +263,16 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
       args: [mvd, now, order.id],
     },
     {
-      sql: "UPDATE items SET mvd = ?, updated_at = ? WHERE is_order = 1 AND is_deleted = 0 AND LOWER(COALESCE(link, '')) LIKE ?",
-      args: [mvd, now, `%${String(order.mercari_item_id).toLowerCase()}%`],
+      sql: `UPDATE items
+            SET mvd = ?, updated_at = ?,
+                tracking_carrier = CASE WHEN ? = 1 THEN NULL ELSE tracking_carrier END,
+                tracking_status = CASE WHEN ? = 1 THEN NULL ELSE tracking_status END,
+                tracking_notified_status = CASE WHEN ? = 1 THEN NULL ELSE tracking_notified_status END,
+                tracking_updated_at = CASE WHEN ? = 1 THEN NULL ELSE tracking_updated_at END,
+                tracking_checked_at = CASE WHEN ? = 1 THEN NULL ELSE tracking_checked_at END,
+                notified_delivered_at = CASE WHEN ? = 1 THEN NULL ELSE notified_delivered_at END
+            WHERE is_order = 1 AND is_deleted = 0 AND LOWER(COALESCE(link, '')) LIKE ?`,
+      args: [mvd, now, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, `%${String(order.mercari_item_id).toLowerCase()}%`],
     },
   ]);
 
@@ -269,6 +281,7 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
     order_id: Number(order.id),
     mercari_item_id: String(order.mercari_item_id),
     mvd,
+    overwritten: Boolean(prevMvd && mvdChanged),
     item_count: Number(order.item_count),
   });
 });
@@ -382,34 +395,69 @@ reconcileRoutes.post("/reconcile/sold", async (c) => {
   const db = getDb(c.env);
   await ensureReconcileTables(db);
 
-  const { rows } = await db.execute({
-    sql: `SELECT * FROM purchase_order_items
-          WHERE (UPPER(COALESCE(serial_clean, '')) = ? OR UPPER(COALESCE(matched_package_id, '')) = ?)
-          ORDER BY id DESC LIMIT 1`,
-    args: [code, code],
-  });
-  const item = rows[0];
-  if (!item) return c.json({ error: `Không tìm thấy sản phẩm đã đối chiếu với mã: ${code}` }, 404);
+  const [poRs, wmsRs] = await Promise.all([
+    db.execute({
+      sql: `SELECT * FROM purchase_order_items
+            WHERE (UPPER(COALESCE(serial_clean, '')) = ? OR UPPER(COALESCE(matched_package_id, '')) = ?)
+            ORDER BY id DESC LIMIT 1`,
+      args: [code, code],
+    }),
+    db.execute({
+      sql: `SELECT * FROM items
+            WHERE is_deleted = 0
+              AND (UPPER(COALESCE(serial_clean, '')) = ? OR UPPER(COALESCE(package_id, '')) = ?)
+            ORDER BY is_order DESC, id DESC LIMIT 1`,
+      args: [code, code],
+    }),
+  ]);
+  const poItem = poRs.rows[0] || null;
+  const wmsItem = wmsRs.rows[0] || null;
+  if (!poItem && !wmsItem) {
+    return c.json({ error: `Không tìm thấy sản phẩm với mã: ${code}` }, 404);
+  }
 
-  const shipFee =
-    body.ship_fee !== undefined && body.ship_fee !== null && String(body.ship_fee).trim() !== ""
-      ? Number(body.ship_fee)
-      : await resolveShipFee(db, String(item.name || ""));
-  const buyPrice = Number(item.buy_price || 0);
+  const refName = String(poItem?.name || wmsItem?.name || "");
+  const hasExplicitShip = body.ship_fee !== undefined && body.ship_fee !== null && String(body.ship_fee).trim() !== "";
+  const shipFee = hasExplicitShip
+    ? Number(body.ship_fee)
+    : Number(wmsItem?.ship_fee) > 0
+      ? Number(wmsItem.ship_fee)
+      : await resolveShipFee(db, refName);
+  const buyPrice = Number(poItem?.buy_price ?? wmsItem?.buy_price ?? 0);
   const profit = Math.round(soldPrice * 0.9 - buyPrice - (Number.isFinite(shipFee) ? shipFee : 0));
   const now = nowISO();
 
-  await db.execute({
-    sql: "UPDATE purchase_order_items SET reconcile_status = 'SOLD', sold_price = ?, sold_at = ?, profit = ?, updated_at = ? WHERE id = ?",
-    args: [soldPrice, now, profit, now, item.id],
-  });
+  const stmts = [];
+  if (poItem) {
+    stmts.push({
+      sql: "UPDATE purchase_order_items SET reconcile_status = 'SOLD', sold_price = ?, sold_at = ?, profit = ?, updated_at = ? WHERE id = ?",
+      args: [soldPrice, now, profit, now, poItem.id],
+    });
+  }
+  if (wmsItem) {
+    const wmsBuy = Number(wmsItem.buy_price ?? buyPrice);
+    const wmsProfit = Math.round(soldPrice * 0.9 - wmsBuy - (Number.isFinite(shipFee) ? shipFee : 0));
+    stmts.push({
+      sql: "UPDATE items SET status = 'SOLD', sold_price = ?, ship_fee = ?, profit = ?, updated_at = ? WHERE id = ?",
+      args: [soldPrice, shipFee, wmsProfit, now, wmsItem.id],
+    });
+    if (String(wmsItem.status || "") !== "SOLD") {
+      stmts.push({
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'SOLD', 'shortcut', ?)",
+        args: [wmsItem.id, wmsItem.status || "CREATED", now],
+      });
+    }
+  }
+  await db.batch(stmts);
 
   return c.json({
     ok: true,
-    order_item_id: Number(item.id),
-    name: String(item.name),
-    category: String(item.category),
-    serial: String(item.serial_clean || code),
+    order_item_id: poItem ? Number(poItem.id) : null,
+    wms_item_id: wmsItem ? Number(wmsItem.id) : null,
+    package_id: String(wmsItem?.package_id || poItem?.matched_package_id || ""),
+    name: refName,
+    category: String(poItem?.category || wmsItem?.category || ""),
+    serial: String(poItem?.serial_clean || wmsItem?.serial_clean || code),
     buy_price: buyPrice,
     sold_price: soldPrice,
     ship_fee: shipFee,

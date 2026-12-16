@@ -1,8 +1,93 @@
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
+const GEMINI_MODEL = "gemini-2.5-flash-lite";
 const DEFAULT_MODEL = "openai/gpt-oss-20b";
-const TIMEOUT_MS = 3000;
+const FALLBACK_GROQ_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+const DEFAULT_COOLDOWN_MS = 5 * 60 * 1000;
+const MAX_COOLDOWN_MS = 15 * 60 * 1000;
+const TIMEOUT_MS = 3500;
 const MIN_DESC_LEN = 25;
 const MAX_INPUT_CHARS = 1200;
+const modelCooldownUntil = new Map();
+
+/** Clear in-memory Groq model rate-limit cooldown state. */
+export function resetModelCooldowns() {
+  modelCooldownUntil.clear();
+}
+
+async function callAiText({
+  apiKey = "",
+  geminiApiKey = "",
+  model = DEFAULT_MODEL,
+  systemPrompt,
+  userContent,
+  maxTokens = 220,
+  fetchImpl = fetch,
+  timeoutMs = TIMEOUT_MS,
+}) {
+  const groqKey = String(apiKey || "").trim();
+  const gemKey = String(geminiApiKey || "").trim();
+  if (groqKey) {
+    const candidates = model && model !== DEFAULT_MODEL ? [model] : FALLBACK_GROQ_MODELS;
+    const now = Date.now();
+    const available = candidates.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+    const queue = available.length ? available : candidates;
+    for (const m of queue) {
+      try {
+        const payload = {
+          model: m,
+          temperature: 0.1,
+          max_tokens: maxTokens,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userContent },
+          ],
+        };
+        if (m.startsWith("openai/gpt-oss-")) payload.reasoning_effort = "low";
+        const res = await fetchImpl(GROQ_CHAT_URL, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${groqKey}` },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const raw = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+          if (raw) return raw;
+          continue;
+        }
+        if (res.status === 429 || res.status === 404 || res.status >= 500) {
+          const retrySec = Number(res.headers?.get?.("retry-after") || 0);
+          const waitMs = retrySec > 0 ? Math.min(retrySec * 1000, MAX_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
+          modelCooldownUntil.set(m, Date.now() + waitMs);
+          continue;
+        }
+        break;
+      } catch {
+        continue;
+      }
+    }
+  }
+  if (gemKey) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(gemKey)}`;
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ parts: [{ text: userContent }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens },
+        }),
+        signal: AbortSignal.timeout(timeoutMs + 1000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      }
+    } catch {}
+  }
+  return "";
+}
 
 const SYSTEM_PROMPT =
   "Bạn là trợ lý săn hàng Mercari Nhật. Tóm tắt mô tả sản phẩm sang tiếng Việt cực gọn trong 1-2 dòng (tối đa 180 ký tự). " +
@@ -91,6 +176,7 @@ function fallbackKeywordSuggestions(name, text, existingSet) {
 /** Suggest specific exclude keywords from a reported Mercari item via Groq AI (with local fallback). */
 export async function suggestExcludeKeywords({
   apiKey,
+  geminiApiKey = "",
   name = "",
   description = "",
   attributes = [],
@@ -107,7 +193,8 @@ export async function suggestExcludeKeywords({
     : "";
   const combined = `${name}\n${description}\n${attrLines}`;
   const key = String(apiKey || "").trim();
-  if (!key) return fallbackKeywordSuggestions(name, combined, existingSet);
+  const gemKey = String(geminiApiKey || "").trim();
+  if (!key && !gemKey) return fallbackKeywordSuggestions(name, combined, existingSet);
 
   const userContent = [
     name ? `Title: ${String(name).slice(0, 160)}` : "",
@@ -118,24 +205,16 @@ export async function suggestExcludeKeywords({
     .join("\n");
 
   try {
-    const res = await fetchImpl(GROQ_CHAT_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        max_tokens: 600,
-        reasoning_effort: "low",
-        messages: [
-          { role: "system", content: REPORT_PROMPT },
-          { role: "user", content: userContent },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
+    const raw = await callAiText({
+      apiKey: key,
+      geminiApiKey: gemKey,
+      model,
+      systemPrompt: REPORT_PROMPT,
+      userContent,
+      maxTokens: 600,
+      fetchImpl,
+      timeoutMs,
     });
-    if (!res.ok) return fallbackKeywordSuggestions(name, combined, existingSet);
-    const data = await res.json();
-    const raw = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const match = raw.match(/\[[\s\S]*\]/);
     if (!match) return fallbackKeywordSuggestions(name, combined, existingSet);
     const parsed = JSON.parse(match[0]);
@@ -156,9 +235,10 @@ export async function suggestExcludeKeywords({
   }
 }
 
-/** Summarize a Japanese Mercari item description into 1-2 concise Vietnamese lines via Groq. */
+/** Summarize a Japanese Mercari item description into 1-2 concise Vietnamese lines via Groq or Gemini fallback. */
 export async function summarizeDescription({
   apiKey,
+  geminiApiKey = "",
   name = "",
   description = "",
   attributes = [],
@@ -167,8 +247,9 @@ export async function summarizeDescription({
   timeoutMs = TIMEOUT_MS,
 } = {}) {
   const key = String(apiKey || "").trim();
+  const gemKey = String(geminiApiKey || "").trim();
   const desc = String(description || "").trim();
-  if (!key || desc.length < MIN_DESC_LEN) return "";
+  if ((!key && !gemKey) || desc.length < MIN_DESC_LEN) return "";
   const attrLines = Array.isArray(attributes)
     ? attributes.map((a) => `${a.name}: ${a.value}`).join(", ")
     : "";
@@ -180,31 +261,15 @@ export async function summarizeDescription({
     .filter(Boolean)
     .join("\n");
 
-  try {
-    const res = await fetchImpl(GROQ_CHAT_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        max_tokens: 220,
-        reasoning_effort: "low",
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) return "";
-    const data = await res.json();
-    const raw = String(data?.choices?.[0]?.message?.content || "");
-    const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-    return text.replace(/\n{3,}/g, "\n").slice(0, 260);
-  } catch {
-    return "";
-  }
+  const text = await callAiText({
+    apiKey: key,
+    geminiApiKey: gemKey,
+    model,
+    systemPrompt: SYSTEM_PROMPT,
+    userContent,
+    maxTokens: 220,
+    fetchImpl,
+    timeoutMs,
+  });
+  return text ? text.replace(/\n{3,}/g, "\n").slice(0, 260) : "";
 }

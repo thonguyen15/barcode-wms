@@ -99,6 +99,7 @@ export function createTelegramHandlers({
       ];
       const suggested = await suggestExcludeKeywords({
         apiKey: settings.get("groq_api_key") || "",
+        geminiApiKey: process.env.GEMINI_API_KEY || "",
         name: itemName,
         description,
         attributes,

@@ -58,14 +58,35 @@ function buildSellerCondition(sellerId, status) {
   };
 }
 
+async function searchPaginatedSellerItems(searchMercari, condition, maxPages = 5) {
+  const seenIds = new Set();
+  const items = [];
+  let numFound = 0;
+  let pageToken = "";
+  for (let page = 0; page < maxPages; page++) {
+    const res = await searchMercari(condition, pageToken ? { pageSize: 120, pageToken } : { pageSize: 120 });
+    if (page === 0) numFound = Number(res.numFound ?? (res.items || []).length);
+    for (const it of res.items || []) {
+      const key = String(it?.id || "");
+      if (key && !seenIds.has(key)) {
+        seenIds.add(key);
+        items.push(it);
+      }
+    }
+    if (!res.nextPageToken || !(res.items || []).length) break;
+    pageToken = res.nextPageToken;
+  }
+  return { items, numFound: Math.max(numFound, items.length) };
+}
+
 /** Check a seller profile for on-sale/sold/unshipped items and sync UNKNOWN inventory to IN_STOCK. */
 export async function checkSellerProfile(
   sellerId,
   { searchMercari, fetchItemStatus, fetchItemDetail, store } = {},
 ) {
   const [onSale, trading, soldOut] = await Promise.all([
-    searchMercari(buildSellerCondition(sellerId, "STATUS_ON_SALE"), { pageSize: 120 }),
-    searchMercari(buildSellerCondition(sellerId, "STATUS_TRADING"), { pageSize: 120 }),
+    searchPaginatedSellerItems(searchMercari, buildSellerCondition(sellerId, "STATUS_ON_SALE")),
+    searchPaginatedSellerItems(searchMercari, buildSellerCondition(sellerId, "STATUS_TRADING")),
     searchMercari(buildSellerCondition(sellerId, "STATUS_SOLD_OUT"), { pageSize: 120 }),
   ]);
   const unshipped = [];

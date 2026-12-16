@@ -28,11 +28,15 @@ export function createPoller({
   }
   const state = new Map();
   const requestTimes = [];
+  function currentDayKey() {
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(now()));
+  }
+
   let alertedTodayCount = 0;
-  let alertedTodayDate = new Date().toISOString().slice(0, 10);
+  let alertedTodayDate = currentDayKey();
 
   function rollDailyCounter() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = currentDayKey();
     if (today !== alertedTodayDate) {
       alertedTodayDate = today;
       alertedTodayCount = 0;
@@ -152,7 +156,9 @@ export function createPoller({
         try {
           const res = await alert(watch, items);
           if (res && res.ok) {
-            alertedTodayCount += items.length;
+            if (res.mode !== "filtered") {
+              alertedTodayCount += items.length;
+            }
             await recordSent(items, res);
           } else {
             failedIds.push(...items.map((it) => it.id));
