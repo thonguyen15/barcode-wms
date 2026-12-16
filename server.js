@@ -970,7 +970,7 @@ async function fetchProductMetaFromLink(rawUrl) {
             if (Number.isFinite(p) && p >= 0) result.price = p;
           }
         }
-      } catch {}
+      } catch { }
     }
 
     // 1. Tách tiêu đề (Next.js streaming payload của Mercari + thẻ meta/title chuẩn)
@@ -2656,7 +2656,7 @@ function buildItemQuery(req) {
   }
 
   if (tab === 'stock') {
-    where.push(`status IN ('CREATED', 'SOLD')`);
+    where.push(`status IN ('CREATED', 'WAIT', 'CHECKED')`);
   } else if (tab === 'shipped') {
     where.push(`status = 'SHIPPED'`);
   } else if (tab === 'return') {
@@ -2808,7 +2808,7 @@ app.post("/api/inventory/add", requireAuth, requireStaff, async (req, res) => {
       console.warn(`[SCAN-REJECT] user=${req.user} serial="${serial}" không tìm thấy sản phẩm`);
       return res.status(404).json({ error: "Không tìm thấy sản phẩm" });
     }
-    
+
     // Ưu tiên sản phẩm chưa được xuất (status !== 'SHIPPED')
     const activeItems = itemRows.filter(x => x.status !== 'SHIPPED');
     if (activeItems.length > 0) {

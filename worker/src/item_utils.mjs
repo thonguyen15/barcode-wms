@@ -97,7 +97,7 @@ export function buildItemQuery(query) {
     params.push(like, like, like, like);
   }
   if (tab === "stock") {
-    where.push("status = 'CREATED'");
+    where.push("status IN ('CREATED', 'WAIT', 'CHECKED')");
   } else if (tab === "shipped") {
     where.push("status = 'SHIPPED'");
   } else if (tab === "return") {
