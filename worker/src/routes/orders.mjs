@@ -9,6 +9,12 @@ function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
 }
 
+async function ensureOrderMergeColumns(db) {
+  try {
+    await db.execute("ALTER TABLE items ADD COLUMN original_order_name TEXT");
+  } catch {}
+}
+
 export const orderRoutes = new Hono()
   .get("/orders", requireAuth, requireAdmin, async (c) => {
     try {
@@ -90,6 +96,7 @@ export const orderRoutes = new Hono()
 
     try {
       const db = getDb(c.env);
+      await ensureOrderMergeColumns(db);
       const { rows: orderRows } = await db.execute({
         sql: "SELECT * FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
         args: [order_id],
@@ -123,6 +130,7 @@ export const orderRoutes = new Hono()
           sql: `
             UPDATE items
             SET
+              original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
               name = ?,
               mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
               serial_raw = ?,
@@ -175,6 +183,7 @@ export const orderRoutes = new Hono()
 
     try {
       const db = getDb(c.env);
+      await ensureOrderMergeColumns(db);
       const { rows } = await db.execute({
         sql: "SELECT * FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
         args: [order_id],
@@ -198,6 +207,8 @@ export const orderRoutes = new Hono()
           sql: `
             UPDATE items
             SET
+              name = CASE WHEN original_order_name IS NOT NULL AND original_order_name != '' THEN original_order_name ELSE name END,
+              original_order_name = NULL,
               serial_raw = NULL,
               serial_clean = NULL,
               condition = NULL,
