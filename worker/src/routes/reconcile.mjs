@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getDb } from "../db.mjs";
-import { genToken, nextPackageId, nowISO } from "../items_common.mjs";
+import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import {
   extractProductCode,
   fetchProductMetaFromLink,
@@ -67,12 +67,13 @@ async function insertCalendarOrderRow(env, db, { name, buyPrice, expectedSellPri
   const token = genToken();
   const shipFee = await resolveShipFee(db, name);
   const profit = expectedSellPrice * 0.9 - buyPrice - shipFee;
+  const resolvedCategory = (await detectCategory(env, name)) || category || "else";
   await db.execute({
     sql: `INSERT INTO items (
       package_id, token, name, buy_price, sold_price, ship_fee, profit, link, is_order, order_date,
       status, inventory_status, created_at, updated_at, is_deleted, created_by, category, mvd
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'ORDERED', 'UNKNOWN', ?, ?, 0, 'shortcut', ?, ?)`,
-    args: [packageId, token, name, buyPrice, expectedSellPrice, shipFee, profit, link, orderDate, now, now, category, mvd || ""],
+    args: [packageId, token, name, buyPrice, expectedSellPrice, shipFee, profit, link, orderDate, now, now, resolvedCategory, mvd || ""],
   });
   return { packageId, token, shipFee, profit };
 }

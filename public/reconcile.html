@@ -1179,6 +1179,22 @@
           </div>
         </div>
 
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">📂</i><span>Loại</span></div>
+          <div class="notion-val">
+            <select id="editOrderCategory" class="notion-select">
+              <option value="">Tự động</option>
+              <option value="ipad">ipad</option>
+              <option value="apple_watch">apple_watch</option>
+              <option value="keyboard">keyboard</option>
+              <option value="pencil">pencil</option>
+              <option value="macbook">macbook</option>
+              <option value="iphone">iphone</option>
+              <option value="else">else</option>
+            </select>
+          </div>
+        </div>
+
         <div class="notion-row" id="editOrderStatusGroup" style="display:none">
           <div class="notion-key"><i class="notion-ico">🏷</i><span>Trạng thái</span></div>
           <div class="notion-val">
@@ -1413,6 +1429,45 @@
     let unmergedArrivedList = [];
     let currentUserRole = null;
     let currentUserName = null;
+    let categoryRulesList = ["ipad", "apple_watch", "keyboard", "pencil", "macbook", "iphone", "else"];
+
+    async function loadCategoryOptions() {
+      try {
+        const r = await fetch("/api/categories");
+        if (!r.ok) return;
+        const j = await r.json();
+        const names = (j.rows || []).map(x => String(x.name || "").trim()).filter(Boolean);
+        if (names.length) {
+          categoryRulesList = [...new Set([...names, "else"])];
+          populateCategorySelect("");
+        }
+      } catch {}
+    }
+
+    function populateCategorySelect(selectedVal) {
+      const sel = document.getElementById("editOrderCategory");
+      if (!sel) return;
+      const val = String(selectedVal || "").trim();
+      const opts = [...new Set([...categoryRulesList, ...(val ? [val] : [])])];
+      sel.innerHTML = `<option value="">Tự động</option>` + opts.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      sel.value = val;
+    }
+
+    function normCat(v) {
+      return String(v || "").trim().toLowerCase();
+    }
+
+    function findBestMatchedOrdersForArrived(item) {
+      if (!item || !item.mvd) return [];
+      const mvdHits = ordersList.filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd));
+      if (mvdHits.length <= 1) return mvdHits;
+      const itemCat = normCat(item.category);
+      return [...mvdHits].sort((a, b) => {
+        const aMatch = itemCat && normCat(a.category) === itemCat ? 1 : 0;
+        const bMatch = itemCat && normCat(b.category) === itemCat ? 1 : 0;
+        return bMatch - aMatch;
+      });
+    }
 
     function formatYmd(dt) {
       return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
@@ -1503,6 +1558,7 @@
       }
 
       // Load initial data
+      loadCategoryOptions();
       loadMonthData();
     }
     async function logout() {
@@ -1823,11 +1879,13 @@
         let matchedOrderId = null;
 
         if (item.mvd) {
-          const matchedOrder = ordersList.find(o => o.status === 'ORDERED' && isMvdMatch(o.mvd, item.mvd));
-          if (matchedOrder) {
+          const matchedList = findBestMatchedOrdersForArrived(item);
+          if (matchedList.length > 0) {
+            const matchedOrder = matchedList[0];
             isAutoMatched = true;
             matchedOrderId = matchedOrder.id;
-            autoMatchHtml = `<div class="suggested-label">⚡ Khớp MVD</div>`;
+            const catMatched = matchedList.length > 1 && normCat(item.category) && normCat(matchedOrder.category) === normCat(item.category);
+            autoMatchHtml = `<div class="suggested-label">${catMatched ? `⚡ Khớp MVD + Loại (${esc(item.category)})` : "⚡ Khớp MVD"}</div>`;
           }
         }
 
@@ -2096,9 +2154,8 @@
 
       const matchBox = document.getElementById("arrivedMatchedOrdersBox");
       if (matchBox) {
-        const matchedOrders = item.mvd
-          ? ordersList.filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd))
-          : [];
+        const matchedOrders = findBestMatchedOrdersForArrived(item);
+        const itemCat = normCat(item.category);
         if (matchedOrders.length > 0) {
           const rowsHtml = matchedOrders.map(o => {
             const url = safeProductUrl(o.link);
@@ -2106,10 +2163,16 @@
               ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:inline-flex; align-items:center; gap:3px; padding:5px 8px; border-radius:6px; border:1px solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:11.5px; font-weight:700; text-decoration:none; flex-shrink:0;" title="${esc(url)}">🔗 Link</a>`
               : "";
             const mvdCode = extractTrackingNumber(o.mvd) || o.mvd || "-";
+            const oCat = normCat(o.category);
+            const catBadge = o.category
+              ? (itemCat && oCat === itemCat
+                ? `<span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; background:#dcfce7; color:#15803d; font-size:10px; font-weight:700;">✅ ${esc(o.category)}</span>`
+                : `<span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; background:#f1f5f9; color:#64748b; font-size:10px; font-weight:600;">${esc(o.category)}</span>`)
+              : "";
             return `
               <div class="arrived-match-item">
                 <div style="min-width:0; flex:1">
-                  <div style="font-weight:700; font-size:13px; color:#1d1d1f; line-height:1.3; overflow-wrap:anywhere;" title="${esc(o.name)}">${esc(o.name)}</div>
+                  <div style="font-weight:700; font-size:13px; color:#1d1d1f; line-height:1.3; overflow-wrap:anywhere;" title="${esc(o.name)}">${esc(o.name)}${catBadge}</div>
                   <div class="arrived-match-meta">📅 ${esc(o.order_date || "-")} • ¥${formatMoney(o.buy_price || 0)} • MVD: ${esc(mvdCode)}</div>
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -2383,6 +2446,7 @@
 
       const defaultDate = dateStr || `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
       document.getElementById("editOrderDate").value = defaultDate;
+      populateCategorySelect("");
       document.getElementById("deleteOrderBtn").style.display = "none";
       document.getElementById("unmergeOrderBtn").style.display = "none";
       document.getElementById("editOrderStatusGroup").style.display = "none";
@@ -2413,6 +2477,7 @@
       document.getElementById("editOrderSoldPrice").value = o.sold_price || 0;
       document.getElementById("editOrderShipFee").value = o.ship_fee || 0;
       document.getElementById("editOrderDate").value = o.order_date || "";
+      populateCategorySelect(o.category || "");
       document.getElementById("deleteOrderBtn").style.display = "block";
 
       if (o.status !== 'ORDERED') {
@@ -2468,6 +2533,7 @@
         sold_price: parseFloat(document.getElementById("editOrderSoldPrice").value || 0),
         ship_fee: parseFloat(document.getElementById("editOrderShipFee").value || 0),
         order_date: document.getElementById("editOrderDate").value,
+        category: document.getElementById("editOrderCategory").value,
         mvd: document.getElementById("editOrderMvd").value.trim(),
         note: "no"
       };

@@ -59,6 +59,9 @@ export const orderRoutes = new Hono()
       const t = nowISO();
       const profit = sold_price * 0.9 - buy_price - ship_fee;
 
+      const explicitCat = String(body.category ?? "").trim();
+      const resolvedCategory = explicitCat || (await detectCategory(env, name));
+
       await db.execute({
         sql: `
           INSERT INTO items (
@@ -68,7 +71,7 @@ export const orderRoutes = new Hono()
         `,
         args: [
           package_id, token, name, buy_price, sold_price, ship_fee, profit, link, order_date, note,
-          t, t, c.get("user"), await detectCategory(env, name), mvd,
+          t, t, c.get("user"), resolvedCategory, mvd,
         ],
       });
 
@@ -269,6 +272,10 @@ export const orderRoutes = new Hono()
       const orderDate = body.order_date !== undefined ? parseAndNormalizeDate(body.order_date) : order.order_date;
       const status = body.status !== undefined ? String(body.status).trim() : order.status;
       const mvd = body.mvd !== undefined ? String(body.mvd).trim() : String(order.mvd || "");
+      const explicitCategory = body.category !== undefined ? String(body.category).trim() : "";
+      const category =
+        explicitCategory ||
+        (name !== order.name ? await detectCategory(c.env, name) : order.category || (await detectCategory(c.env, name)));
       const mvdChanged = mvd !== String(order.mvd || "").trim();
       const profit = soldPrice * 0.9 - buyPrice - shipFee;
       const t = nowISO();
@@ -277,9 +284,9 @@ export const orderRoutes = new Hono()
         {
           sql: `UPDATE items
                 SET name = ?, link = ?, buy_price = ?, sold_price = ?, ship_fee = ?, profit = ?,
-                    note = ?, order_date = ?, status = ?, mvd = ?, updated_at = ?
+                    note = ?, order_date = ?, status = ?, mvd = ?, category = ?, updated_at = ?
                 WHERE id = ?`,
-          args: [name, link, buyPrice, soldPrice, shipFee, profit, note, orderDate, status, mvd, t, id],
+          args: [name, link, buyPrice, soldPrice, shipFee, profit, note, orderDate, status, mvd, category, t, id],
         },
       ];
       if (mvdChanged) {
