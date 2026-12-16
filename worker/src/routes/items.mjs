@@ -16,7 +16,7 @@ import { tokenToQrDataUrl } from "../qr_png.mjs";
 import { sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
 
 const CHUNK_SIZE = 40;
-const ALLOWED_STATUSES = new Set(["SHIPPED", "RETURN", "RETURNED", "HENBIN", "CREATED", "REQUEST_RETURN"]);
+const ALLOWED_STATUSES = new Set(["SHIPPED", "RETURN", "RETURNED", "HENBIN", "CREATED", "WAIT", "CHECKED", "REQUEST_RETURN"]);
 const RETURN_STATUSES = new Set(["RETURN", "RETURNED", "HENBIN", "REQUEST_RETURN"]);
 const ALLOWED_INVENTORY = new Set(["IN_STOCK", "NOT_IN_STOCK", "UNKNOWN"]);
 const EDITABLE_FIELDS = ["name", "serial_raw", "serial_clean", "condition", "mvd", "note", "battery", "coverage"];
