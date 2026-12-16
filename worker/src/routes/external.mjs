@@ -14,6 +14,7 @@ import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
+import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 function buildCaption(captionData, linkSuffix, noteText) {
   const data = { ...captionData, note: noteText };
@@ -412,6 +413,7 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
       });
     }
     await db.batch(stmts);
+    c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, updated_mvd, order.link || ""));
 
     return c.json({
       ok: true,

@@ -407,19 +407,41 @@ itemRoutes.post("/items/:id/meru-logged", requireAuth, async (c) => {
 
   const updatedAt = nowISO();
   const nextVal = body.is_meru_logged ? 1 : 0;
-  await getDb(c.env).execute({
-    sql: "UPDATE items SET is_meru_logged = ?, updated_at = ? WHERE id = ?",
-    args: [nextVal, updatedAt, id],
-  });
-
-  if (item.is_meru_logged !== nextVal) {
-    await getDb(c.env).execute({
+  const nextStatus =
+    nextVal === 1 && item.status === "WAIT"
+      ? "CHECKED"
+      : nextVal === 0 && item.status === "CHECKED"
+        ? "WAIT"
+        : item.status;
+  const stmts = [
+    {
+      sql: "UPDATE items SET is_meru_logged = ?, status = ?, updated_at = ? WHERE id = ?",
+      args: [nextVal, nextStatus, updatedAt, id],
+    },
+  ];
+  if (item.is_meru_logged !== nextVal || nextStatus !== item.status) {
+    stmts.push({
       sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)",
-      args: [id, c.get("user"), JSON.stringify({ is_meru_logged: nextVal }), updatedAt],
+      args: [
+        id,
+        c.get("user"),
+        JSON.stringify({ is_meru_logged: nextVal, ...(nextStatus !== item.status ? { status: nextStatus } : {}) }),
+        updatedAt,
+      ],
     });
+  }
+  if (nextStatus !== item.status) {
+    stmts.push({
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
+      args: [id, item.status, nextStatus, c.get("user"), updatedAt],
+    });
+  }
+  await getDb(c.env).batch(stmts);
+
+  if (item.is_meru_logged !== nextVal || nextStatus !== item.status) {
     c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));
   }
-  return c.json({ ok: true });
+  return c.json({ ok: true, status: nextStatus });
 });
 
 async function sendItemsExportDocument(env, filename, csv, dateKey, count, user) {

@@ -4,6 +4,7 @@ import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
+import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -71,6 +72,9 @@ export const orderRoutes = new Hono()
         ],
       });
 
+      if (mvd) {
+        c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(env, mvd, link));
+      }
       return c.json({ ok: true, package_id, token, profit, ship_fee, mvd });
     } catch (e) {
       console.error("Create order failed:", e);
@@ -294,6 +298,9 @@ export const orderRoutes = new Hono()
         });
       }
       await db.batch(stmts);
+      if (mvd) {
+        c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, mvd, link));
+      }
       return c.json({ ok: true, mvd_changed: mvdChanged });
     } catch (e) {
       console.error("Update order failed:", e);

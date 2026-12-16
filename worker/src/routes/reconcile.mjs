@@ -14,6 +14,7 @@ import {
   matchArrivedItems,
 } from "../reconcile_core.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
+import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 async function ensureReconcileTables(db) {
   await db.batch([
@@ -281,6 +282,9 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
       args: [mvd, now, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, mvdChanged ? 1 : 0, `%${String(order.mercari_item_id).toLowerCase()}%`],
     },
   ]);
+
+  const orderLink = normalizeProductLink(String(order.mercari_item_id || ""));
+  c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, mvd, orderLink));
 
   return c.json({
     ok: true,

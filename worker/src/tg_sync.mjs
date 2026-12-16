@@ -1,6 +1,6 @@
 import { escapeTelegramHtml } from "./format_utils.mjs";
 import { getDb } from "./db.mjs";
-import { findMatchedOrderByMvd, normalizeProductLink } from "./order_utils.mjs";
+import { findMatchedOrderByMvd, isMvdMatch, normalizeProductLink } from "./order_utils.mjs";
 import { tgFetch } from "./telegram.mjs";
 
 const STATUS_DOT = {
@@ -121,5 +121,40 @@ export async function deleteTelegramMessage(env, chatId, messageId) {
     });
   } catch (err) {
     console.error("Delete TG message error:", err.message);
+  }
+}
+
+/** Update any unmerged warehouse items matching a newly logged MVD to WAIT/CHECKED and refresh their Telegram cards. */
+export async function syncMatchedWarehouseItemsByMvd(env, mvd, orderLink = "") {
+  const cleanMvd = String(mvd || "").trim();
+  if (!cleanMvd) return 0;
+  try {
+    const db = getDb(env);
+    const { rows } = await db.execute(
+      "SELECT id, mvd, status, is_meru_logged, link, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300",
+    );
+    const matched = rows.filter((r) => isMvdMatch(r.mvd, cleanMvd));
+    if (!matched.length) return 0;
+    const normLink = normalizeProductLink(orderLink || "");
+    let updated = 0;
+    for (const item of matched) {
+      const nextStatus =
+        item.status === "CREATED" ? (item.is_meru_logged ? "CHECKED" : "WAIT") : item.status;
+      const nextLink = normLink || String(item.link || "").trim();
+      const changed = nextStatus !== item.status || (nextLink && nextLink !== String(item.link || "").trim());
+      if (!changed) continue;
+      await db.execute({
+        sql: "UPDATE items SET status = ?, link = CASE WHEN ? != '' THEN ? ELSE link END WHERE id = ?",
+        args: [nextStatus, nextLink, nextLink, item.id],
+      });
+      if (item.tg_chat_id && item.tg_msg_id) {
+        await syncTelegramButtons(env, item.id);
+      }
+      updated += 1;
+    }
+    return updated;
+  } catch (err) {
+    console.error("syncMatchedWarehouseItemsByMvd error:", err);
+    return 0;
   }
 }

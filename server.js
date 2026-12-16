@@ -3178,17 +3178,29 @@ app.post("/api/items/:id/meru-logged", requireAuth, async (req, res) => {
 
   const updated_at = nowISO();
   const next_val = is_meru_logged ? 1 : 0;
+  const nextStatus =
+    next_val === 1 && item.status === "WAIT"
+      ? "CHECKED"
+      : next_val === 0 && item.status === "CHECKED"
+        ? "WAIT"
+        : item.status;
 
   await db.execute({
-    sql: "UPDATE items SET is_meru_logged = ?, updated_at = ? WHERE id = ?",
-    args: [next_val, updated_at, id]
+    sql: "UPDATE items SET is_meru_logged = ?, status = ?, updated_at = ? WHERE id = ?",
+    args: [next_val, nextStatus, updated_at, id]
   });
 
-  if (item.is_meru_logged !== next_val) {
+  if (item.is_meru_logged !== next_val || nextStatus !== item.status) {
     await db.execute({
       sql: `INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)`,
-      args: [id, req.user, JSON.stringify({ is_meru_logged: next_val }), updated_at]
+      args: [id, req.user, JSON.stringify({ is_meru_logged: next_val, ...(nextStatus !== item.status ? { status: nextStatus } : {}) }), updated_at]
     });
+    if (nextStatus !== item.status) {
+      await db.execute({
+        sql: `INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)`,
+        args: [id, item.status, nextStatus, req.user, updated_at]
+      });
+    }
 
     // Dong bo nut bam Telegram neu co
     syncTelegramButtons(id).catch(e => console.error("Sync TG Meru failed:", e));
