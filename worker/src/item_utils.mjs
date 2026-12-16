@@ -7,11 +7,12 @@ const TOKEN_BYTES = 24;
 let categoryCache = { rules: [], loadedAt: 0 };
 let categoryLoad;
 
-/** Return the category rules, refetched at most once per TTL window. */
-export async function loadCategories(env) {
-  if (categoryCache.rules.length > 0 && Date.now() - categoryCache.loadedAt < CATEGORY_CACHE_TTL_MS) {
+/** Return the category rules, refetched at most once per TTL window unless forced. */
+export async function loadCategories(env, { force = false } = {}) {
+  if (!force && categoryCache.rules.length > 0 && Date.now() - categoryCache.loadedAt < CATEGORY_CACHE_TTL_MS) {
     return categoryCache.rules;
   }
+  if (force) categoryLoad = undefined;
   if (!categoryLoad) {
     categoryLoad = getDb(env)
       .execute("SELECT name, keywords FROM category_rules ORDER BY priority DESC, id ASC")
@@ -38,7 +39,7 @@ export async function loadCategories(env) {
 
 /** Detect the category of an item name from the loaded rules. */
 export function detectCategory(rules, name) {
-  const n = (name || "").toLowerCase();
+  const n = String(name || "").normalize("NFKC").toLowerCase();
   for (const cat of rules) {
     if (cat.keywords.some((kw) => n.includes(kw))) return cat.name;
   }

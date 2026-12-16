@@ -15,6 +15,24 @@ adminRoutes.get("/categories", requireAuth, requireSuperAdmin, async (c) => {
   return c.json({ rows });
 });
 
+async function reclassifyAllItems(env) {
+  const { rows: items } = await getDb(env).execute("SELECT id, name, category FROM items WHERE is_deleted = 0");
+  const rules = await loadCategories(env, { force: true });
+  const changed = [];
+  for (const item of items) {
+    const nextCat = detectCategory(rules, item.name);
+    if (nextCat !== item.category) changed.push({ id: item.id, category: nextCat });
+  }
+  for (let i = 0; i < changed.length; i += CHUNK_SIZE) {
+    const chunk = changed.slice(i, i + CHUNK_SIZE).map((item) => ({
+      sql: "UPDATE items SET category = ? WHERE id = ?",
+      args: [item.category, item.id],
+    }));
+    await batch(env, chunk);
+  }
+  return { total: items.length, updated: changed.length };
+}
+
 adminRoutes.post("/categories", requireAuth, requireSuperAdmin, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const { id, name, keywords, priority } = body;
@@ -31,8 +49,8 @@ adminRoutes.post("/categories", requireAuth, requireSuperAdmin, async (c) => {
         args: [name, keywords, priority || 0],
       });
     }
-    await loadCategories(c.env);
-    return c.json({ ok: true });
+    const stats = await reclassifyAllItems(c.env);
+    return c.json({ ok: true, ...stats });
   } catch (err) {
     return c.json({ error: err.message }, 500);
   }
@@ -41,8 +59,8 @@ adminRoutes.post("/categories", requireAuth, requireSuperAdmin, async (c) => {
 adminRoutes.delete("/categories/:id", requireAuth, requireAdmin, async (c) => {
   try {
     await getDb(c.env).execute({ sql: "DELETE FROM category_rules WHERE id = ?", args: [c.req.param("id")] });
-    await loadCategories(c.env);
-    return c.json({ ok: true });
+    const stats = await reclassifyAllItems(c.env);
+    return c.json({ ok: true, ...stats });
   } catch (err) {
     return c.json({ error: err.message }, 500);
   }
@@ -50,16 +68,8 @@ adminRoutes.delete("/categories/:id", requireAuth, requireAdmin, async (c) => {
 
 adminRoutes.post("/categories/reclassify", requireAuth, requireAdmin, async (c) => {
   try {
-    const { rows: items } = await getDb(c.env).execute("SELECT id, name FROM items WHERE is_deleted = 0");
-    const rules = await loadCategories(c.env);
-    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-      const chunk = items.slice(i, i + CHUNK_SIZE).map((item) => ({
-        sql: "UPDATE items SET category = ? WHERE id = ?",
-        args: [detectCategory(rules, item.name), item.id],
-      }));
-      await batch(c.env, chunk);
-    }
-    return c.json({ ok: true, count: items.length });
+    const stats = await reclassifyAllItems(c.env);
+    return c.json({ ok: true, count: stats.total, updated: stats.updated });
   } catch (err) {
     return c.json({ error: err.message }, 500);
   }
