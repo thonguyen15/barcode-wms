@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "worker/**"
+      - "public/**"
       - ".github/workflows/cf-deploy.yml"
 
 concurrency:

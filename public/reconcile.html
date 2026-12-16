@@ -1454,7 +1454,13 @@
     }
 
     function normCat(v) {
-      return String(v || "").trim().toLowerCase();
+      const s = String(v || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+      if (!s) return "";
+      if (s === "aw" || s === "watch" || s === "applewatch") return "applewatch";
+      if (s === "mk" || s === "magickeyboard" || s === "keyboard") return "keyboard";
+      if (s === "pen" || s === "applepencil" || s === "pencil") return "pencil";
+      if (s === "mba" || s === "mbp" || s === "mac" || s === "macbook") return "macbook";
+      return s;
     }
 
     function findBestMatchedOrdersForArrived(item) {
@@ -1462,11 +1468,9 @@
       const mvdHits = ordersList.filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd));
       if (mvdHits.length <= 1) return mvdHits;
       const itemCat = normCat(item.category);
-      return [...mvdHits].sort((a, b) => {
-        const aMatch = itemCat && normCat(a.category) === itemCat ? 1 : 0;
-        const bMatch = itemCat && normCat(b.category) === itemCat ? 1 : 0;
-        return bMatch - aMatch;
-      });
+      if (!itemCat) return mvdHits;
+      const sameCat = mvdHits.filter(o => normCat(o.category) === itemCat);
+      return sameCat.length ? sameCat : mvdHits;
     }
 
     function formatYmd(dt) {
