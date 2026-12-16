@@ -81,7 +81,7 @@ export const orderRoutes = new Hono()
     try {
       const db = getDb(c.env);
       const { rows } = await db.execute(
-        "SELECT * FROM items WHERE is_order = 0 AND is_deleted = 0 AND status = 'CREATED' ORDER BY datetime(updated_at) DESC",
+        "SELECT * FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') ORDER BY datetime(updated_at) DESC",
       );
       return c.json({ rows });
     } catch (e) {

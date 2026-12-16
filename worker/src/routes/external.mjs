@@ -5,6 +5,7 @@ import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common
 import {
   extractProductCode,
   fetchProductMetaFromLink,
+  findMatchedOrderByMvd,
   normalizeProductLink,
   parseAndNormalizeDate,
   resolveShipFee,
@@ -66,10 +67,13 @@ externalRoutes.post("/external/create", async (c) => {
     const token = genToken();
     const t = nowISO();
     const category = await detectCategory(c.env, fields.name);
+    const mvdMatch = await findMatchedOrderByMvd(db, fields.mvd);
+    const initialStatus = mvdMatch.matched ? "WAIT" : "CREATED";
+    const matchedLink = mvdMatch.link || "";
 
     try {
       await db.execute({
-        sql: "INSERT INTO items (package_id, token, name, serial_raw, serial_clean, condition, mvd, note, battery, coverage, status, inventory_status, created_at, updated_at, is_deleted, created_by, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREATED', 'UNKNOWN', ?, ?, 0, 'shortcut', ?)",
+        sql: "INSERT INTO items (package_id, token, name, serial_raw, serial_clean, condition, mvd, note, battery, coverage, link, status, inventory_status, created_at, updated_at, is_deleted, created_by, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', ?, ?, 0, 'shortcut', ?)",
         args: [
           package_id,
           token,
@@ -81,6 +85,8 @@ externalRoutes.post("/external/create", async (c) => {
           fields.note,
           fields.battery,
           fields.coverage,
+          matchedLink,
+          initialStatus,
           t,
           t,
           category,
@@ -98,7 +104,13 @@ externalRoutes.post("/external/create", async (c) => {
 
     const labelBuffer = await renderLabel(fields, token);
 
-    const linkSuffix = c.env.APP_URL ? `\n\n🔗 <a href="${c.env.APP_URL}/scan.html?token=${token}">Xem chi tiết</a>` : "";
+    const detailUrl =
+      matchedLink && /^https?:\/\//i.test(matchedLink)
+        ? matchedLink
+        : c.env.APP_URL
+          ? `${c.env.APP_URL}/scan.html?token=${token}`
+          : "";
+    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
     const captionData = {
       mvd: fields.mvd || "",
       name: fields.name || "",
@@ -113,7 +125,7 @@ externalRoutes.post("/external/create", async (c) => {
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
 
     const firstRow = [
-      { text: `⬜ CREATED`, callback_data: "none" },
+      { text: initialStatus === "WAIT" ? "⏳ WAIT" : "⬜ CREATED", callback_data: "none" },
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
     ];
     const replyMarkup = {

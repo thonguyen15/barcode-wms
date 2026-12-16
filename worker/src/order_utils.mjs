@@ -105,6 +105,41 @@ export function normalizeProductLink(input) {
   return s;
 }
 
+function extractTrackingDigits(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) {
+    const m = s.match(/\d{10,14}/) || s.match(/\d+$/);
+    return m ? m[0].toLowerCase() : s.toLowerCase();
+  }
+  return s.toLowerCase();
+}
+
+/** Return true when two MVD strings refer to the same shipment code (exact or last 4 digits). */
+export function isMvdMatch(a, b) {
+  const n1 = extractTrackingDigits(a);
+  const n2 = extractTrackingDigits(b);
+  if (!n1 || !n2) return false;
+  if (n1 === n2) return true;
+  return n1.length >= 4 && n2.length >= 4 && n1.slice(-4) === n2.slice(-4);
+}
+
+/** Find an active calendar order matching a warehouse item's MVD and return its normalized product link. */
+export async function findMatchedOrderByMvd(db, mvd) {
+  const cleanMvd = String(mvd || "").trim();
+  if (!cleanMvd) return { matched: false, orderId: null, link: "" };
+  try {
+    const { rows } = await db.execute(
+      "SELECT id, mvd, link FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 200",
+    );
+    const hit = rows.find((o) => isMvdMatch(o.mvd, cleanMvd));
+    if (!hit) return { matched: false, orderId: null, link: "" };
+    return { matched: true, orderId: Number(hit.id), link: normalizeProductLink(hit.link || "") };
+  } catch {
+    return { matched: false, orderId: null, link: "" };
+  }
+}
+
 function decodeBasicHtmlEntities(str) {
   return String(str ?? "")
     .replace(/&amp;/g, "&")

@@ -1,14 +1,24 @@
 import { escapeTelegramHtml } from "./format_utils.mjs";
 import { getDb } from "./db.mjs";
+import { findMatchedOrderByMvd, normalizeProductLink } from "./order_utils.mjs";
 import { tgFetch } from "./telegram.mjs";
 
-const STATUS_DOT = { SHIPPED: "🟢", RETURN: "⚫", RETURNED: "⚫", CREATED: "🟡", REQUEST_RETURN: "🟠" };
+const STATUS_DOT = {
+  SHIPPED: "🟢",
+  RETURN: "⚫",
+  RETURNED: "⚫",
+  CREATED: "🟡",
+  WAIT: "⏳",
+  CHECKED: "✅",
+  REQUEST_RETURN: "🟠",
+};
 
 /** Re-render the Telegram photo caption and inline buttons of an item; never throws. */
 export async function syncTelegramButtons(env, itemId) {
   try {
-    const { rows } = await getDb(env).execute({
-      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, is_meru_logged, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note FROM items WHERE id = ?",
+    const db = getDb(env);
+    const { rows } = await db.execute({
+      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, is_meru_logged, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note, link FROM items WHERE id = ?",
       args: [itemId],
     });
     const item = rows[0];
@@ -24,9 +34,18 @@ export async function syncTelegramButtons(env, itemId) {
       note: item.note || "",
     };
     let caption = `<code>${escapeTelegramHtml(JSON.stringify(captionData))}</code>`;
-    if (env.APP_URL) {
-      caption += `\n\n🔗 <a href="${env.APP_URL}/item.html?id=${item.id}">Xem chi tiết trên Web</a>`;
+    let prodLink = normalizeProductLink(item.link || "");
+    if (!prodLink && item.mvd) {
+      const m = await findMatchedOrderByMvd(db, item.mvd);
+      if (m.link) prodLink = m.link;
     }
+    const detailUrl =
+      prodLink && /^https?:\/\//i.test(prodLink)
+        ? prodLink
+        : env.APP_URL
+          ? `${env.APP_URL}/item.html?id=${item.id}`
+          : "";
+    if (detailUrl) caption += `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`;
 
     const replyMarkup = {
       inline_keyboard: [

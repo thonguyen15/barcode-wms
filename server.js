@@ -774,18 +774,21 @@ app.post("/api/external/create", async (req, res) => {
     const package_id = await nextPackageId();
     const token = genToken();
     const t = nowISO();
+    const mvdMatch = await findMatchedOrderByMvdServer(fields.mvd);
+    const initialStatus = mvdMatch.matched ? "WAIT" : "CREATED";
+    const matchedLink = mvdMatch.link || "";
 
     try {
       await db.execute({
         sql: `
           INSERT INTO items (
-            package_id, token, name, serial_raw, serial_clean, condition, mvd, note, battery, coverage,
+            package_id, token, name, serial_raw, serial_clean, condition, mvd, note, battery, coverage, link,
             status, inventory_status, created_at, updated_at, is_deleted, created_by, category
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREATED', 'UNKNOWN', ?, ?, 0, 'shortcut', ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', ?, ?, 0, 'shortcut', ?)
         `,
         args: [
-          package_id, token, fields.name, fields.serial_raw, fields.serial_clean, fields.condition, fields.mvd, fields.note, fields.battery, fields.coverage,
-          t, t, detectCategory(fields.name)
+          package_id, token, fields.name, fields.serial_raw, fields.serial_clean, fields.condition, fields.mvd, fields.note, fields.battery, fields.coverage, matchedLink,
+          initialStatus, t, t, detectCategory(fields.name)
         ]
       });
     } catch (e) {
@@ -805,9 +808,13 @@ app.post("/api/external/create", async (req, res) => {
 
     // Build caption; cắt note nếu tổng vượt giới hạn 1024 ký tự của Telegram
     // (trước đây note dài → caption > 1024 → sendPhoto bị Telegram reject → miss).
-    const linkSuffix = process.env.APP_URL
-      ? `\n\n🔗 <a href="${process.env.APP_URL}/scan.html?token=${token}">Xem chi tiết</a>`
-      : "";
+    const detailUrl =
+      matchedLink && /^https?:\/\//i.test(matchedLink)
+        ? matchedLink
+        : process.env.APP_URL
+          ? `${process.env.APP_URL}/scan.html?token=${token}`
+          : "";
+    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
     const captionData = {
       mvd: fields.mvd || "", name: fields.name || "", serial: fields.serial_clean || "",
       condition: fields.condition || "", battery: fields.battery || "",
@@ -829,7 +836,7 @@ app.post("/api/external/create", async (req, res) => {
     console.log(`[SHORTCUT] Caption: ${caption.substring(0, 200)}...`);
 
     const firstRow = [
-      { text: `⬜ CREATED`, callback_data: "none" },
+      { text: initialStatus === "WAIT" ? "⏳ WAIT" : "⬜ CREATED", callback_data: "none" },
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` }
     ];
 
@@ -1286,7 +1293,7 @@ app.get("/api/orders/unmerged-arrived", requireAuth, requireAdmin, async (req, r
   try {
     const sql = `
       SELECT * FROM items 
-      WHERE is_order = 0 AND is_deleted = 0 AND status = 'CREATED'
+      WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED')
       ORDER BY datetime(updated_at) DESC
     `;
     const { rows } = await db.execute(sql);
@@ -1659,14 +1666,23 @@ app.post("/api/telegram/webhook", async (req, res) => {
       }
 
       if (action === "meru") {
-        const { rows } = await db.execute({ sql: "SELECT id, is_meru_logged FROM items WHERE id = ?", args: [itemId] });
+        const { rows } = await db.execute({ sql: "SELECT id, status, is_meru_logged FROM items WHERE id = ?", args: [itemId] });
         const item = rows[0];
         if (item) {
           const updated_at = nowISO();
           const next_val = item.is_meru_logged ? 0 : 1;
+          const nextStatus =
+            next_val === 1 && item.status === "WAIT"
+              ? "CHECKED"
+              : next_val === 0 && item.status === "CHECKED"
+                ? "WAIT"
+                : item.status;
           const actor = getTgActorName(cb.from);
-          await db.execute({ sql: "UPDATE items SET is_meru_logged = ?, updated_at = ? WHERE id = ?", args: [next_val, updated_at, itemId] });
-          await db.execute({ sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)", args: [itemId, actor, JSON.stringify({ is_meru_logged: next_val }), updated_at] });
+          await db.execute({ sql: "UPDATE items SET is_meru_logged = ?, status = ?, updated_at = ? WHERE id = ?", args: [next_val, nextStatus, updated_at, itemId] });
+          await db.execute({ sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)", args: [itemId, actor, JSON.stringify({ is_meru_logged: next_val, ...(nextStatus !== item.status ? { status: nextStatus } : {}) }), updated_at] });
+          if (nextStatus !== item.status) {
+            await db.execute({ sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)", args: [itemId, item.status, nextStatus, actor, updated_at] });
+          }
 
           await syncTelegramButtons(itemId).catch(e => console.error("Sync TG Meru failed:", e));
 
@@ -1676,7 +1692,7 @@ app.post("/api/telegram/webhook", async (req, res) => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               callback_query_id: cb.id,
-              text: next_val ? "✅ Đã Log Meru!" : "🔄 Đã Hủy Log Meru",
+              text: nextStatus === "CHECKED" ? "✅ Đã Log & chuyển sang CHECKED!" : next_val ? "✅ Đã Log Meru!" : "🔄 Đã Hủy Log Meru",
               show_alert: false
             })
           });
@@ -3873,12 +3889,48 @@ app.get("/api/admin/debug-edit-logs", requireAuth, requireAdmin, async (req, res
   }
 });
 
+async function findMatchedOrderByMvdServer(mvd) {
+  const cleanMvd = String(mvd || "").trim();
+  if (!cleanMvd) return { matched: false, orderId: null, link: "" };
+  const normalizeProdLink = (raw) => {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^m\d{4,}$/i.test(s)) return `https://jp.mercari.com/item/${s.toLowerCase()}`;
+    if (/^z\d{4,}$/i.test(s)) return `https://paypayfleamarket.yahoo.co.jp/item/${s.toLowerCase()}`;
+    return s;
+  };
+  const extractDigits = (raw) => {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) {
+      const m = s.match(/\d{10,14}/) || s.match(/\d+$/);
+      return m ? m[0].toLowerCase() : s.toLowerCase();
+    }
+    return s.toLowerCase();
+  };
+  const n2 = extractDigits(cleanMvd);
+  try {
+    const { rows } = await db.execute(
+      "SELECT id, mvd, link FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 200"
+    );
+    const hit = rows.find((o) => {
+      const n1 = extractDigits(o.mvd);
+      return n1 && n2 && (n1 === n2 || (n1.length >= 4 && n2.length >= 4 && n1.slice(-4) === n2.slice(-4)));
+    });
+    if (!hit) return { matched: false, orderId: null, link: "" };
+    return { matched: true, orderId: Number(hit.id), link: normalizeProdLink(hit.link || "") };
+  } catch {
+    return { matched: false, orderId: null, link: "" };
+  }
+}
+
 // ====== Start server ======
 // Dong bo tat ca cac nut bam tren Telegram (Status, Posted, MeruLogged)
 async function syncTelegramButtons(itemId) {
   try {
     const { rows } = await db.execute({
-      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, is_meru_logged, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note FROM items WHERE id = ?",
+      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, is_meru_logged, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note, link FROM items WHERE id = ?",
       args: [itemId]
     });
     const item = rows[0];
@@ -3898,12 +3950,21 @@ async function syncTelegramButtons(itemId) {
     };
     let caption = `<code>${escTg(JSON.stringify(captionData))}</code>`;
 
-    if (process.env.APP_URL) {
-      caption += `\n\n🔗 <a href="${process.env.APP_URL}/item.html?id=${item.id}">Xem chi tiết trên Web</a>`;
+    let prodLink = String(item.link || "").trim();
+    if (!prodLink && item.mvd) {
+      const m = await findMatchedOrderByMvdServer(item.mvd);
+      if (m.link) prodLink = m.link;
     }
+    const detailUrl =
+      prodLink && /^https?:\/\//i.test(prodLink)
+        ? prodLink
+        : process.env.APP_URL
+          ? `${process.env.APP_URL}/item.html?id=${item.id}`
+          : "";
+    if (detailUrl) caption += `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`;
 
     const firstRow = [
-      { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },
+      { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },
       { text: "↩️", callback_data: `request_return_tg:${item.id}` }
     ];
 

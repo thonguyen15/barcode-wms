@@ -278,13 +278,18 @@
         <button onclick="togglePosted()" style="background:#fef9c3; color:#854d0e">🏷️ ${currentItem.is_posted ? 'Hủy đăng bán' : 'Đánh dấu đã đăng'}</button>
         <button onclick="toggleMeru()" style="background:#f0fdf4; color:#166534">📝 ${currentItem.is_meru_logged ? 'Hủy Log Meru' : 'Đã Log Meru'}</button>
         ${isAdmin ? `<button onclick="delItem()" style="background:#fef2f2; color:#b91c1c; border:1px solid #fee2e2">Xoá cứng</button>` : ""}
+        ${(() => {
+          const raw = String(it.link || "").trim();
+          const url = /^https?:\/\//i.test(raw) ? raw : /^m\d{4,}$/i.test(raw) ? `https://jp.mercari.com/item/${raw.toLowerCase()}` : /^z\d{4,}$/i.test(raw) ? `https://paypayfleamarket.yahoo.co.jp/item/${raw.toLowerCase()}` : "";
+          return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:4px; padding:8px 14px; border-radius:10px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:700; text-decoration:none; font-size:13px">🛒 Link mua</a>` : "";
+        })()}
       </div>
 
       <div class="detail-grid">
         <div class="detail-item"><div class="detail-label">Mã Kiện</div><div class="detail-value" style="color:var(--primary)">${esc(it.package_id)}</div></div>
         <div class="detail-item"><div class="detail-label">Mã Vận Đơn</div><div class="detail-value">${esc(it.mvd)}</div></div>
-        <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="pill" style="${{ SHIPPED: 'background:#dcfce7;color:#166534', RETURN: 'background:#f1f5f9;color:#64748b', RETURNED: 'background:#f1f5f9;color:#64748b', CREATED: 'background:#fef9c3;color:#854d0e', REQUEST_RETURN: 'background:#ffedd5;color:#9a3412', SOLD: 'background:#f3e8ff;color:#6b21a8' }[it.status] || ''}">
-          ${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', REQUEST_RETURN: '🟠', SOLD: '🔵' }[it.status] || '❓'} ${esc(it.status)}
+        <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="pill" style="${{ SHIPPED: 'background:#dcfce7;color:#166534', RETURN: 'background:#f1f5f9;color:#64748b', RETURNED: 'background:#f1f5f9;color:#64748b', CREATED: 'background:#fef9c3;color:#854d0e', WAIT: 'background:#e0f2fe;color:#0369a1', CHECKED: 'background:#dcfce7;color:#15803d', REQUEST_RETURN: 'background:#ffedd5;color:#9a3412', SOLD: 'background:#f3e8ff;color:#6b21a8' }[it.status] || ''}">
+          ${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠', SOLD: '🔵' }[it.status] || '❓'} ${esc(it.status)}
         </span></div></div>
         <div class="detail-item"><div class="detail-label">Loại hàng</div><div class="detail-value"><span class="pill" style="background:var(--primary-light)">${esc(it.category)}</span></div></div>
         <div class="detail-item"><div class="detail-label">Tồn kho</div><div class="detail-value"><span class="pill">${esc(it.inventory_status)}</span></div></div>
@@ -297,7 +302,11 @@
         <div class="detail-item"><div class="detail-label">Giá bán</div><div class="detail-value">${formatMoney(it.sold_price)}</div></div>
         <div class="detail-item"><div class="detail-label">Phí ship</div><div class="detail-value">${formatMoney(it.ship_fee)}</div></div>
         <div class="detail-item"><div class="detail-label">Tiền lời</div><div class="detail-value" style="font-weight:700; color:${it.profit >= 0 ? '#16a34a' : '#ef4444'}">${formatMoney(it.profit)}</div></div>
-        <div class="detail-item" style="grid-column: span 2"><div class="detail-label">Link sản phẩm</div><div class="detail-value">${it.link ? `<a href="${it.link}" target="_blank" style="color:var(--primary); word-break:break-all">${esc(it.link)}</a>` : '-'}</div></div>
+        <div class="detail-item" style="grid-column: span 2"><div class="detail-label">Link sản phẩm</div><div class="detail-value">${(() => {
+          const raw = String(it.link || "").trim();
+          const url = /^https?:\/\//i.test(raw) ? raw : /^m\d{4,}$/i.test(raw) ? `https://jp.mercari.com/item/${raw.toLowerCase()}` : /^z\d{4,}$/i.test(raw) ? `https://paypayfleamarket.yahoo.co.jp/item/${raw.toLowerCase()}` : "";
+          return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); word-break:break-all">${esc(url)}</a>` : (raw ? esc(raw) : '-');
+        })()}</div></div>
       </div>
 
       <div class="detail-item" style="margin-top:16px">
