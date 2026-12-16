@@ -2,7 +2,13 @@ import { Hono } from "hono";
 import { getDb } from "../db.mjs";
 import { escapeTelegramHtml as escTg } from "../format_utils.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
+import {
+  extractProductCode,
+  fetchProductMetaFromLink,
+  normalizeProductLink,
+  parseAndNormalizeDate,
+  resolveShipFee,
+} from "../order_utils.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
@@ -209,7 +215,7 @@ externalRoutes.post("/external/create-order", async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
     let name = String(body.name ?? "").trim();
-    const link = String(body.link ?? "").trim();
+    const link = normalizeProductLink(body.link ?? "");
 
     const rawBuyPrice = body.buy_price;
     const hasBuyPrice = rawBuyPrice !== undefined && rawBuyPrice !== null && String(rawBuyPrice).trim() !== "";

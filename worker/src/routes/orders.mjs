@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
+import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
 
 function orderProfit(order) {
@@ -34,7 +34,7 @@ export const orderRoutes = new Hono()
       const name = (body.name ?? "").trim();
       const buy_price = parseFloat(body.buy_price ?? 0);
       const sold_price = parseFloat(body.sold_price ?? 0);
-      const link = (body.link ?? "").trim();
+      const link = normalizeProductLink(body.link ?? "");
       const note = (body.note ?? "no").trim();
       const mvd = (body.mvd ?? "").trim();
 
@@ -246,7 +246,7 @@ export const orderRoutes = new Hono()
         return Number.isFinite(n) ? n : fallback;
       };
       const name = body.name !== undefined ? String(body.name).trim() : order.name;
-      const link = body.link !== undefined ? String(body.link).trim() : order.link;
+      const link = body.link !== undefined ? normalizeProductLink(body.link) : normalizeProductLink(order.link);
       const buyPrice = num(body.buy_price, order.buy_price || 0);
       const soldPrice = num(body.sold_price, order.sold_price || 0);
       const shipFee = num(body.ship_fee, order.ship_fee || 0);

@@ -220,9 +220,70 @@
       box-shadow: 0 1px 3px rgba(15, 15, 15, 0.08);
     }
 
+    .order-card {
+      transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease, outline-color 0.14s ease;
+    }
+
     .order-card.drag-over {
-      border: 2.5px dashed #0071E3 !important;
-      background: #f0f7ff !important;
+      position: relative;
+      z-index: 25;
+      transform: scale(1.04);
+      border: 2px solid #0071E3 !important;
+      background: #dbeafe !important;
+      box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.22), 0 8px 20px rgba(0, 113, 227, 0.25) !important;
+      animation: dropTargetPulse 1s ease-in-out infinite;
+    }
+
+    .order-card.drag-over::after {
+      content: "📥 Thả để sát nhập";
+      position: absolute;
+      top: -10px;
+      right: 4px;
+      background: #0071E3;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      box-shadow: 0 2px 6px rgba(0, 113, 227, 0.35);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .order-card.drag-over-blocked {
+      position: relative;
+      z-index: 20;
+      transform: scale(0.98);
+      border: 2px dashed #ef4444 !important;
+      background: #fef2f2 !important;
+      opacity: 0.75;
+    }
+
+    .order-card.drag-over-blocked::after {
+      content: "Đã sát nhập";
+      position: absolute;
+      top: -9px;
+      right: 4px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    @keyframes dropTargetPulse {
+
+      0%,
+      100% {
+        box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.22), 0 8px 20px rgba(0, 113, 227, 0.25);
+      }
+
+      50% {
+        box-shadow: 0 0 0 7px rgba(0, 113, 227, 0.32), 0 10px 24px rgba(0, 113, 227, 0.35);
+      }
     }
 
     .order-card.order-status-created {
@@ -272,9 +333,10 @@
     .order-name {
       font-weight: 700;
       color: var(--text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.3;
       margin-bottom: 2px;
     }
 
@@ -485,6 +547,7 @@
       font-weight: 700;
       cursor: pointer;
     }
+
     .order-mvd-link:hover {
       color: #005bb5;
     }
@@ -496,8 +559,15 @@
     }
 
     @keyframes pulseSuggested {
-      0%, 100% { border-color: #0071E3; }
-      50% { border-color: #90caf9; }
+
+      0%,
+      100% {
+        border-color: #0071E3;
+      }
+
+      50% {
+        border-color: #90caf9;
+      }
     }
 
     .arrived-card.highlight-arrived {
@@ -651,6 +721,356 @@
       color: var(--text);
     }
 
+    /* Notion-style Order Sheet */
+    .modal-content.notion-modal {
+      max-width: 490px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 18px 22px 18px;
+      border-radius: 14px;
+    }
+
+    .notion-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .notion-breadcrumb {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #9b9a97;
+      letter-spacing: 0.01em;
+    }
+
+    .notion-title-input {
+      width: calc(100% + 12px);
+      margin: 0 -6px 10px;
+      padding: 5px 6px;
+      border: none;
+      outline: none;
+      border-radius: 6px;
+      background: transparent;
+      font-family: inherit;
+      font-size: 21px;
+      font-weight: 800;
+      color: #1d1d1f;
+      line-height: 1.3;
+      transition: background 0.12s;
+    }
+
+    .notion-title-input:hover,
+    .notion-title-input:focus {
+      background: #f3f3f1;
+    }
+
+    .notion-title-input::placeholder {
+      color: #c7c6c2;
+    }
+
+    .notion-props {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .notion-row {
+      display: grid;
+      grid-template-columns: 122px minmax(0, 1fr);
+      align-items: center;
+      gap: 6px;
+      min-height: 32px;
+    }
+
+    .notion-row.align-top {
+      align-items: flex-start;
+    }
+
+    .notion-row.align-top .notion-key {
+      padding-top: 6px;
+    }
+
+    .notion-key {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #787774;
+      padding: 4px 4px;
+      border-radius: 5px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .notion-ico {
+      width: 16px;
+      text-align: center;
+      font-size: 13px;
+      color: #9b9a97;
+      flex-shrink: 0;
+      font-style: normal;
+    }
+
+    .notion-val {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 30px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      font-size: 13px;
+      color: #1d1d1f;
+      min-width: 0;
+      transition: background 0.12s;
+    }
+
+    .notion-val:hover,
+    .notion-val:focus-within {
+      background: #f3f3f1;
+    }
+
+    .notion-val.readonly:hover {
+      background: transparent;
+    }
+
+    .notion-input {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 13px;
+      font-family: inherit;
+      color: #1d1d1f;
+      padding: 2px 0;
+      min-width: 0;
+    }
+
+    .notion-input::placeholder {
+      color: #b5b4b0;
+    }
+
+    .notion-yen {
+      color: #787774;
+      font-size: 13px;
+      font-weight: 500;
+      user-select: none;
+    }
+
+    .notion-pill-input {
+      width: 82px;
+      border: none;
+      outline: none;
+      background: #efefed;
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      color: #37352f;
+    }
+
+    .notion-select {
+      border: none;
+      outline: none;
+      background: #efefed;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      color: #37352f;
+      cursor: pointer;
+    }
+
+    .notion-url {
+      color: #37352f;
+      text-decoration: underline;
+      text-decoration-color: rgba(55, 53, 47, 0.35);
+      text-underline-offset: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 13px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .notion-url:hover {
+      color: #0071E3;
+      text-decoration-color: #0071E3;
+    }
+
+    .notion-mvd-link {
+      color: #0071E3;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .notion-mvd-link:hover {
+      color: #005bb5;
+    }
+
+    .notion-track-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 7px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 170px;
+    }
+
+    .notion-mini-btn {
+      border: none;
+      background: transparent;
+      color: #9b9a97;
+      cursor: pointer;
+      padding: 3px 5px;
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1;
+      flex-shrink: 0;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .notion-mini-btn:hover {
+      background: #e4e4e1;
+      color: #1d1d1f;
+    }
+
+    .notion-divider {
+      height: 1px;
+      background: #ededeb;
+      margin: 10px 0 8px;
+    }
+
+    .notion-claim-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #dc2626;
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    .arrived-match-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #eff6ff;
+      border: 1.5px solid #93c5fd;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .arrived-match-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #fff;
+      border: 1px solid #bfdbfe;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .arrived-match-meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    @media (max-width: 1024px) {
+      .reconcile-container {
+        flex-direction: column-reverse;
+        gap: 10px;
+        height: calc(100vh - 88px);
+        height: calc(100dvh - 88px);
+      }
+
+      .calendar-panel {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 10px;
+      }
+
+      .calendar-ctrl {
+        margin-bottom: 8px;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .calendar-ctrl h3 {
+        font-size: 15px;
+      }
+
+      .ctrl-btns button {
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+
+      .weekday-row {
+        display: none !important;
+      }
+
+      .calendar-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
+      }
+
+      .calendar-day {
+        min-height: 82px;
+        padding: 5px;
+      }
+
+      .arrived-panel {
+        flex: 0 0 auto;
+        max-width: none;
+        width: 100%;
+      }
+
+      .arrived-panel .panel-header {
+        padding: 8px 12px;
+      }
+
+      .arrived-panel .search-box {
+        padding: 6px 12px;
+      }
+
+      .arrived-panel .search-box input {
+        padding: 6px 10px;
+        font-size: 12.5px;
+      }
+
+      .arrived-list {
+        flex-direction: row;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        gap: 10px;
+        padding: 8px 12px 10px;
+      }
+
+      .arrived-card {
+        flex: 0 0 235px;
+        scroll-snap-align: start;
+        padding: 10px;
+      }
+    }
+
     /* Toast status system */
     #toast {
       position: fixed;
@@ -711,7 +1131,7 @@
       </div>
 
       <!-- Weekday Headers -->
-      <div style="display:grid; grid-template-columns: repeat(7, 1fr); gap:6px; margin-bottom:4px">
+      <div class="weekday-row" style="display:grid; grid-template-columns: repeat(7, 1fr); gap:6px; margin-bottom:4px">
         <div class="weekday-header">Thứ 2</div>
         <div class="weekday-header">Thứ 3</div>
         <div class="weekday-header">Thứ 4</div>
@@ -741,130 +1161,163 @@
     </div>
   </div>
 
-  <!-- Modal: Edit / Merge Calendar Order details -->
+  <!-- Modal: Edit / Merge Calendar Order details (Notion Style) -->
   <div class="modal-overlay" id="orderModal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 id="modalTitle">Chi tiết đơn mua</h3>
-        <button class="close-modal" onclick="closeOrderModal()">&times;</button>
+    <div class="modal-content notion-modal">
+      <div class="notion-topbar">
+        <span class="notion-breadcrumb" id="modalTitle">Chi tiết đơn mua</span>
+        <button class="close-modal" onclick="closeOrderModal()" title="Đóng">&times;</button>
       </div>
       <input type="hidden" id="editOrderId" />
-      <div class="form-group">
-        <label>Tên sản phẩm</label>
-        <input type="text" id="editOrderName" />
-      </div>
-      <div class="form-group">
-        <label>Link sản phẩm</label>
-        <input type="text" id="editOrderLink" placeholder="https://..." />
-      </div>
-      <div class="form-group">
-        <label>Mã vận đơn (MVD) hoặc Link theo dõi</label>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <input type="text" id="editOrderMvd" placeholder="Nhập mã vận đơn hoặc link..." style="flex:1" />
-          <a id="editOrderMvdTrackLink" href="#" target="_blank" style="display:none; font-size:11px; text-decoration:underline; color:#0071E3; white-space:nowrap; font-weight:700;">🔗 Theo dõi</a>
+      <input type="text" id="editOrderName" class="notion-title-input" placeholder="Tên sản phẩm..." />
+
+      <div class="notion-props">
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">📅</i><span>Ngày đặt</span></div>
+          <div class="notion-val">
+            <input type="date" id="editOrderDate" class="notion-input" />
+          </div>
         </div>
-      </div>
-      <div class="form-group" id="editOrderTrackingGroup" style="display:none; padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid var(--border)">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px">
-          <label style="margin:0; font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase">Trạng thái vận chuyển</label>
-          <button type="button" id="checkTrackingBtn" onclick="checkOrderTrackingNow()" style="padding:3px 9px; font-size:11px; font-weight:700; border-radius:7px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; cursor:pointer">🔄 Kiểm tra ngay</button>
+
+        <div class="notion-row" id="editOrderStatusGroup" style="display:none">
+          <div class="notion-key"><i class="notion-ico">🏷</i><span>Trạng thái</span></div>
+          <div class="notion-val">
+            <select id="editOrderStatus" class="notion-select">
+              <option value="CREATED">✓ Trong kho</option>
+              <option value="SOLD">💰 Đã bán</option>
+              <option value="SHIPPED">🟢 Đã giao/ship</option>
+            </select>
+          </div>
         </div>
-        <div id="editOrderTrackingStatus" style="font-size:13px; font-weight:700; color:#1d1d1f">Chưa có dữ liệu</div>
-        <div id="editOrderTrackingMeta" style="font-size:11px; color:var(--muted); margin-top:2px"></div>
-      </div>
-      <div class="form-row-2">
-        <div class="form-group">
-          <label>Giá mua</label>
-          <input type="number" id="editOrderBuyPrice" oninput="updateModalProfit()" />
+
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">🔗</i><span>Link SP</span></div>
+          <div class="notion-val">
+            <div id="linkDisplayWrap" style="display:none; align-items:center; gap:6px; width:100%; min-width:0;">
+              <a id="editOrderLinkAnchor" href="#" target="_blank" rel="noopener noreferrer" class="notion-url"></a>
+              <button type="button" class="notion-mini-btn" onclick="startEditLink()"
+                title="Sửa link hoặc mã sản phẩm">✎</button>
+            </div>
+            <input type="text" id="editOrderLink" class="notion-input"
+              placeholder="Empty — Dán link hoặc mã m... / z..." onblur="finishEditLink()"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();finishEditLink();}" />
+          </div>
         </div>
-        <div class="form-group">
-          <label>Giá bán</label>
-          <input type="number" id="editOrderSoldPrice" oninput="updateModalProfit()" />
+
+        <div class="notion-row" id="editOrderTrackingGroup">
+          <div class="notion-key"><i class="notion-ico">🚚</i><span>Mã vận đơn</span></div>
+          <div class="notion-val">
+            <div id="mvdDisplayWrap" style="display:none; align-items:center; gap:6px; width:100%; min-width:0;">
+              <a id="editOrderMvdTrackLink" href="#" target="_blank" rel="noopener noreferrer"
+                class="notion-mvd-link"></a>
+              <span id="editOrderTrackingStatus" class="notion-track-badge" style="display:none"></span>
+              <div style="margin-left:auto; display:flex; align-items:center; gap:2px; flex-shrink:0;">
+                <button type="button" id="checkTrackingBtn" class="notion-mini-btn" onclick="checkOrderTrackingNow()"
+                  title="Kiểm tra trạng thái vận chuyển ngay">🔄</button>
+                <button type="button" class="notion-mini-btn" onclick="startEditMvd()" title="Sửa mã vận đơn">✎</button>
+              </div>
+            </div>
+            <div id="mvdInputWrap" style="display:flex; align-items:center; gap:4px; width:100%; min-width:0;">
+              <input type="text" id="editOrderMvd" class="notion-input" placeholder="Empty — Nhập MVD hoặc link..."
+                onblur="finishEditMvd()" onkeydown="if(event.key==='Enter'){event.preventDefault();finishEditMvd();}" />
+              <button type="button" id="checkTrackingBtnInline" class="notion-mini-btn"
+                onclick="checkOrderTrackingNow()" title="Kiểm tra vận chuyển" style="display:none">🔄</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="form-row-2">
-        <div class="form-group">
-          <label>Phí vận chuyển</label>
-          <input type="number" id="editOrderShipFee" list="shipFeeSuggestions" oninput="updateModalProfit()" />
-          <datalist id="shipFeeSuggestions">
-            <option value="210"></option>
-            <option value="230"></option>
-            <option value="450"></option>
-            <option value="750"></option>
-            <option value="850"></option>
-            <option value="870"></option>
-            <option value="1050"></option>
-            <option value="1070"></option>
-            <option value="1200"></option>
-            <option value="1450"></option>
-            <option value="1700"></option>
-            <option value="1900"></option>
-            <option value="2100"></option>
-            <option value="2500"></option>
-          </datalist>
+
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">#</i><span>Giá mua</span></div>
+          <div class="notion-val">
+            <span class="notion-yen">¥</span>
+            <input type="number" id="editOrderBuyPrice" class="notion-input" oninput="updateModalProfit()" />
+          </div>
         </div>
-        <div class="form-group">
-          <label>Ngày đặt mua</label>
-          <input type="date" id="editOrderDate" />
+
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">#</i><span>Giá bán</span></div>
+          <div class="notion-val">
+            <span class="notion-yen">¥</span>
+            <input type="number" id="editOrderSoldPrice" class="notion-input" oninput="updateModalProfit()" />
+          </div>
         </div>
-      </div>
-      <div class="form-group" id="editOrderStatusGroup" style="display:none">
-        <label>Trạng thái đơn hàng</label>
-        <select id="editOrderStatus"
-          style="width:100%; padding:8px 12px; height:40px; border-radius:10px; border:1.5px solid var(--border)">
-          <option value="CREATED">✓ Trong kho (CREATED)</option>
-          <option value="SOLD">💰 Đã bán (SOLD)</option>
-          <option value="SHIPPED">🟢 Đã giao/ship (SHIPPED)</option>
-        </select>
+
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">▾</i><span>Phí ship</span></div>
+          <div class="notion-val">
+            <input type="number" id="editOrderShipFee" class="notion-pill-input" list="shipFeeSuggestions"
+              oninput="updateModalProfit()" />
+            <datalist id="shipFeeSuggestions">
+              <option value="210"></option>
+              <option value="230"></option>
+              <option value="450"></option>
+              <option value="750"></option>
+              <option value="850"></option>
+              <option value="870"></option>
+              <option value="1000"></option>
+              <option value="1050"></option>
+              <option value="1070"></option>
+              <option value="1200"></option>
+              <option value="1450"></option>
+              <option value="1700"></option>
+              <option value="1900"></option>
+              <option value="2100"></option>
+              <option value="2500"></option>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="notion-row" id="editOrderProfitGroup">
+          <div class="notion-key" title="Bán × 0.9 − Mua − Ship"><i class="notion-ico">Σ</i><span>Lợi nhuận</span></div>
+          <div class="notion-val readonly">
+            <span id="editOrderProfitVal" style="font-weight:700; font-size:13.5px;">¥0</span>
+          </div>
+        </div>
       </div>
 
-      <!-- Lợi nhuận ước tính -->
-      <div class="form-group" id="editOrderProfitGroup" style="display:none; margin-top:15px; padding:12px; border-radius:10px; background:#f0fdf4; border:1.5px solid #bbf7d0">
-        <label style="font-size:11px; font-weight:700; color:#15803d; margin-bottom:2px; display:block">Lợi nhuận ước tính (Bán * 0.9 - Mua - Ship)</label>
-        <div id="editOrderProfitVal" style="font-size:18px; font-weight:800; color:#16a34a">0</div>
+      <div id="mergedDetailsContainer" style="display:none">
+        <div class="notion-divider"></div>
+        <div class="notion-props">
+          <div class="notion-row">
+            <div class="notion-key"><i class="notion-ico">🔢</i><span>Serial</span></div>
+            <div class="notion-val readonly"><span id="viewMergedSerial"
+                style="font-weight:700; font-family:ui-monospace,SFMono-Regular,monospace"></span></div>
+          </div>
+          <div class="notion-row">
+            <div class="notion-key"><i class="notion-ico">🔋</i><span>Pin</span></div>
+            <div class="notion-val readonly"><span id="viewMergedBattery" style="font-weight:600"></span></div>
+          </div>
+          <div class="notion-row align-top">
+            <div class="notion-key"><i class="notion-ico">📋</i><span>Tình trạng</span></div>
+            <div class="notion-val readonly"><span id="viewMergedCondition"
+                style="line-height:1.45; font-size:12.5px"></span></div>
+          </div>
+          <div class="notion-row align-top">
+            <div class="notion-key"><i class="notion-ico">🛡</i><span>Bảo hành</span></div>
+            <div class="notion-val readonly"><span id="viewMergedCoverage"
+                style="line-height:1.45; font-size:12.5px"></span></div>
+          </div>
+          <div class="notion-row align-top" id="mergedNoteContainer">
+            <div class="notion-key"><i class="notion-ico">💬</i><span>Ghi chú</span></div>
+            <div class="notion-val readonly"><span id="viewMergedNote"
+                style="line-height:1.45; font-size:12.5px"></span></div>
+          </div>
+        </div>
       </div>
 
-      <!-- Thông tin sát nhập từ kho -->
-      <div id="mergedDetailsContainer" style="display:none; margin-top:20px; padding:15px; border-radius:12px; background:#fafafc; border:1px solid var(--border)">
-        <h4 style="margin:0 0 12px 0; font-size:13px; color:#1d1d1f; display:flex; align-items:center; gap:6px; font-weight:700">
-          <span>📦 Thông tin sát nhập từ kho</span>
-        </h4>
-        <div style="font-size:12px; display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; line-height:1.5; color:#4a4a4f">
-          <div>
-            <span style="color:var(--muted); display:block; font-size:10px; text-transform:uppercase; font-weight:700; margin-bottom:2px">Mã vận đơn (MVD)</span>
-            <span id="viewMergedMvd" style="font-weight:700; color:#0071E3"></span>
-          </div>
-          <div>
-            <span style="color:var(--muted); display:block; font-size:10px; text-transform:uppercase; font-weight:700; margin-bottom:2px">Số Serial</span>
-            <span id="viewMergedSerial" style="font-weight:700; color:#1d1d1f"></span>
-          </div>
-          <div>
-            <span style="color:var(--muted); display:block; font-size:10px; text-transform:uppercase; font-weight:700; margin-bottom:2px">Tình trạng máy</span>
-            <span id="viewMergedCondition" style="font-weight:600; color:#1d1d1f"></span>
-          </div>
-          <div>
-            <span style="color:var(--muted); display:block; font-size:10px; text-transform:uppercase; font-weight:700; margin-bottom:2px">Dung lượng pin</span>
-            <span id="viewMergedBattery" style="font-weight:600; color:#1d1d1f"></span>
-          </div>
-          <div style="grid-column: span 2">
-            <span style="color:var(--muted); display:block; font-size:10px; text-transform:uppercase; font-weight:700; margin-bottom:2px">Thông tin bảo hành</span>
-            <span id="viewMergedCoverage" style="color:#1d1d1f"></span>
-          </div>
-        </div>
-        <div id="mergedNoteContainer" style="margin-top:12px; padding:10px; border-radius:8px; background:#fff; border:1px solid #e5e5ea; font-size:12px">
-          <span style="color:var(--muted); font-size:10px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:4px">Ghi chú / Khiếu nại</span>
-          <span id="viewMergedNote" style="color:#1d1d1f; line-height:1.4"></span>
-        </div>
-      </div>
-      <div class="modal-footer">
+      <div class="modal-footer" style="margin-top:16px; padding-top:12px; border-top:1px solid #ededeb">
         <div style="display:flex; gap:8px">
-          <button class="delete-order-btn" id="deleteOrderBtn" onclick="deleteOrder()">Xóa đơn</button>
+          <button class="delete-order-btn" id="deleteOrderBtn" onclick="deleteOrder()"
+            style="padding:7px 12px; font-size:12px">Xóa đơn</button>
           <button class="delete-order-btn" id="unmergeOrderBtn" onclick="unmergeOrder()"
-            style="background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; display:none">Hủy sát nhập</button>
+            style="background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; display:none; padding:7px 12px; font-size:12px">Hủy
+            sát nhập</button>
         </div>
         <div style="display:flex; gap:8px">
-          <button class="cancel-modal-btn" onclick="closeOrderModal()">Hủy</button>
-          <button class="save-order-btn" onclick="saveOrderDetails()">Lưu</button>
+          <button class="cancel-modal-btn" onclick="closeOrderModal()"
+            style="padding:7px 14px; font-size:12.5px">Hủy</button>
+          <button class="save-order-btn" onclick="saveOrderDetails()"
+            style="padding:7px 16px; font-size:12.5px">Lưu</button>
         </div>
       </div>
     </div>
@@ -872,50 +1325,69 @@
 
   <!-- Modal: View Arrived Item Details -->
   <div class="modal-overlay" id="arrivedItemModal">
-    <div class="modal-content" style="max-width: 440px;">
+    <div class="modal-content" style="max-width: 460px; max-height: 90vh; overflow-y: auto;">
       <div class="modal-header">
         <h3>Chi tiết hàng về từ kho</h3>
         <button class="close-modal" onclick="closeArrivedItemModal()">&times;</button>
       </div>
+      <div id="arrivedMatchedOrdersBox" style="margin-bottom: 12px;"></div>
       <div style="display:flex; flex-direction:column; gap:12px; font-size:13px; line-height:1.5; color:#1d1d1f">
         <div style="padding-bottom:12px; border-bottom:1px solid var(--border)">
-          <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:4px">Tên sản phẩm</span>
+          <span
+            style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:4px">Tên
+            sản phẩm</span>
           <strong style="font-size:15px; color:#1d1d1f" id="arrivedViewName"></strong>
         </div>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px">
           <div>
-            <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Mã vận đơn (MVD)</span>
+            <span
+              style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Mã
+              vận đơn (MVD)</span>
             <span id="arrivedViewMvd" style="font-weight:700; color:#0071E3"></span>
           </div>
           <div>
-            <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Số Serial</span>
+            <span
+              style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Số
+              Serial</span>
             <span id="arrivedViewSerial" style="font-weight:700"></span>
           </div>
           <div>
-            <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Tình trạng máy</span>
+            <span
+              style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Tình
+              trạng máy</span>
             <span id="arrivedViewCondition"></span>
           </div>
           <div>
-            <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Pin</span>
+            <span
+              style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Pin</span>
             <span id="arrivedViewBattery" style="font-weight:600"></span>
           </div>
         </div>
         <div>
-          <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Thông tin bảo hành</span>
+          <span
+            style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Thông
+            tin bảo hành</span>
           <span id="arrivedViewCoverage"></span>
         </div>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px">
           <div>
-            <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Mã vạch (Package ID)</span>
+            <span
+              style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Mã
+              vạch (Package ID)</span>
             <code id="arrivedViewPackageId"></code>
           </div>
           <div>
-            <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Ngày quét</span>
+            <span
+              style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:2px">Ngày
+              quét</span>
             <span id="arrivedViewDate"></span>
           </div>
         </div>
-        <div id="arrivedViewNoteContainer" style="padding:10px; border-radius:8px; background:#fafafc; border:1px solid #e5e5ea">
-          <span style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:4px">Ghi chú / Khiếu nại</span>
+        <div id="arrivedViewNoteContainer"
+          style="padding:10px; border-radius:8px; background:#fafafc; border:1px solid #e5e5ea">
+          <span
+            style="color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:700; display:block; margin-bottom:4px">Ghi
+            chú / Khiếu nại</span>
           <span id="arrivedViewNote" style="line-height:1.4"></span>
         </div>
       </div>
@@ -930,12 +1402,42 @@
 
   <script>
     // System variables
+    const NARROW_BREAKPOINT = 1024;
+    const isNarrowScreen = () => window.innerWidth <= NARROW_BREAKPOINT;
     let currentYear = new Date().getFullYear();
     let currentMonthIdx = new Date().getMonth(); // 0 - 11
+    let narrowEndDate = new Date();
+    narrowEndDate.setHours(0, 0, 0, 0);
+    let lastNarrowMode = isNarrowScreen();
     let ordersList = [];
     let unmergedArrivedList = [];
     let currentUserRole = null;
     let currentUserName = null;
+
+    function formatYmd(dt) {
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    }
+
+    function getNarrowWindowDates() {
+      const days = [];
+      for (let offset = 15; offset >= 0; offset--) {
+        const dt = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() - offset);
+        days.push(dt);
+      }
+      return days;
+    }
+
+    let resizeModeTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeModeTimer);
+      resizeModeTimer = setTimeout(() => {
+        const nowNarrow = isNarrowScreen();
+        if (nowNarrow !== lastNarrowMode) {
+          lastNarrowMode = nowNarrow;
+          loadMonthData();
+        }
+      }, 150);
+    });
 
     // Toast alert helper
     let toastTimer = null;
@@ -961,9 +1463,27 @@
       const s = String(raw ?? "").trim();
       if (!s) return "";
       if (/^https?:\/\//i.test(s)) return s;
-      if (/^m\d{5,}$/i.test(s)) return `https://jp.mercari.com/item/${s.toLowerCase()}`;
-      if (/^z\d{5,}$/i.test(s)) return `https://paypayfleamarket.yahoo.co.jp/item/${s.toLowerCase()}`;
+      if (/^m\d{4,}$/i.test(s)) return `https://jp.mercari.com/item/${s.toLowerCase()}`;
+      if (/^z\d{4,}$/i.test(s)) return `https://paypayfleamarket.yahoo.co.jp/item/${s.toLowerCase()}`;
       return "";
+    }
+
+    function formatShortUrl(url) {
+      const clean = String(url || "").replace(/^https?:\/\/(www\.)?/i, "");
+      if (clean.length <= 42) return clean;
+      return clean.slice(0, 26) + "…" + clean.slice(-12);
+    }
+
+    function resolveMvdHref(rawMvd, carrier) {
+      const s = String(rawMvd || "").trim();
+      if (!s) return "";
+      if (/^https?:\/\//i.test(s)) return s;
+      const code = extractTrackingNumber(s).replace(/[^0-9]/g, "");
+      if (!code) return "";
+      const c = String(carrier || "").toLowerCase();
+      if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
+      if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(code)}`;
+      return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(code)}`;
     }
 
     // Auth verification
@@ -1004,7 +1524,7 @@
         // Match any consecutive sequence of 10 to 14 digits anywhere in the URL (typical Japanese carriers)
         const match = trimmed.match(/\d{10,14}/);
         if (match) return match[0];
-        
+
         // Fallback: search for any sequence of digits at the end of the URL
         const matchEnd = trimmed.match(/\d+$/);
         if (matchEnd) return matchEnd[0];
@@ -1017,7 +1537,7 @@
       const num1 = extractTrackingNumber(mvd1).trim().toLowerCase();
       const num2 = extractTrackingNumber(mvd2).trim().toLowerCase();
       if (num1 === num2) return true;
-      
+
       if (num1.length >= 4 && num2.length >= 4) {
         return num1.slice(-4) === num2.slice(-4);
       }
@@ -1029,8 +1549,13 @@
       return note.trim().toLowerCase() !== "no";
     }
 
-    // Month Navigation
+    // Month / 16-day Window Navigation
     function prevMonth() {
+      if (isNarrowScreen()) {
+        narrowEndDate = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() - 16);
+        loadMonthData();
+        return;
+      }
       if (currentMonthIdx === 0) {
         currentMonthIdx = 11;
         currentYear--;
@@ -1041,6 +1566,11 @@
     }
 
     function nextMonth() {
+      if (isNarrowScreen()) {
+        narrowEndDate = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() + 16);
+        loadMonthData();
+        return;
+      }
       if (currentMonthIdx === 11) {
         currentMonthIdx = 0;
         currentYear++;
@@ -1051,21 +1581,38 @@
     }
 
     function currentMonth() {
-      currentYear = new Date().getFullYear();
-      currentMonthIdx = new Date().getMonth();
+      const now = new Date();
+      currentYear = now.getFullYear();
+      currentMonthIdx = now.getMonth();
+      narrowEndDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       loadMonthData();
     }
 
     // Load Data APIs
     async function loadMonthData() {
-      const monthStr = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
-      document.getElementById("calendarMonthLabel").textContent = `Tháng ${String(currentMonthIdx + 1).padStart(2, '0')} / ${currentYear}`;
+      const narrow = isNarrowScreen();
+      lastNarrowMode = narrow;
+      let monthKeys = [];
+      if (narrow) {
+        const days = getNarrowWindowDates();
+        const first = days[0];
+        const last = days[days.length - 1];
+        const fmtDm = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+        document.getElementById("calendarMonthLabel").textContent = `${fmtDm(first)} – ${fmtDm(last)}/${last.getFullYear()} (16 ngày)`;
+        monthKeys = [...new Set(days.map(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`))];
+      } else {
+        const monthStr = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
+        document.getElementById("calendarMonthLabel").textContent = `Tháng ${String(currentMonthIdx + 1).padStart(2, '0')} / ${currentYear}`;
+        monthKeys = [monthStr];
+      }
 
       try {
-        // Load Calendar Orders
-        const r1 = await fetch(`/api/orders?month=${monthStr}`);
-        const j1 = await r1.json();
-        ordersList = j1.rows || [];
+        const orderResponses = await Promise.all(
+          monthKeys.map(m => fetch(`/api/orders?month=${m}`).then(r => r.json()))
+        );
+        const byId = new Map();
+        orderResponses.forEach(j => (j.rows || []).forEach(row => byId.set(row.id, row)));
+        ordersList = [...byId.values()];
 
         // Load Unmerged Arrived items
         const r2 = await fetch("/api/orders/unmerged-arrived");
@@ -1080,10 +1627,127 @@
       }
     }
 
+    function createCalendarDayCell(dateStr, labelHtml, isToday) {
+      const dayDiv = document.createElement("div");
+      dayDiv.className = "calendar-day";
+      if (isToday) dayDiv.classList.add("today");
+
+      const dayOrders = ordersList.filter(o => o.order_date === dateStr);
+      if (dayOrders.some(o => isClaimNote(o.note))) {
+        dayDiv.classList.add("day-has-claims");
+      }
+
+      dayDiv.ondragover = (e) => {
+        e.preventDefault();
+        dayDiv.style.background = "#e6f7ff";
+        dayDiv.style.borderColor = "#1890ff";
+      };
+      dayDiv.ondragleave = () => {
+        dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
+        dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
+      };
+      dayDiv.ondrop = async (e) => {
+        e.preventDefault();
+        dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
+        dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
+
+        const arrivedId = e.dataTransfer.getData("text/plain");
+        if (dayOrders.length === 1) {
+          await mergeItems(dayOrders[0].id, arrivedId);
+        } else if (dayOrders.length > 1) {
+          showToast("ℹ️ Vui lòng thả vào đúng thẻ đơn hàng cụ thể trên lịch!");
+        } else {
+          showToast("ℹ️ Không thể đối chiếu vì ngày này chưa tạo đơn mua hàng!");
+        }
+      };
+
+      let dayHtml = `
+        <div class="day-num">
+          <span>${labelHtml}</span>
+          <button class="add-day-order-btn" onclick="openAddOrderModal('${dateStr}')" title="Thêm đơn mua">+</button>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; gap:4px; width:100%; align-items:stretch">
+      `;
+
+      dayOrders.forEach(o => {
+        let statusClass = "order-status-ordered";
+        if (o.status === "CREATED") statusClass = "order-status-created";
+        else if (o.status === "SOLD") statusClass = "order-status-sold";
+        else if (o.status === "SHIPPED") statusClass = "order-status-shipped";
+
+        let linkIcon = "";
+        const resolvedLink = safeProductUrl(o.link);
+        if (resolvedLink) {
+          linkIcon = `<a href="${esc(resolvedLink)}" target="_blank" rel="noopener noreferrer" class="order-link-btn" onclick="event.stopPropagation()">🔗</a>`;
+        }
+
+        const isSuggestedMatch = o.status === 'ORDERED' && o.mvd && unmergedArrivedList.some(a => isMvdMatch(o.mvd, a.mvd));
+        const matchClass = isSuggestedMatch ? "suggested-order-match" : "";
+
+        const trackingNum = extractTrackingNumber(o.mvd);
+        let mvdHtml = esc(o.mvd || "-");
+        if (o.mvd) {
+          const trimmedMvd = o.mvd.trim();
+          if (/^https?:\/\//i.test(trimmedMvd)) {
+            mvdHtml = `<a href="${esc(trimmedMvd)}" target="_blank" rel="noopener noreferrer" class="order-mvd-link" onclick="event.stopPropagation()">${esc(trackingNum)}</a>`;
+          }
+        }
+
+        const trackingBadge = getTrackingStyle(o.tracking_status);
+        const trackingCardHtml = o.tracking_status
+          ? `<div style="color:${trackingBadge.color}; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc((o.tracking_carrier ? o.tracking_carrier + ': ' : '') + o.tracking_status)}">${trackingBadge.icon} ${esc(o.tracking_status)}</div>`
+          : "";
+
+        dayHtml += `
+          <div class="order-card ${statusClass} ${matchClass}" 
+               data-order-id="${o.id}" 
+               data-mvd="${esc(o.mvd || '')}" 
+               onclick="openEditOrderModal(${o.id})"
+               onmouseenter="handleOrderHover(this)"
+               onmouseleave="handleOrderLeave(this)"
+               ondragover="handleOrderDragOver(event, this)"
+               ondragleave="handleOrderDragLeave(event, this)"
+               ondrop="handleCardDrop(event, ${o.id})">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 4px;">
+              <div class="order-name" style="flex: 1; min-width: 0; margin-bottom: 0;" title="${esc(o.name)}">${esc(o.name)}</div>
+              ${linkIcon}
+            </div>
+            <div style="font-size:9px; color:var(--muted); margin-top:4px; padding-top:4px; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:1px">
+              <div>MVD: ${mvdHtml}</div>
+              ${trackingCardHtml}
+            </div>
+          </div>
+        `;
+      });
+
+      dayHtml += `</div>`;
+      dayDiv.innerHTML = dayHtml;
+      return dayDiv;
+    }
+
     // Render Calendar UI
     function renderCalendar() {
       const grid = document.getElementById("calendarGrid");
       grid.innerHTML = "";
+      const today = new Date();
+      const todayStr = formatYmd(today);
+
+      if (isNarrowScreen()) {
+        const weekdays = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+        const days = getNarrowWindowDates();
+        days.forEach(dt => {
+          const dateStr = formatYmd(dt);
+          const isToday = dateStr === todayStr;
+          const wd = weekdays[dt.getDay()];
+          const dm = `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+          const wdStyle = dt.getDay() === 0 ? "color:#ef4444" : "";
+          const labelHtml = isToday
+            ? `<span style="color:#0071E3; font-weight:800">${wd} ${dm}</span>`
+            : `<span style="${wdStyle}">${wd}</span> <b>${dm}</b>`;
+          grid.appendChild(createCalendarDayCell(dateStr, labelHtml, isToday));
+        });
+        return;
+      }
 
       // Find first day of the month and total days
       const firstDayDate = new Date(currentYear, currentMonthIdx, 1);
@@ -1105,126 +1769,10 @@
       }
 
       // Current Month days
-      const today = new Date();
       for (let d = 1; d <= totalDays; d++) {
         const dateStr = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        const dayDiv = document.createElement("div");
-        dayDiv.className = "calendar-day";
-
-        const isToday = today.getFullYear() === currentYear && today.getMonth() === currentMonthIdx && today.getDate() === d;
-        if (isToday) dayDiv.classList.add("today");
-
-        // Filter orders of this date
-        const dayOrders = ordersList.filter(o => o.order_date === dateStr);
-
-        // Check if any merged item in this day has a claim
-        const hasClaim = dayOrders.some(o => isClaimNote(o.note));
-        if (hasClaim) {
-          dayDiv.classList.add("day-has-claims");
-        }
-
-        // Drop zone behaviors for the day box
-        dayDiv.ondragover = (e) => {
-          e.preventDefault();
-          dayDiv.style.background = "#e6f7ff";
-          dayDiv.style.borderColor = "#1890ff";
-        };
-        dayDiv.ondragleave = () => {
-          dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
-          dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
-        };
-        dayDiv.ondrop = async (e) => {
-          e.preventDefault();
-          dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
-          dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
-
-          const arrivedId = e.dataTransfer.getData("text/plain");
-          if (dayOrders.length === 1) {
-            await mergeItems(dayOrders[0].id, arrivedId);
-          } else if (dayOrders.length > 1) {
-            showToast("ℹ️ Vui lòng thả vào đúng thẻ đơn hàng cụ thể trên lịch!");
-          } else {
-            showToast("ℹ️ Không thể đối chiếu vì ngày này chưa tạo đơn mua hàng!");
-          }
-        };
-
-        // Day cell content
-        let dayHtml = `
-          <div class="day-num">
-            <span>${d}</span>
-            <button class="add-day-order-btn" onclick="openAddOrderModal('${dateStr}')" title="Thêm đơn mua">+</button>
-          </div>
-          <div style="flex:1; display:flex; flex-direction:column; gap:4px; width:100%; align-items:stretch">
-        `;
-
-        dayOrders.forEach(o => {
-          const isClaim = isClaimNote(o.note);
-          const profitClass = o.profit >= 0 ? "profit-positive" : "profit-negative";
-
-          let statusClass = "order-status-ordered";
-          let statusBadge = `<span class="order-badge badge-ordered">Chờ hàng</span>`;
-
-          if (o.status === "CREATED") {
-            statusClass = "order-status-created";
-            statusBadge = `<span class="order-badge badge-created">✓ Kho</span>`;
-          } else if (o.status === "SOLD") {
-            statusClass = "order-status-sold";
-            statusBadge = `<span class="order-badge badge-sold">💰 Đã bán</span>`;
-          } else if (o.status === "SHIPPED") {
-            statusClass = "order-status-shipped";
-            statusBadge = `<span class="order-badge badge-shipped">🟢 Shipped</span>`;
-          }
-
-          let linkIcon = "";
-          const resolvedLink = safeProductUrl(o.link);
-          if (resolvedLink) {
-            linkIcon = `<a href="${esc(resolvedLink)}" target="_blank" rel="noopener noreferrer" class="order-link-btn" onclick="event.stopPropagation()">🔗</a>`;
-          }
-
-          const isSuggestedMatch = o.status === 'ORDERED' && o.mvd && unmergedArrivedList.some(a => isMvdMatch(o.mvd, a.mvd));
-          const matchClass = isSuggestedMatch ? "suggested-order-match" : "";
-
-          const trackingNum = extractTrackingNumber(o.mvd);
-          let mvdHtml = esc(o.mvd || "-");
-          if (o.mvd) {
-            const trimmedMvd = o.mvd.trim();
-            const isUrl = /^https?:\/\//i.test(trimmedMvd);
-            if (isUrl) {
-              mvdHtml = `<a href="${esc(trimmedMvd)}" target="_blank" rel="noopener noreferrer" class="order-mvd-link" onclick="event.stopPropagation()">${esc(trackingNum)}</a>`;
-            }
-          }
-
-          const trackingBadge = getTrackingStyle(o.tracking_status);
-          const trackingCardHtml = o.tracking_status
-            ? `<div style="color:${trackingBadge.color}; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc((o.tracking_carrier ? o.tracking_carrier + ': ' : '') + o.tracking_status)}">${trackingBadge.icon} ${esc(o.tracking_status)}</div>`
-            : "";
-
-          // Generate card HTML
-          dayHtml += `
-            <div class="order-card ${statusClass} ${matchClass}" 
-                 data-order-id="${o.id}" 
-                 data-mvd="${esc(o.mvd || '')}" 
-                 onclick="openEditOrderModal(${o.id})"
-                 onmouseenter="handleOrderHover(this)"
-                 onmouseleave="handleOrderLeave(this)"
-                 ondragover="event.preventDefault(); event.stopPropagation(); this.classList.add('drag-over')"
-                 ondragleave="event.stopPropagation(); this.classList.remove('drag-over')"
-                 ondrop="handleCardDrop(event, ${o.id})">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
-                <div class="order-name" style="flex: 1; min-width: 0; margin-bottom: 0;" title="${esc(o.name)}">${esc(o.name)}</div>
-                ${linkIcon}
-              </div>
-              <div style="font-size:9px; color:var(--muted); margin-top:4px; padding-top:4px; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:1px">
-                <div>MVD: ${mvdHtml}</div>
-                ${trackingCardHtml}
-              </div>
-            </div>
-          `;
-        });
-
-        dayHtml += `</div>`;
-        dayDiv.innerHTML = dayHtml;
-        grid.appendChild(dayDiv);
+        const isToday = dateStr === todayStr;
+        grid.appendChild(createCalendarDayCell(dateStr, String(d), isToday));
       }
 
       // Next Month days to fill end gap
@@ -1324,7 +1872,7 @@
           card.style.opacity = "1";
           // Remove highlights
           document.querySelectorAll(".order-card").forEach(el => {
-            el.classList.remove("drag-over");
+            el.classList.remove("drag-over", "drag-over-blocked");
             el.style.border = "";
             el.style.background = "";
             el.classList.remove("highlight-order");
@@ -1357,12 +1905,31 @@
       });
     }
 
+    function handleOrderDragOver(e, el) {
+      e.preventDefault();
+      e.stopPropagation();
+      const canMerge = el.classList.contains("order-status-ordered");
+      const cls = canMerge ? "drag-over" : "drag-over-blocked";
+      if (!el.classList.contains(cls)) {
+        document.querySelectorAll(".order-card.drag-over, .order-card.drag-over-blocked").forEach(other => {
+          if (other !== el) other.classList.remove("drag-over", "drag-over-blocked");
+        });
+        el.classList.add(cls);
+      }
+    }
+
+    function handleOrderDragLeave(e, el) {
+      e.stopPropagation();
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      el.classList.remove("drag-over", "drag-over-blocked");
+    }
+
     // Drag-over card dropping logic
     async function handleCardDrop(e, orderId) {
       e.preventDefault();
       e.stopPropagation();
       document.querySelectorAll(".order-card").forEach(el => {
-        el.classList.remove("drag-over");
+        el.classList.remove("drag-over", "drag-over-blocked");
         el.style.border = "";
         el.style.background = "";
       });
@@ -1402,13 +1969,32 @@
         if (r.ok) {
           showToast("✅ Sát nhập đơn hàng thành công!");
           loadMonthData();
+          return true;
         } else {
           showToast("❌ " + (j.error || "Gặp lỗi khi sát nhập"), true);
+          return false;
         }
       } catch (e) {
         showToast("❌ Lỗi kết nối server", true);
         console.error(e);
+        return false;
       }
+    }
+
+    async function quickMergeFromArrivedModal(orderId, arrivedItemId) {
+      const ok = await mergeItems(orderId, arrivedItemId);
+      if (ok) closeArrivedItemModal();
+    }
+
+    async function manualMergeFromArrivedModal(arrivedItemId) {
+      const sel = document.getElementById("arrivedManualOrderSelect");
+      const orderId = sel ? parseInt(sel.value, 10) : 0;
+      if (!orderId) {
+        showToast("❌ Vui lòng chọn đơn hàng trên lịch", true);
+        return;
+      }
+      const ok = await mergeItems(orderId, arrivedItemId);
+      if (ok) closeArrivedItemModal();
     }
 
     // Toggle Claim Status on physical items (updates note to "no" or a value)
@@ -1455,13 +2041,22 @@
             firstMatched = false;
             const container = document.getElementById("arrivedList");
             if (container) {
-              const containerTop = container.getBoundingClientRect().top;
-              const targetTop = target.getBoundingClientRect().top;
-              const relativeTop = targetTop - containerTop;
-              container.scrollTo({
-                top: container.scrollTop + relativeTop,
-                behavior: 'smooth'
-              });
+              if (window.innerWidth <= 1024) {
+                const containerLeft = container.getBoundingClientRect().left;
+                const targetLeft = target.getBoundingClientRect().left;
+                container.scrollTo({
+                  left: container.scrollLeft + (targetLeft - containerLeft) - 12,
+                  behavior: 'smooth'
+                });
+              } else {
+                const containerTop = container.getBoundingClientRect().top;
+                const targetTop = target.getBoundingClientRect().top;
+                const relativeTop = targetTop - containerTop;
+                container.scrollTo({
+                  top: container.scrollTop + relativeTop,
+                  behavior: 'smooth'
+                });
+              }
             }
           }
         }
@@ -1485,29 +2080,69 @@
       const buyPrice = parseFloat(document.getElementById("editOrderBuyPrice").value || 0);
       const soldPrice = parseFloat(document.getElementById("editOrderSoldPrice").value || 0);
       const shipFee = parseFloat(document.getElementById("editOrderShipFee").value || 0);
-      const profit = soldPrice * 0.9 - buyPrice - shipFee;
-      
+      const profit = Math.round(soldPrice * 0.9 - buyPrice - shipFee);
+
       const profitValEl = document.getElementById("editOrderProfitVal");
-      const profitGroupEl = document.getElementById("editOrderProfitGroup");
-      if (profitValEl && profitGroupEl) {
-        profitValEl.textContent = formatMoney(profit) + " đ";
-        if (profit >= 0) {
-          profitValEl.style.color = "#16a34a";
-          profitGroupEl.style.background = "#f0fdf4";
-          profitGroupEl.style.borderColor = "#bbf7d0";
-          profitGroupEl.querySelector("label").style.color = "#15803d";
-        } else {
-          profitValEl.style.color = "#dc2626";
-          profitGroupEl.style.background = "#fef2f2";
-          profitGroupEl.style.borderColor = "#fca5a5";
-          profitGroupEl.querySelector("label").style.color = "#b91c1c";
-        }
+      if (profitValEl) {
+        const sign = profit < 0 ? "-" : "";
+        profitValEl.textContent = `${sign}¥${formatMoney(Math.abs(profit))}`;
+        profitValEl.style.color = profit >= 0 ? "#15803d" : "#dc2626";
       }
     }
 
     function openArrivedItemModal(itemId) {
       const item = unmergedArrivedList.find(x => x.id === itemId);
       if (!item) return;
+
+      const matchBox = document.getElementById("arrivedMatchedOrdersBox");
+      if (matchBox) {
+        const matchedOrders = item.mvd
+          ? ordersList.filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd))
+          : [];
+        if (matchedOrders.length > 0) {
+          const rowsHtml = matchedOrders.map(o => {
+            const url = safeProductUrl(o.link);
+            const linkBtn = url
+              ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="margin-left:4px; text-decoration:none">🔗</a>`
+              : "";
+            const mvdCode = extractTrackingNumber(o.mvd) || o.mvd || "-";
+            return `
+              <div class="arrived-match-item">
+                <div style="min-width:0; flex:1">
+                  <div style="font-weight:700; font-size:13px; color:#1d1d1f; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc(o.name)}">${esc(o.name)}${linkBtn}</div>
+                  <div class="arrived-match-meta">📅 ${esc(o.order_date || "-")} • ¥${formatMoney(o.buy_price || 0)} • MVD: ${esc(mvdCode)}</div>
+                </div>
+                <button type="button" class="quick-merge-btn" style="padding:6px 10px; font-size:12px; flex-shrink:0" onclick="quickMergeFromArrivedModal(${o.id}, ${item.id})">⚡ Khớp nhanh</button>
+              </div>
+            `;
+          }).join("");
+          matchBox.innerHTML = `
+            <div class="arrived-match-box">
+              <div style="font-size:11.5px; font-weight:800; color:#1d4ed8;">⚡ Đơn khớp MVD trên lịch (${matchedOrders.length})</div>
+              ${rowsHtml}
+            </div>
+          `;
+        } else {
+          const openOrders = ordersList.filter(o => o.status === "ORDERED");
+          const optsHtml = openOrders
+            .map(o => `<option value="${o.id}">${esc(o.order_date || "")} — ${esc(o.name)} (¥${formatMoney(o.buy_price || 0)})</option>`)
+            .join("");
+          matchBox.innerHTML = openOrders.length
+            ? `
+              <div style="padding:9px 11px; border-radius:10px; background:#f8fafc; border:1px solid var(--border); display:flex; flex-direction:column; gap:6px;">
+                <div style="font-size:11px; font-weight:700; color:var(--muted);">Chưa có đơn khớp MVD — Chọn đơn chờ hàng để sát nhập:</div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <select id="arrivedManualOrderSelect" style="flex:1; min-width:0; padding:6px 8px; border-radius:7px; border:1px solid var(--border); font-size:12px; background:#fff">
+                    <option value="">-- Chọn đơn trên lịch --</option>
+                    ${optsHtml}
+                  </select>
+                  <button type="button" class="quick-merge-btn" style="padding:6px 10px; font-size:12px; flex-shrink:0" onclick="manualMergeFromArrivedModal(${item.id})">Sát nhập</button>
+                </div>
+              </div>
+            `
+            : `<div style="padding:8px 10px; border-radius:8px; background:#f8fafc; border:1px solid var(--border); font-size:11.5px; color:var(--muted);">Chưa có đơn chờ hàng khớp MVD trong tháng này.</div>`;
+        }
+      }
 
       document.getElementById("arrivedViewName").textContent = item.name || "-";
       document.getElementById("arrivedViewMvd").textContent = item.mvd || "-";
@@ -1516,7 +2151,7 @@
       document.getElementById("arrivedViewBattery").textContent = item.battery || "-";
       document.getElementById("arrivedViewCoverage").textContent = item.coverage || "-";
       document.getElementById("arrivedViewPackageId").textContent = item.package_id || "-";
-      
+
       let dateText = "-";
       if (item.updated_at) {
         try {
@@ -1565,35 +2200,125 @@
       return { icon: "📦", color: "#334155", bg: "#f8fafc", border: "#e2e8f0" };
     }
 
-    function renderModalTrackingBox(carrier, statusText, updatedAt) {
-      const box = document.getElementById("editOrderTrackingGroup");
-      const statusEl = document.getElementById("editOrderTrackingStatus");
-      const metaEl = document.getElementById("editOrderTrackingMeta");
-      if (!box || !statusEl || !metaEl) return;
-      box.style.display = "block";
-      if (statusText) {
-        const st = getTrackingStyle(statusText);
-        box.style.background = st.bg;
-        box.style.borderColor = st.border;
-        statusEl.style.color = st.color;
-        statusEl.textContent = `${st.icon} ${statusText}`;
-        const parts = [];
-        if (carrier) parts.push(`Hãng: ${carrier}`);
-        if (updatedAt) {
-          try {
-            parts.push(`Cập nhật: ${new Date(updatedAt).toLocaleString("vi-VN")}`);
-          } catch (e) {
-            parts.push(`Cập nhật: ${updatedAt}`);
-          }
-        }
-        metaEl.textContent = parts.join(" • ");
+    let modalTrackingState = { carrier: "", statusText: "", updatedAt: "" };
+
+    function syncNotionLinkField(forceInput = false) {
+      const input = document.getElementById("editOrderLink");
+      const wrap = document.getElementById("linkDisplayWrap");
+      const anchor = document.getElementById("editOrderLinkAnchor");
+      if (!input || !wrap || !anchor) return;
+      const resolved = safeProductUrl(input.value);
+      if (resolved) input.value = resolved;
+      if (!forceInput && resolved) {
+        anchor.href = resolved;
+        anchor.textContent = formatShortUrl(resolved);
+        anchor.title = resolved;
+        wrap.style.display = "flex";
+        input.style.display = "none";
       } else {
-        box.style.background = "#f8fafc";
-        box.style.borderColor = "var(--border)";
-        statusEl.style.color = "#64748b";
-        statusEl.textContent = "Chưa có dữ liệu (cron tự check mỗi 15 phút hoặc bấm Kiểm tra ngay)";
-        metaEl.textContent = "";
+        wrap.style.display = "none";
+        input.style.display = "block";
       }
+    }
+
+    function startEditLink() {
+      syncNotionLinkField(true);
+      const input = document.getElementById("editOrderLink");
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }
+
+    function finishEditLink() {
+      syncNotionLinkField(false);
+    }
+
+    function renderModalTrackingBox(carrier, statusText, updatedAt) {
+      modalTrackingState = { carrier: carrier || "", statusText: statusText || "", updatedAt: updatedAt || "" };
+      syncNotionMvdField(false);
+    }
+
+    function syncNotionMvdField(forceInput = false) {
+      const input = document.getElementById("editOrderMvd");
+      const displayWrap = document.getElementById("mvdDisplayWrap");
+      const inputWrap = document.getElementById("mvdInputWrap");
+      const linkEl = document.getElementById("editOrderMvdTrackLink");
+      const statusEl = document.getElementById("editOrderTrackingStatus");
+      const inlineBtn = document.getElementById("checkTrackingBtnInline");
+      if (!input || !displayWrap || !inputWrap || !linkEl || !statusEl) return;
+
+      const rawMvd = input.value.trim();
+      const hasOrderId = Boolean(document.getElementById("editOrderId").value);
+      if (inlineBtn) inlineBtn.style.display = hasOrderId ? "inline-block" : "none";
+
+      if (!forceInput && rawMvd) {
+        const codeLabel = extractTrackingNumber(rawMvd) || rawMvd;
+        const href = resolveMvdHref(rawMvd, modalTrackingState.carrier);
+        if (href) {
+          linkEl.href = href;
+          linkEl.style.pointerEvents = "auto";
+          linkEl.style.textDecoration = "underline";
+        } else {
+          linkEl.href = "#";
+          linkEl.style.pointerEvents = "none";
+          linkEl.style.textDecoration = "none";
+        }
+        linkEl.textContent = "🔗 " + codeLabel;
+        linkEl.title = rawMvd;
+
+        if (modalTrackingState.statusText) {
+          const st = getTrackingStyle(modalTrackingState.statusText);
+          statusEl.style.display = "inline-flex";
+          statusEl.style.color = st.color;
+          statusEl.style.background = st.bg;
+          statusEl.style.border = `1px solid ${st.border}`;
+          statusEl.textContent = `${st.icon} ${modalTrackingState.statusText}`;
+          const metaParts = [];
+          if (modalTrackingState.carrier) metaParts.push(modalTrackingState.carrier);
+          if (modalTrackingState.updatedAt) {
+            try {
+              metaParts.push(new Date(modalTrackingState.updatedAt).toLocaleString("vi-VN"));
+            } catch (e) {
+              metaParts.push(modalTrackingState.updatedAt);
+            }
+          }
+          statusEl.title = metaParts.join(" • ");
+        } else {
+          statusEl.style.display = "none";
+          statusEl.textContent = "";
+        }
+
+        const checkBtn = document.getElementById("checkTrackingBtn");
+        if (checkBtn) checkBtn.style.display = hasOrderId ? "inline-block" : "none";
+
+        displayWrap.style.display = "flex";
+        inputWrap.style.display = "none";
+      } else {
+        displayWrap.style.display = "none";
+        inputWrap.style.display = "flex";
+      }
+    }
+
+    function startEditMvd() {
+      syncNotionMvdField(true);
+      const input = document.getElementById("editOrderMvd");
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }
+
+    function finishEditMvd() {
+      const input = document.getElementById("editOrderMvd");
+      const orderId = document.getElementById("editOrderId").value;
+      if (input && orderId) {
+        const o = ordersList.find(x => String(x.id) === String(orderId));
+        if (o && input.value.trim() !== String(o.mvd || "").trim()) {
+          modalTrackingState = { carrier: "", statusText: "", updatedAt: "" };
+        }
+      }
+      syncNotionMvdField(false);
     }
 
     async function checkOrderTrackingNow() {
@@ -1605,9 +2330,9 @@
         return;
       }
       const btn = document.getElementById("checkTrackingBtn");
-      const origText = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = "⏳ Đang kiểm tra...";
+      const btnInline = document.getElementById("checkTrackingBtnInline");
+      if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+      if (btnInline) { btnInline.disabled = true; btnInline.textContent = "⏳"; }
       try {
         const r = await fetch(`/api/orders/${orderId}/check-tracking`, {
           method: "POST",
@@ -1631,27 +2356,24 @@
           renderCalendar();
           showToast(`✅ ${data.carrier}: ${data.statusText}`);
         } else {
-          renderModalTrackingBox("", "", "");
-          document.getElementById("editOrderTrackingStatus").textContent = "Chưa tìm thấy thông tin trên Yamato / JP Post / Sagawa";
+          renderModalTrackingBox("", "Chưa có dữ liệu", "");
           showToast("ℹ️ Hãng chưa có dữ liệu cho mã vận đơn này");
         }
       } catch (e) {
         showToast("❌ Lỗi kết nối khi kiểm tra vận đơn", true);
       } finally {
-        btn.disabled = false;
-        btn.textContent = origText;
+        if (btn) { btn.disabled = false; btn.textContent = "🔄"; }
+        if (btnInline) { btnInline.disabled = false; btnInline.textContent = "🔄"; }
       }
     }
 
     // Modal Control: Create / Edit Orders
     function openAddOrderModal(dateStr) {
-      document.getElementById("modalTitle").textContent = "Thêm đơn mua hàng mới";
+      document.getElementById("modalTitle").textContent = "Thêm đơn mua mới";
       document.getElementById("editOrderId").value = "";
       document.getElementById("editOrderName").value = "";
       document.getElementById("editOrderLink").value = "";
       document.getElementById("editOrderMvd").value = "";
-      document.getElementById("editOrderMvdTrackLink").style.display = "none";
-      document.getElementById("editOrderTrackingGroup").style.display = "none";
       document.getElementById("editOrderBuyPrice").value = 0;
       document.getElementById("editOrderSoldPrice").value = 0;
       document.getElementById("editOrderShipFee").value = 0;
@@ -1661,8 +2383,12 @@
       document.getElementById("deleteOrderBtn").style.display = "none";
       document.getElementById("unmergeOrderBtn").style.display = "none";
       document.getElementById("editOrderStatusGroup").style.display = "none";
-      document.getElementById("editOrderProfitGroup").style.display = "none";
       document.getElementById("mergedDetailsContainer").style.display = "none";
+
+      modalTrackingState = { carrier: "", statusText: "", updatedAt: "" };
+      syncNotionLinkField(true);
+      syncNotionMvdField(true);
+      updateModalProfit();
 
       document.getElementById("orderModal").classList.add("active");
     }
@@ -1671,21 +2397,13 @@
       const o = ordersList.find(x => x.id === orderId);
       if (!o) return;
 
-      document.getElementById("modalTitle").textContent = "Chỉnh sửa đơn mua hàng";
+      document.getElementById("modalTitle").textContent = "Đơn mua #" + o.id;
       document.getElementById("editOrderId").value = o.id;
       document.getElementById("editOrderName").value = o.name || "";
-      document.getElementById("editOrderLink").value = o.link || "";
+      document.getElementById("editOrderLink").value = safeProductUrl(o.link) || o.link || "";
       document.getElementById("editOrderMvd").value = o.mvd || "";
 
-      const trackLinkEl = document.getElementById("editOrderMvdTrackLink");
-      if ((o.mvd || "").trim().startsWith("http://") || (o.mvd || "").trim().startsWith("https://")) {
-        trackLinkEl.href = o.mvd.trim();
-        trackLinkEl.textContent = "🔗 " + extractTrackingNumber(o.mvd);
-        trackLinkEl.style.display = "inline";
-      } else {
-        trackLinkEl.style.display = "none";
-      }
-
+      syncNotionLinkField(false);
       renderModalTrackingBox(o.tracking_carrier, o.tracking_status, o.tracking_updated_at);
 
       document.getElementById("editOrderBuyPrice").value = o.buy_price || 0;
@@ -1695,7 +2413,7 @@
       document.getElementById("deleteOrderBtn").style.display = "block";
 
       if (o.status !== 'ORDERED') {
-        document.getElementById("editOrderStatusGroup").style.display = "block";
+        document.getElementById("editOrderStatusGroup").style.display = "grid";
         document.getElementById("editOrderStatus").value = o.status;
       } else {
         document.getElementById("editOrderStatusGroup").style.display = "none";
@@ -1707,34 +2425,24 @@
         document.getElementById("unmergeOrderBtn").style.display = "none";
       }
 
-      // Show profit and calculate it
-      document.getElementById("editOrderProfitGroup").style.display = "block";
       updateModalProfit();
 
-      // Show merged details if merged
       const mergedContainer = document.getElementById("mergedDetailsContainer");
-      if (o.merged_from_id || o.mvd || o.serial_clean || o.condition || o.battery || o.coverage || (o.note && o.note !== 'no')) {
+      const hasWarehouseData = Boolean(
+        o.merged_from_id || o.serial_clean || o.condition || o.battery || o.coverage || (o.note && o.note !== 'no')
+      );
+      if (hasWarehouseData) {
         mergedContainer.style.display = "block";
-        document.getElementById("viewMergedMvd").textContent = "";
         document.getElementById("viewMergedSerial").textContent = o.serial_clean || "-";
         document.getElementById("viewMergedCondition").textContent = o.condition || "-";
         document.getElementById("viewMergedBattery").textContent = o.battery || "-";
         document.getElementById("viewMergedCoverage").textContent = o.coverage || "-";
-        
-        const noteContainer = document.getElementById("mergedNoteContainer");
+
         const noteEl = document.getElementById("viewMergedNote");
         if (isClaimNote(o.note)) {
-          noteEl.textContent = o.note;
-          noteEl.style.color = "#dc2626";
-          noteEl.style.fontWeight = "bold";
-          noteContainer.style.background = "#fef2f2";
-          noteContainer.style.borderColor = "#fca5a5";
+          noteEl.innerHTML = `<span class="notion-claim-pill">${esc(o.note)}</span>`;
         } else {
           noteEl.textContent = (o.note && o.note !== "no") ? o.note : "-";
-          noteEl.style.color = "#1d1d1f";
-          noteEl.style.fontWeight = "normal";
-          noteContainer.style.background = "#fff";
-          noteContainer.style.borderColor = "#e5e5ea";
         }
       } else {
         mergedContainer.style.display = "none";
@@ -1749,9 +2457,10 @@
 
     async function saveOrderDetails() {
       const orderId = document.getElementById("editOrderId").value;
+      const rawLink = document.getElementById("editOrderLink").value.trim();
       const payload = {
         name: document.getElementById("editOrderName").value.trim(),
-        link: document.getElementById("editOrderLink").value.trim(),
+        link: safeProductUrl(rawLink) || rawLink,
         buy_price: parseFloat(document.getElementById("editOrderBuyPrice").value || 0),
         sold_price: parseFloat(document.getElementById("editOrderSoldPrice").value || 0),
         ship_fee: parseFloat(document.getElementById("editOrderShipFee").value || 0),

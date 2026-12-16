@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectShipFee, parseAndNormalizeDate, parseShipFees } from "../src/order_utils.mjs";
+import { detectShipFee, normalizeProductLink, parseAndNormalizeDate, parseShipFees } from "../src/order_utils.mjs";
 import {
   allocateBuyPrices,
   classifyProductCategory,
@@ -104,4 +104,14 @@ test("detectShipFee applies default and custom per-category shipping fees", () =
   assert.equal(detectShipFee("iPad Air 5", custom), 900);
   assert.equal(detectShipFee("Magic Keyboard 11", custom), 600);
   assert.equal(detectShipFee("Apple Watch S9", custom), 210);
+});
+
+test("normalizeProductLink converts bare m.../z... codes to Mercari/Yahoo Furima URLs and preserves full links", () => {
+  assert.equal(normalizeProductLink("m91350206197"), "https://jp.mercari.com/item/m91350206197");
+  assert.equal(normalizeProductLink("Z747195702"), "https://paypayfleamarket.yahoo.co.jp/item/z747195702");
+  assert.equal(
+    normalizeProductLink("https://jp.mercari.com/item/m12345?utm_source=ios"),
+    "https://jp.mercari.com/item/m12345?utm_source=ios",
+  );
+  assert.equal(normalizeProductLink(""), "");
 });

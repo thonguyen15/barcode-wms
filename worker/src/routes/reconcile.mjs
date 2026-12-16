@@ -1,7 +1,13 @@
 import { Hono } from "hono";
 import { getDb } from "../db.mjs";
 import { genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { extractProductCode, fetchProductMetaFromLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
+import {
+  extractProductCode,
+  fetchProductMetaFromLink,
+  normalizeProductLink,
+  parseAndNormalizeDate,
+  resolveShipFee,
+} from "../order_utils.mjs";
 import {
   classifyProductCategory,
   detectModelSignature,
@@ -84,7 +90,7 @@ reconcileRoutes.use("/reconcile/*", async (c, next) => {
 
 reconcileRoutes.post("/reconcile/log-order", async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const link = String(body.link || "").trim();
+  const link = normalizeProductLink(body.link || "");
   const rawCode = String(body.item_code || body.mercari_item_id || link || body.code || "").trim();
   const mercariItemId = extractProductCode(rawCode) || rawCode;
   if (!mercariItemId) return c.json({ error: "Thiếu mã sản phẩm (item_code / link)" }, 400);
@@ -140,7 +146,7 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
     const nextTitle = `${String(order.title || "")} + ${title}`.slice(0, 240);
     const nextCount = prevRows.length + cleanItems.length;
 
-    const itemLink = link || `https://jp.mercari.com/item/${mercariItemId}`;
+    const itemLink = normalizeProductLink(link || mercariItemId);
     const orderDateVal = String(order.order_date || orderDate);
     for (const it of cleanItems) {
       const category = classifyProductCategory(it.name);

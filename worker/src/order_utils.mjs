@@ -95,6 +95,16 @@ export function extractProductCode(input) {
   return match ? match[1].toLowerCase() : null;
 }
 
+/** Convert a bare m.../z... item code into its Mercari or Yahoo Furima URL while preserving full URLs. */
+export function normalizeProductLink(input) {
+  const s = String(input ?? "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^m\d{4,}$/i.test(s)) return `https://jp.mercari.com/item/${s.toLowerCase()}`;
+  if (/^z\d{4,}$/i.test(s)) return `https://paypayfleamarket.yahoo.co.jp/item/${s.toLowerCase()}`;
+  return s;
+}
+
 function decodeBasicHtmlEntities(str) {
   return String(str ?? "")
     .replace(/&amp;/g, "&")
