@@ -175,6 +175,34 @@
     }
 
     function esc(s) { return (s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
+    function extractTrackingNumber(mvd) {
+      const s = String(mvd || "").trim();
+      if (!s) return "";
+      if (/^https?:\/\//i.test(s)) {
+        const m = s.match(/\d{10,14}/) || s.match(/\d+$/);
+        return m ? m[0] : s;
+      }
+      return s;
+    }
+    function resolveMvdHref(rawMvd, carrier) {
+      const s = String(rawMvd || "").trim();
+      if (!s) return "";
+      if (/^https?:\/\//i.test(s)) return s;
+      const digits = extractTrackingNumber(s).replace(/[^0-9]/g, "");
+      if (digits.length < 10) return "";
+      const c = String(carrier || "").toLowerCase();
+      if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
+      if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(digits)}`;
+      return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(digits)}`;
+    }
+    function renderMvdLink(rawMvd, carrier) {
+      const code = extractTrackingNumber(rawMvd);
+      if (!code) return "-";
+      const href = resolveMvdHref(rawMvd, carrier);
+      return href
+        ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); text-decoration:underline">${esc(code)}</a>`
+        : esc(code);
+    }
     function formatMoney(val) {
       if (val === undefined || val === null || isNaN(val) || val === 0) return "0";
       return new Intl.NumberFormat("vi-VN").format(val);
@@ -298,7 +326,7 @@
 
       <div class="detail-grid">
         <div class="detail-item"><div class="detail-label">Mã Kiện</div><div class="detail-value" style="color:var(--primary)">${esc(it.package_id)}</div></div>
-        <div class="detail-item"><div class="detail-label">Mã Vận Đơn</div><div class="detail-value">${esc(it.mvd)}</div></div>
+        <div class="detail-item"><div class="detail-label">Mã Vận Đơn</div><div class="detail-value">${renderMvdLink(it.mvd, it.tracking_carrier)}</div></div>
         <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="pill" style="${{ SHIPPED: 'background:#dcfce7;color:#166534', RETURN: 'background:#f1f5f9;color:#64748b', RETURNED: 'background:#f1f5f9;color:#64748b', CREATED: 'background:#fef9c3;color:#854d0e', WAIT: 'background:#e0f2fe;color:#0369a1', CHECKED: 'background:#dcfce7;color:#15803d', REQUEST_RETURN: 'background:#ffedd5;color:#9a3412', SOLD: 'background:#f3e8ff;color:#6b21a8' }[it.status] || ''}">
           ${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠', SOLD: '🔵' }[it.status] || '❓'} ${esc(it.status)}
         </span></div></div>
@@ -340,7 +368,7 @@
     </div>
   `;
 
-      const png = await makeLabelPng({ mvd: it.mvd, serial: it.serial_clean || it.serial_raw, name: it.name, qrDataUrl: json.qrDataUrl });
+      const png = await makeLabelPng({ mvd: extractTrackingNumber(it.mvd), serial: it.serial_clean || it.serial_raw, name: it.name, qrDataUrl: json.qrDataUrl });
       document.getElementById("photoBox").innerHTML = `
     <div style="background:var(--bg); padding:20px; border-radius:16px; text-align:center">
       <div class="detail-label" style="margin-bottom:12px">Bản xem trước Tem In</div>

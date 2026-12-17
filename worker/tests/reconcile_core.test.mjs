@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectShipFee, isMvdMatch, normalizeProductLink, parseAndNormalizeDate, parseShipFees } from "../src/order_utils.mjs";
+import {
+  detectShipFee,
+  extractTrackingCode,
+  isMvdMatch,
+  normalizeProductLink,
+  parseAndNormalizeDate,
+  parseShipFees,
+  resolveTrackingHref,
+} from "../src/order_utils.mjs";
 import { buildItemQuery } from "../src/item_utils.mjs";
 import {
   allocateBuyPrices,
@@ -151,4 +159,15 @@ test("isMvdMatch preserves 4-digit and tracking URL matching and buildItemQuery 
   assert.ok(stockQ.where.some((w) => w.includes("'WAIT'") && w.includes("'CHECKED'")));
   const oldTabQ = buildItemQuery({ tab: "not_logged" });
   assert.equal(oldTabQ.where.some((w) => w.includes("is_meru_logged")), false);
+
+  assert.equal(
+    extractTrackingCode("https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?number01=623238482322"),
+    "623238482322",
+  );
+  assert.equal(
+    resolveTrackingHref("https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?number01=623238482322"),
+    "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?number01=623238482322",
+  );
+  assert.equal(resolveTrackingHref("2322"), "");
+  assert.ok(resolveTrackingHref("725567234770").includes("725567234770"));
 });

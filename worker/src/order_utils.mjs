@@ -105,14 +105,32 @@ export function normalizeProductLink(input) {
   return s;
 }
 
-function extractTrackingDigits(raw) {
+/** Extract the clean tracking number from a raw MVD code or carrier tracking URL. */
+export function extractTrackingCode(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
   if (/^https?:\/\//i.test(s)) {
     const m = s.match(/\d{10,14}/) || s.match(/\d+$/);
-    return m ? m[0].toLowerCase() : s.toLowerCase();
+    return m ? m[0] : s;
   }
-  return s.toLowerCase();
+  return s;
+}
+
+/** Resolve a clickable carrier tracking URL for an MVD URL or 10+ digit tracking number. */
+export function resolveTrackingHref(raw, carrier = "") {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  const digits = extractTrackingCode(s).replace(/[^0-9]/g, "");
+  if (digits.length < 10) return "";
+  const c = String(carrier || "").toLowerCase();
+  if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
+  if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(digits)}`;
+  return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(digits)}`;
+}
+
+function extractTrackingDigits(raw) {
+  return extractTrackingCode(raw).toLowerCase();
 }
 
 /** Return true when two MVD strings refer to the same shipment code (exact or last 4 digits). */

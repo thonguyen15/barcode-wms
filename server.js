@@ -803,8 +803,10 @@ app.post("/api/external/create", async (req, res) => {
     const newItem = itemRows[0];
 
     // Notify Telegram with Formatted Label + Button
+    const mvdCode = extractTrackingCodeServer(fields.mvd || "");
+    const mvdUrl = resolveTrackingHrefServer(fields.mvd || "");
     const qrBuffer = await QRCode.toBuffer(token, { margin: 1, width: 400, errorCorrectionLevel: 'L' });
-    const labelBuffer = await generateLabelBuffer(fields, qrBuffer);
+    const labelBuffer = await generateLabelBuffer({ ...fields, mvd: mvdCode }, qrBuffer);
 
     // Build caption; cắt note nếu tổng vượt giới hạn 1024 ký tự của Telegram
     // (trước đây note dài → caption > 1024 → sendPhoto bị Telegram reject → miss).
@@ -814,9 +816,12 @@ app.post("/api/external/create", async (req, res) => {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/scan.html?token=${token}`
           : "";
-    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
+    const footerParts = [];
+    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escTg(mvdUrl)}">${escTg(mvdCode)}</a>`);
+    if (detailUrl) footerParts.push(`🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>`);
+    const linkSuffix = footerParts.length ? `\n\n${footerParts.join("  •  ")}` : "";
     const captionData = {
-      mvd: fields.mvd || "", name: fields.name || "", serial: fields.serial_clean || "",
+      mvd: mvdCode, name: fields.name || "", serial: fields.serial_clean || "",
       condition: fields.condition || "", battery: fields.battery || "",
       coverage: fields.coverage || "", note: fields.note || ""
     };
@@ -4191,12 +4196,34 @@ async function findMatchedOrderByMvdServer(mvd) {
   }
 }
 
+function extractTrackingCodeServer(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) {
+    const m = s.match(/\d{10,14}/) || s.match(/\d+$/);
+    return m ? m[0] : s;
+  }
+  return s;
+}
+
+function resolveTrackingHrefServer(raw, carrier = "") {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  const digits = extractTrackingCodeServer(s).replace(/[^0-9]/g, "");
+  if (digits.length < 10) return "";
+  const c = String(carrier || "").toLowerCase();
+  if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
+  if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(digits)}`;
+  return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(digits)}`;
+}
+
 // ====== Start server ======
 // Dong bo tat ca cac nut bam tren Telegram (Status, Posted, Check)
 async function syncTelegramButtons(itemId) {
   try {
     const { rows } = await db.execute({
-      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note, link FROM items WHERE id = ?",
+      sql: "SELECT * FROM items WHERE id = ?",
       args: [itemId]
     });
     const item = rows[0];
@@ -4205,8 +4232,10 @@ async function syncTelegramButtons(itemId) {
     const token = process.env.TELEGRAM_BOT_TOKEN;
 
     // 1. Quay lai Caption don gian
+    const mvdCode = extractTrackingCodeServer(item.mvd || "");
+    const mvdUrl = resolveTrackingHrefServer(item.mvd || "", item.tracking_carrier || "");
     const captionData = {
-      mvd: item.mvd || "",
+      mvd: mvdCode,
       name: item.name || "",
       serial: item.serial_clean || "",
       condition: item.condition || "",
@@ -4227,7 +4256,10 @@ async function syncTelegramButtons(itemId) {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/item.html?id=${item.id}`
           : "";
-    if (detailUrl) caption += `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`;
+    const footerParts = [];
+    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escTg(mvdUrl)}">${escTg(mvdCode)}</a>`);
+    if (detailUrl) footerParts.push(`🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`);
+    if (footerParts.length) caption += `\n\n${footerParts.join("  •  ")}`;
 
     const firstRow = [
       { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },

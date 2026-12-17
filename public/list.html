@@ -203,30 +203,6 @@
       }
     }
 
-    async function toggleCheck(id) {
-      try {
-        const r = await fetch(`/api/items/${id}/meru-logged`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({})
-        });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok && j.status) {
-          const msg = j.message || (j.status === 'CHECKED' ? '✅ Đã chuyển sang CHECKED' : '⏳ Đã chuyển lại WAIT');
-          showToast(msg, Boolean(j.conflict));
-          if (j.merged) {
-            await load();
-          } else {
-            const it = cachedData.rows.find(i => i.id === id);
-            if (it) it.status = j.status;
-            render();
-          }
-        } else {
-          showToast('ℹ️ ' + (j.error || 'Không thể đổi trạng thái'), true);
-        }
-      } catch (e) { showToast('❌ Lỗi kết nối', true); }
-    }
-
     async function requestReturn(id, name) {
       if (!confirm(`Gửi yêu cầu Return và Xóa sản phẩm:\n"${name}"?`)) return;
       try {
@@ -488,18 +464,7 @@
                   <td class="hide-mobile" style="color:var(--muted); font-family:monospace; font-size:13px">${esc(r.serial_clean || "-")}</td>
                   <td class="hide-mobile"><span class="pill" style="background:${r.inventory_status === 'IN_STOCK' ? '#dbeafe' : '#f1f5f9'}">${esc(r.inventory_status)}</span></td>
                   <td class="hide-mobile">${diff} ngày ${isStale ? '⚠️' : ''}</td>
-                  <td>
-                    ${(r.status === 'WAIT' || r.status === 'CHECKED') ? `
-                      <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap">
-                        ${statusPill(r.status)}
-                        <button onclick="toggleCheck(${r.id})"
-                                title="${r.status === 'WAIT' ? 'Bấm để chuyển sang CHECKED & khớp nhanh đơn MVD' : 'Bấm để chuyển lại WAIT'}"
-                                style="padding:4px 8px; font-size:11px; border-radius:8px; font-weight:700; background:${r.status === 'CHECKED' ? '#dcfce7' : '#fee2e2'}; color:${r.status === 'CHECKED' ? '#15803d' : '#b91c1c'}; border:1px solid ${r.status === 'CHECKED' ? '#bbf7d0' : '#fecaca'}; cursor:pointer">
-                          ${r.status === 'CHECKED' ? '🟢 Log' : '🔴 Log'}
-                        </button>
-                      </div>
-                    ` : statusPill(r.status)}
-                  </td>
+                  <td>${statusPill(r.status)}</td>
                   ${!isShippedOrReturn ? `<td style="font-size:12px; color:var(--muted)">${timeStr}</td>` : ""}
                 </tr>
               `}).join("")}

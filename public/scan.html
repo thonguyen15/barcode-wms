@@ -349,12 +349,19 @@
         <table cellpadding="10">
           <thead><tr><th>Sản phẩm</th><th>Serial</th><th class="hide-mobile">Mã vận đơn</th><th class="hide-mobile">Loại</th></tr></thead>
           <tbody>
-            ${rows.map(r => `<tr>
+            ${rows.map(r => {
+              const rawMvd = String(r.mvd || "").trim();
+              const mvdCode = /^https?:\/\//i.test(rawMvd) ? (rawMvd.match(/\d{10,14}/) || rawMvd.match(/\d+$/) || [rawMvd])[0] : rawMvd;
+              const digits = mvdCode.replace(/[^0-9]/g, "");
+              const mvdHref = /^https?:\/\//i.test(rawMvd) ? rawMvd : (digits.length >= 10 ? `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(digits)}` : "");
+              const mvdCell = mvdHref ? `<a href="${esc(mvdHref)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); text-decoration:underline">${esc(mvdCode)}</a>` : esc(mvdCode || "-");
+              return `<tr>
               <td style="font-weight:600">${esc(r.name)}</td>
               <td style="font-family:monospace; font-size:13px">${esc(r.serial)}</td>
-              <td class="hide-mobile">${esc(r.mvd)}</td>
+              <td class="hide-mobile">${mvdCell}</td>
               <td class="hide-mobile"><span class="pill">${esc(r.category || "-")}</span></td>
-            </tr>`).join("")}
+            </tr>`;
+            }).join("")}
           </tbody>
         </table>
       </div>

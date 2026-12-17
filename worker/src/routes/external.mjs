@@ -4,11 +4,13 @@ import { escapeTelegramHtml as escTg } from "../format_utils.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import {
   extractProductCode,
+  extractTrackingCode,
   fetchProductMetaFromLink,
   findMatchedOrderByMvd,
   normalizeProductLink,
   parseAndNormalizeDate,
   resolveShipFee,
+  resolveTrackingHref,
 } from "../order_utils.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
@@ -103,7 +105,9 @@ externalRoutes.post("/external/create", async (c) => {
     const { rows: itemRows } = await db.execute({ sql: "SELECT id FROM items WHERE token = ?", args: [token] });
     const newItem = itemRows[0];
 
-    const labelBuffer = await renderLabel(fields, token);
+    const mvdCode = extractTrackingCode(fields.mvd || "");
+    const mvdUrl = resolveTrackingHref(fields.mvd || "");
+    const labelBuffer = await renderLabel({ ...fields, mvd: mvdCode }, token);
 
     const detailUrl =
       matchedLink && /^https?:\/\//i.test(matchedLink)
@@ -111,9 +115,12 @@ externalRoutes.post("/external/create", async (c) => {
         : c.env.APP_URL
           ? `${c.env.APP_URL}/scan.html?token=${token}`
           : "";
-    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
+    const footerParts = [];
+    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escTg(mvdUrl)}">${escTg(mvdCode)}</a>`);
+    if (detailUrl) footerParts.push(`🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>`);
+    const linkSuffix = footerParts.length ? `\n\n${footerParts.join("  •  ")}` : "";
     const captionData = {
-      mvd: fields.mvd || "",
+      mvd: mvdCode,
       name: fields.name || "",
       serial: fields.serial_clean || "",
       condition: fields.condition || "",
