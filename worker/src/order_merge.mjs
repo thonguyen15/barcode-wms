@@ -1,0 +1,266 @@
+import { getDb } from "./db.mjs";
+import { detectCategory, nowISO } from "./items_common.mjs";
+import { isMvdMatch } from "./order_utils.mjs";
+
+export const UNMERGEABLE_STATUSES = new Set(["CREATED", "WAIT", "CHECKED"]);
+
+/** Ensure merge-backup columns exist on the items table. */
+export async function ensureOrderMergeColumns(db) {
+  for (const col of ["original_order_name TEXT", "original_order_category TEXT", "original_order_package_id TEXT"]) {
+    try {
+      await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
+    } catch {}
+  }
+}
+
+/** Normalize a category string so aliases like aw/apple_watch compare equal. */
+export function normCategoryKey(v) {
+  const s = String(v || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!s) return "";
+  if (s === "aw" || s === "watch" || s === "applewatch") return "applewatch";
+  if (s === "mk" || s === "magickeyboard" || s === "keyboard") return "keyboard";
+  if (s === "pen" || s === "applepencil" || s === "pencil") return "pencil";
+  if (s === "mba" || s === "mbp" || s === "mac" || s === "macbook") return "macbook";
+  return s;
+}
+
+/** Find the unique suggested pending order for an arrived item, or report a conflict. */
+export async function findSuggestedOrdersForArrived(db, arrivedItem) {
+  const mvd = String(arrivedItem?.mvd || "").trim();
+  if (!mvd) return { status: "none" };
+
+  const { rows } = await db.execute(
+    "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND status = 'ORDERED' AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY order_date DESC, id DESC LIMIT 500",
+  );
+  const allMvdHits = rows.filter((o) => isMvdMatch(o.mvd, mvd));
+  if (allMvdHits.length === 0) return { status: "none" };
+  if (allMvdHits.length === 1) return { status: "matched", order: allMvdHits[0] };
+
+  const itemCat = normCategoryKey(arrivedItem.category);
+  const sameCat = itemCat ? allMvdHits.filter((o) => normCategoryKey(o.category) === itemCat) : [];
+  if (sameCat.length === 1) return { status: "matched", order: sameCat[0] };
+  if (sameCat.length >= 2) {
+    return {
+      status: "conflict_same_category",
+      count: sameCat.length,
+      category: String(arrivedItem.category || sameCat[0].category || "").trim(),
+      orders: sameCat,
+    };
+  }
+
+  const orderCats = [...new Set(allMvdHits.map((o) => normCategoryKey(o.category)).filter(Boolean))];
+  if (orderCats.length === 1) {
+    return {
+      status: "conflict_same_category",
+      count: allMvdHits.length,
+      category: String(allMvdHits[0].category || "").trim(),
+      orders: allMvdHits,
+    };
+  }
+  return { status: "conflict_ambiguous", count: allMvdHits.length, orders: allMvdHits };
+}
+
+/** Atomically merge an arrived warehouse item into an open calendar order, swapping QR and Telegram refs. */
+export async function executeOrderMerge(env, db, order, arrived, actor, { statusOverride = null } = {}) {
+  await ensureOrderMergeColumns(db);
+  const t = nowISO();
+  const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
+  const mergedName = arrived.name || order.name;
+  const mergedCategory = arrived.category || (await detectCategory(env, mergedName));
+  const mergedStatus =
+    statusOverride || (UNMERGEABLE_STATUSES.has(arrived.status) ? arrived.status : "CREATED");
+  const mergedPosted = Math.max(Number(order.is_posted || 0), Number(arrived.is_posted || 0));
+  const parkSuffix = `${arrived.id}_${Date.now()}`;
+
+  await db.batch([
+    {
+      sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ?, merged_from_id = NULL, package_id = ?, token = ? WHERE id = ?",
+      args: [t, actor, `__park_pkg_${parkSuffix}`, `__park_tok_${parkSuffix}`, arrived.id],
+    },
+    {
+      sql: `
+        UPDATE items
+        SET
+          original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
+          original_order_category = COALESCE(NULLIF(original_order_category, ''), category),
+          original_order_package_id = COALESCE(NULLIF(original_order_package_id, ''), package_id),
+          package_id = ?,
+          token = ?,
+          name = ?,
+          mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
+          serial_raw = ?,
+          serial_clean = ?,
+          condition = ?,
+          battery = ?,
+          coverage = ?,
+          note = ?,
+          status = ?,
+          inventory_status = ?,
+          is_posted = ?,
+          tg_chat_id = COALESCE(NULLIF(?, ''), tg_chat_id),
+          tg_msg_id = COALESCE(NULLIF(?, ''), tg_msg_id),
+          post_task_chat_id = COALESCE(NULLIF(?, ''), post_task_chat_id),
+          post_task_msg_id = COALESCE(NULLIF(?, ''), post_task_msg_id),
+          category = ?,
+          profit = ?,
+          merged_from_id = ?,
+          updated_at = ?
+        WHERE id = ?
+      `,
+      args: [
+        arrived.package_id,
+        arrived.token,
+        mergedName,
+        arrived.mvd,
+        arrived.serial_raw,
+        arrived.serial_clean,
+        arrived.condition,
+        arrived.battery,
+        arrived.coverage,
+        arrived.note,
+        mergedStatus,
+        arrived.inventory_status || "UNKNOWN",
+        mergedPosted,
+        arrived.tg_chat_id || "",
+        arrived.tg_msg_id || "",
+        arrived.post_task_chat_id || "",
+        arrived.post_task_msg_id || "",
+        mergedCategory,
+        profit,
+        arrived.id,
+        t,
+        order.id,
+      ],
+    },
+    {
+      sql: "UPDATE items SET package_id = ?, token = ? WHERE id = ?",
+      args: [order.package_id, order.token, arrived.id],
+    },
+    {
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
+      args: [order.id, order.status, mergedStatus, actor, t],
+    },
+  ]);
+
+  return {
+    mergedOrderId: order.id,
+    mergedStatus,
+    originalOrderName: order.name,
+    hasTelegram: Boolean((arrived.tg_chat_id && arrived.tg_msg_id) || (order.tg_chat_id && order.tg_msg_id)),
+  };
+}
+
+/** Toggle WAIT <-> CHECKED and auto-merge with the uniquely suggested pending order when moving WAIT -> CHECKED. */
+export async function toggleCheckAndAutoMerge(env, itemId, actor) {
+  const db = getDb(env);
+  const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ? AND is_deleted = 0", args: [itemId] });
+  const item = rows[0];
+  if (!item) return { ok: false, httpStatus: 404, error: "Not found" };
+  if (item.status !== "WAIT" && item.status !== "CHECKED") {
+    return {
+      ok: false,
+      httpStatus: 400,
+      error: `Chỉ đổi trạng thái khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})`,
+    };
+  }
+
+  const updatedAt = nowISO();
+  if (item.status === "CHECKED") {
+    await db.batch([
+      { sql: "UPDATE items SET status = 'WAIT', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+      {
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'CHECKED', 'WAIT', ?, ?)",
+        args: [item.id, actor, updatedAt],
+      },
+    ]);
+    return {
+      ok: true,
+      status: "WAIT",
+      targetItemId: item.id,
+      merged: false,
+      conflict: false,
+      alert: false,
+      message: "⏳ Đã chuyển lại WAIT",
+    };
+  }
+
+  if (Number(item.is_order || 0) === 0 && item.mvd) {
+    const resolvedItem = item.category ? item : { ...item, category: await detectCategory(env, item.name) };
+    const suggestion = await findSuggestedOrdersForArrived(db, resolvedItem);
+    if (suggestion.status === "matched") {
+      const merged = await executeOrderMerge(env, db, suggestion.order, item, actor, { statusOverride: "CHECKED" });
+      const label = String(merged.originalOrderName || suggestion.order.name || `#${merged.mergedOrderId}`);
+      return {
+        ok: true,
+        status: "CHECKED",
+        targetItemId: merged.mergedOrderId,
+        merged: true,
+        mergedOrderId: merged.mergedOrderId,
+        mergedOrderName: label,
+        conflict: false,
+        alert: true,
+        message: `✅ Đã CHECKED & khớp với: ${label}`,
+      };
+    }
+
+    await db.batch([
+      { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+      {
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)",
+        args: [item.id, actor, updatedAt],
+      },
+    ]);
+
+    if (suggestion.status === "conflict_same_category") {
+      const catLabel = suggestion.category ? ` (${suggestion.category})` : "";
+      return {
+        ok: true,
+        status: "CHECKED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        conflictReason: "same_category",
+        alert: true,
+        message: `⚠️ Có ${suggestion.count} item cùng loại hàng${catLabel} — không thực hiện khớp`,
+      };
+    }
+    if (suggestion.status === "conflict_ambiguous") {
+      return {
+        ok: true,
+        status: "CHECKED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        conflictReason: "ambiguous",
+        alert: true,
+        message: `⚠️ Có ${suggestion.count} đơn trùng MVD không khớp loại — không thực hiện khớp`,
+      };
+    }
+    return {
+      ok: true,
+      status: "CHECKED",
+      targetItemId: item.id,
+      merged: false,
+      conflict: false,
+      alert: false,
+      message: "✅ Đã chuyển sang CHECKED!",
+    };
+  }
+
+  await db.batch([
+    { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+    {
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)",
+      args: [item.id, actor, updatedAt],
+    },
+  ]);
+  return {
+    ok: true,
+    status: "CHECKED",
+    targetItemId: item.id,
+    merged: false,
+    conflict: false,
+    alert: false,
+    message: "✅ Đã chuyển sang CHECKED!",
+  };
+}

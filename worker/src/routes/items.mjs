@@ -13,6 +13,7 @@ import {
   parsePayload,
 } from "../item_utils.mjs";
 import { tokenToQrDataUrl } from "../qr_png.mjs";
+import { toggleCheckAndAutoMerge } from "../order_merge.mjs";
 import { sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
 
 const CHUNK_SIZE = 40;
@@ -401,27 +402,19 @@ itemRoutes.post("/items/:id/posted", requireAuth, async (c) => {
 
 itemRoutes.post("/items/:id/meru-logged", requireAuth, async (c) => {
   const id = c.req.param("id");
-  const item = await getItem(c.env, id);
-  if (!item) return c.json({ error: "Not found" }, 404);
-  if (item.status !== "WAIT" && item.status !== "CHECKED") {
-    return c.json({ error: `Chỉ chuyển được khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})` }, 400);
-  }
+  const result = await toggleCheckAndAutoMerge(c.env, id, c.get("user") || "admin");
+  if (!result.ok) return c.json({ error: result.error }, result.httpStatus || 400);
 
-  const updatedAt = nowISO();
-  const nextStatus = item.status === "WAIT" ? "CHECKED" : "WAIT";
-  await getDb(c.env).batch([
-    {
-      sql: "UPDATE items SET status = ?, updated_at = ? WHERE id = ?",
-      args: [nextStatus, updatedAt, id],
-    },
-    {
-      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
-      args: [id, item.status, nextStatus, c.get("user"), updatedAt],
-    },
-  ]);
-
-  c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));
-  return c.json({ ok: true, status: nextStatus });
+  c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.targetItemId));
+  return c.json({
+    ok: true,
+    status: result.status,
+    merged: result.merged,
+    merged_order_id: result.mergedOrderId || null,
+    merged_order_name: result.mergedOrderName || null,
+    conflict: result.conflict,
+    message: result.message,
+  });
 });
 
 async function sendItemsExportDocument(env, filename, csv, dateKey, count, user) {

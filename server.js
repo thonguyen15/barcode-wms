@@ -846,7 +846,7 @@ app.post("/api/external/create", async (req, res) => {
         [
           { text: "🔴 Post", callback_data: `posted:${newItem.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${newItem.id}` },
-          { text: "🔴 Check", callback_data: `meru:${newItem.id}` }
+          { text: "🔴 Log", callback_data: `meru:${newItem.id}` }
         ]
       ]
     };
@@ -1324,6 +1324,231 @@ app.get("/api/orders/unmerged-arrived", requireAuth, requireAdmin, async (req, r
 // ====== POST /api/orders/merge (Merge calendar order and physical item) ======
 const UNMERGEABLE_ORDER_STATUSES = new Set(["CREATED", "WAIT", "CHECKED"]);
 
+function normCategoryKeyServer(v) {
+  const s = String(v || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!s) return "";
+  if (s === "aw" || s === "watch" || s === "applewatch") return "applewatch";
+  if (s === "mk" || s === "magickeyboard" || s === "keyboard") return "keyboard";
+  if (s === "pen" || s === "applepencil" || s === "pencil") return "pencil";
+  if (s === "mba" || s === "mbp" || s === "mac" || s === "macbook") return "macbook";
+  return s;
+}
+
+function isMvdMatchServer(a, b) {
+  const extract = (raw) => {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) {
+      const m = s.match(/\d{10,14}/) || s.match(/\d+$/);
+      return m ? m[0].toLowerCase() : s.toLowerCase();
+    }
+    return s.toLowerCase();
+  };
+  const n1 = extract(a);
+  const n2 = extract(b);
+  if (!n1 || !n2) return false;
+  if (n1 === n2) return true;
+  return n1.length >= 4 && n2.length >= 4 && n1.slice(-4) === n2.slice(-4);
+}
+
+async function findSuggestedOrdersServer(arrivedItem) {
+  const mvd = String(arrivedItem?.mvd || "").trim();
+  if (!mvd) return { status: "none" };
+  const { rows } = await db.execute(
+    "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND status = 'ORDERED' AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY order_date DESC, id DESC LIMIT 500"
+  );
+  const allMvdHits = rows.filter((o) => isMvdMatchServer(o.mvd, mvd));
+  if (allMvdHits.length === 0) return { status: "none" };
+  if (allMvdHits.length === 1) return { status: "matched", order: allMvdHits[0] };
+
+  const itemCat = normCategoryKeyServer(arrivedItem.category);
+  const sameCat = itemCat ? allMvdHits.filter((o) => normCategoryKeyServer(o.category) === itemCat) : [];
+  if (sameCat.length === 1) return { status: "matched", order: sameCat[0] };
+  if (sameCat.length >= 2) {
+    return {
+      status: "conflict_same_category",
+      count: sameCat.length,
+      category: String(arrivedItem.category || sameCat[0].category || "").trim(),
+      orders: sameCat
+    };
+  }
+  const orderCats = [...new Set(allMvdHits.map((o) => normCategoryKeyServer(o.category)).filter(Boolean))];
+  if (orderCats.length === 1) {
+    return {
+      status: "conflict_same_category",
+      count: allMvdHits.length,
+      category: String(allMvdHits[0].category || "").trim(),
+      orders: allMvdHits
+    };
+  }
+  return { status: "conflict_ambiguous", count: allMvdHits.length, orders: allMvdHits };
+}
+
+async function executeOrderMergeServer(order, arrived, actor, { statusOverride = null } = {}) {
+  const t = nowISO();
+  const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
+  const mergedName = arrived.name || order.name;
+  const mergedCategory = arrived.category || detectCategory(mergedName);
+  const mergedStatus = statusOverride || (UNMERGEABLE_ORDER_STATUSES.has(arrived.status) ? arrived.status : "CREATED");
+  const mergedPosted = Math.max(Number(order.is_posted || 0), Number(arrived.is_posted || 0));
+  const parkSuffix = `${arrived.id}_${Date.now()}`;
+
+  await db.batch([
+    {
+      sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ?, merged_from_id = NULL, package_id = ?, token = ? WHERE id = ?",
+      args: [t, actor, `__park_pkg_${parkSuffix}`, `__park_tok_${parkSuffix}`, arrived.id]
+    },
+    {
+      sql: `
+        UPDATE items
+        SET
+          original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
+          original_order_category = COALESCE(NULLIF(original_order_category, ''), category),
+          original_order_package_id = COALESCE(NULLIF(original_order_package_id, ''), package_id),
+          package_id = ?,
+          token = ?,
+          name = ?,
+          mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
+          serial_raw = ?,
+          serial_clean = ?,
+          condition = ?,
+          battery = ?,
+          coverage = ?,
+          note = ?,
+          status = ?,
+          inventory_status = ?,
+          is_posted = ?,
+          tg_chat_id = COALESCE(NULLIF(?, ''), tg_chat_id),
+          tg_msg_id = COALESCE(NULLIF(?, ''), tg_msg_id),
+          post_task_chat_id = COALESCE(NULLIF(?, ''), post_task_chat_id),
+          post_task_msg_id = COALESCE(NULLIF(?, ''), post_task_msg_id),
+          category = ?,
+          profit = ?,
+          merged_from_id = ?,
+          updated_at = ?
+        WHERE id = ?
+      `,
+      args: [
+        arrived.package_id,
+        arrived.token,
+        mergedName,
+        arrived.mvd,
+        arrived.serial_raw,
+        arrived.serial_clean,
+        arrived.condition,
+        arrived.battery,
+        arrived.coverage,
+        arrived.note,
+        mergedStatus,
+        arrived.inventory_status || 'UNKNOWN',
+        mergedPosted,
+        arrived.tg_chat_id || '',
+        arrived.tg_msg_id || '',
+        arrived.post_task_chat_id || '',
+        arrived.post_task_msg_id || '',
+        mergedCategory,
+        profit,
+        arrived.id,
+        t,
+        order.id
+      ]
+    },
+    {
+      sql: "UPDATE items SET package_id = ?, token = ? WHERE id = ?",
+      args: [order.package_id, order.token, arrived.id]
+    },
+    {
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
+      args: [order.id, order.status, mergedStatus, actor, t]
+    }
+  ]);
+
+  return {
+    mergedOrderId: order.id,
+    mergedStatus,
+    originalOrderName: order.name,
+    hasTelegram: Boolean((arrived.tg_chat_id && arrived.tg_msg_id) || (order.tg_chat_id && order.tg_msg_id))
+  };
+}
+
+async function toggleCheckAndAutoMergeServer(itemId, actor) {
+  const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ? AND is_deleted = 0", args: [itemId] });
+  const item = rows[0];
+  if (!item) return { ok: false, httpStatus: 404, error: "Not found" };
+  if (item.status !== "WAIT" && item.status !== "CHECKED") {
+    return {
+      ok: false,
+      httpStatus: 400,
+      error: `Chỉ đổi trạng thái khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})`
+    };
+  }
+
+  const updatedAt = nowISO();
+  if (item.status === "CHECKED") {
+    await db.batch([
+      { sql: "UPDATE items SET status = 'WAIT', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+      { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'CHECKED', 'WAIT', ?, ?)", args: [item.id, actor, updatedAt] }
+    ]);
+    return { ok: true, status: "WAIT", targetItemId: item.id, merged: false, conflict: false, alert: false, message: "⏳ Đã chuyển lại WAIT" };
+  }
+
+  if (Number(item.is_order || 0) === 0 && item.mvd) {
+    const resolvedItem = item.category ? item : { ...item, category: detectCategory(item.name) };
+    const suggestion = await findSuggestedOrdersServer(resolvedItem);
+    if (suggestion.status === "matched") {
+      const merged = await executeOrderMergeServer(suggestion.order, item, actor, { statusOverride: "CHECKED" });
+      const label = String(merged.originalOrderName || suggestion.order.name || `#${merged.mergedOrderId}`);
+      return {
+        ok: true,
+        status: "CHECKED",
+        targetItemId: merged.mergedOrderId,
+        merged: true,
+        mergedOrderId: merged.mergedOrderId,
+        mergedOrderName: label,
+        conflict: false,
+        alert: true,
+        message: `✅ Đã CHECKED & khớp với: ${label}`
+      };
+    }
+
+    await db.batch([
+      { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+      { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)", args: [item.id, actor, updatedAt] }
+    ]);
+
+    if (suggestion.status === "conflict_same_category") {
+      const catLabel = suggestion.category ? ` (${suggestion.category})` : "";
+      return {
+        ok: true,
+        status: "CHECKED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        alert: true,
+        message: `⚠️ Có ${suggestion.count} item cùng loại hàng${catLabel} — không thực hiện khớp`
+      };
+    }
+    if (suggestion.status === "conflict_ambiguous") {
+      return {
+        ok: true,
+        status: "CHECKED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        alert: true,
+        message: `⚠️ Có ${suggestion.count} đơn trùng MVD không khớp loại — không thực hiện khớp`
+      };
+    }
+    return { ok: true, status: "CHECKED", targetItemId: item.id, merged: false, conflict: false, alert: false, message: "✅ Đã chuyển sang CHECKED!" };
+  }
+
+  await db.batch([
+    { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+    { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)", args: [item.id, actor, updatedAt] }
+  ]);
+  return { ok: true, status: "CHECKED", targetItemId: item.id, merged: false, conflict: false, alert: false, message: "✅ Đã chuyển sang CHECKED!" };
+}
+
 app.post("/api/orders/merge", requireAuth, requireAdmin, async (req, res) => {
   const { order_id, arrived_item_id } = req.body;
 
@@ -1351,90 +1576,14 @@ app.post("/api/orders/merge", requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: "Arrived physical item is already merged" });
     }
 
-    const t = nowISO();
-    const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
-    const mergedName = arrived.name || order.name;
-    const mergedCategory = arrived.category || detectCategory(mergedName);
-    const mergedStatus = UNMERGEABLE_ORDER_STATUSES.has(arrived.status) ? arrived.status : "CREATED";
-    const mergedPosted = Math.max(Number(order.is_posted || 0), Number(arrived.is_posted || 0));
     const actor = req.user || "admin";
-    const parkSuffix = `${arrived.id}_${Date.now()}`;
+    const merged = await executeOrderMergeServer(order, arrived, actor);
 
-    await db.batch([
-      {
-        sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ?, merged_from_id = NULL, package_id = ?, token = ? WHERE id = ?",
-        args: [t, actor, `__park_pkg_${parkSuffix}`, `__park_tok_${parkSuffix}`, arrived.id]
-      },
-      {
-        sql: `
-          UPDATE items
-          SET
-            original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
-            original_order_category = COALESCE(NULLIF(original_order_category, ''), category),
-            original_order_package_id = COALESCE(NULLIF(original_order_package_id, ''), package_id),
-            package_id = ?,
-            token = ?,
-            name = ?,
-            mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
-            serial_raw = ?,
-            serial_clean = ?,
-            condition = ?,
-            battery = ?,
-            coverage = ?,
-            note = ?,
-            status = ?,
-            inventory_status = ?,
-            is_posted = ?,
-            tg_chat_id = COALESCE(NULLIF(?, ''), tg_chat_id),
-            tg_msg_id = COALESCE(NULLIF(?, ''), tg_msg_id),
-            post_task_chat_id = COALESCE(NULLIF(?, ''), post_task_chat_id),
-            post_task_msg_id = COALESCE(NULLIF(?, ''), post_task_msg_id),
-            category = ?,
-            profit = ?,
-            merged_from_id = ?,
-            updated_at = ?
-          WHERE id = ?
-        `,
-        args: [
-          arrived.package_id,
-          arrived.token,
-          mergedName,
-          arrived.mvd,
-          arrived.serial_raw,
-          arrived.serial_clean,
-          arrived.condition,
-          arrived.battery,
-          arrived.coverage,
-          arrived.note,
-          mergedStatus,
-          arrived.inventory_status || 'UNKNOWN',
-          mergedPosted,
-          arrived.tg_chat_id || '',
-          arrived.tg_msg_id || '',
-          arrived.post_task_chat_id || '',
-          arrived.post_task_msg_id || '',
-          mergedCategory,
-          profit,
-          arrived.id,
-          t,
-          order.id
-        ]
-      },
-      {
-        sql: "UPDATE items SET package_id = ?, token = ? WHERE id = ?",
-        args: [order.package_id, order.token, arrived.id]
-      },
-      {
-        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
-        args: [order.id, order.status, mergedStatus, actor, t]
-      }
-    ]);
-
-    if ((arrived.tg_chat_id && arrived.tg_msg_id) || (order.tg_chat_id && order.tg_msg_id)) {
+    if (merged.hasTelegram) {
       syncTelegramButtons(order.id).catch(e => console.error("Sync TG merge failed:", e));
     }
 
-    res.json({ ok: true, merged_order_id: order.id, status: mergedStatus });
+    res.json({ ok: true, merged_order_id: merged.mergedOrderId, status: merged.mergedStatus });
   } catch (e) {
     console.error("Merge failed:", e);
     res.status(500).json({ error: e.message || "Merge failed" });
@@ -1800,40 +1949,33 @@ app.post("/api/telegram/webhook", async (req, res) => {
       }
 
       if (action === "meru") {
-        const { rows } = await db.execute({ sql: "SELECT id, status FROM items WHERE id = ?", args: [itemId] });
-        const item = rows[0];
-        if (item) {
-          const answerUrl = `https://api.telegram.org/bot${token}/answerCallbackQuery`;
-          if (item.status !== "WAIT" && item.status !== "CHECKED") {
+        const answerUrl = `https://api.telegram.org/bot${token}/answerCallbackQuery`;
+        const actor = getTgActorName(cb.from);
+        const result = await toggleCheckAndAutoMergeServer(itemId, actor);
+        if (!result.ok) {
+          if (result.httpStatus === 400) {
             await fetch(answerUrl, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 callback_query_id: cb.id,
-                text: `ℹ️ Chỉ đổi trạng thái khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})`,
+                text: `ℹ️ ${result.error}`,
                 show_alert: false
               })
             });
-            return res.sendStatus(200);
           }
-          const updated_at = nowISO();
-          const nextStatus = item.status === "WAIT" ? "CHECKED" : "WAIT";
-          const actor = getTgActorName(cb.from);
-          await db.execute({ sql: "UPDATE items SET status = ?, updated_at = ? WHERE id = ?", args: [nextStatus, updated_at, itemId] });
-          await db.execute({ sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)", args: [itemId, item.status, nextStatus, actor, updated_at] });
-
-          await syncTelegramButtons(itemId).catch(e => console.error("Sync TG Meru failed:", e));
-
-          await fetch(answerUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              callback_query_id: cb.id,
-              text: nextStatus === "CHECKED" ? "✅ Đã chuyển sang CHECKED!" : "⏳ Đã chuyển lại WAIT",
-              show_alert: false
-            })
-          });
+          return res.sendStatus(200);
         }
+        await syncTelegramButtons(result.targetItemId).catch(e => console.error("Sync TG Meru failed:", e));
+        await fetch(answerUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: cb.id,
+            text: result.message,
+            show_alert: Boolean(result.alert)
+          })
+        });
       }
 
       if (action === "posted") {
@@ -3302,32 +3444,23 @@ app.post("/api/items/:id/posted", requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-// ====== Toggle WAIT <-> CHECKED Status ======
+// ====== Toggle WAIT <-> CHECKED Status & Auto-Merge Suggested Order ======
 app.post("/api/items/:id/meru-logged", requireAuth, async (req, res) => {
   const { id } = req.params;
+  const result = await toggleCheckAndAutoMergeServer(id, req.user || "admin");
+  if (!result.ok) return res.status(result.httpStatus || 400).json({ error: result.error });
 
-  const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ?", args: [id] });
-  const item = rows[0];
-  if (!item) return res.status(404).json({ error: "Not found" });
-  if (item.status !== "WAIT" && item.status !== "CHECKED") {
-    return res.status(400).json({ error: `Chỉ chuyển được khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})` });
-  }
+  syncTelegramButtons(result.targetItemId).catch(e => console.error("Sync TG Check failed:", e));
 
-  const updated_at = nowISO();
-  const nextStatus = item.status === "WAIT" ? "CHECKED" : "WAIT";
-
-  await db.execute({
-    sql: "UPDATE items SET status = ?, updated_at = ? WHERE id = ?",
-    args: [nextStatus, updated_at, id]
+  res.json({
+    ok: true,
+    status: result.status,
+    merged: result.merged,
+    merged_order_id: result.mergedOrderId || null,
+    merged_order_name: result.mergedOrderName || null,
+    conflict: result.conflict,
+    message: result.message
   });
-  await db.execute({
-    sql: `INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)`,
-    args: [id, item.status, nextStatus, req.user, updated_at]
-  });
-
-  syncTelegramButtons(id).catch(e => console.error("Sync TG Check failed:", e));
-
-  res.json({ ok: true, status: nextStatus });
 });
 
 // ====== Public Secure API for Telegram Web App ======
@@ -4110,8 +4243,8 @@ async function syncTelegramButtons(itemId) {
             : { text: "🔴 Post", callback_data: `posted:${item.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${item.id}` },
           item.status === "CHECKED"
-            ? { text: "🟢 Checked", callback_data: `meru:${item.id}` }
-            : { text: "🔴 Check", callback_data: `meru:${item.id}` }
+            ? { text: "🟢 Log", callback_data: `meru:${item.id}` }
+            : { text: "🔴 Log", callback_data: `meru:${item.id}` }
         ]
       ]
     };

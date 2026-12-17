@@ -135,7 +135,7 @@ externalRoutes.post("/external/create", async (c) => {
         [
           { text: "🔴 Post", callback_data: `posted:${newItem.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${newItem.id}` },
-          { text: "🔴 Check", callback_data: `meru:${newItem.id}` },
+          { text: "🔴 Log", callback_data: `meru:${newItem.id}` },
         ],
       ],
     };

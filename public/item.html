@@ -222,7 +222,19 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({})
       });
-      if (r.ok) loadAll();
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        alert(j.error || "Không thể đổi trạng thái");
+        return;
+      }
+      if (j.message && (j.merged || j.conflict)) {
+        alert(j.message);
+      }
+      if (j.merged && j.merged_order_id && String(j.merged_order_id) !== String(id)) {
+        location.replace(`/item.html?id=${encodeURIComponent(j.merged_order_id)}`);
+        return;
+      }
+      loadAll();
     }
     async function delItem() {
       if (!confirm("Xoá sản phẩm này?")) return;
@@ -275,7 +287,7 @@
           <button onclick="setInventory('IN_STOCK')" style="background:#eff6ff; color:#1d4ed8">📦 Vào kho</button>
         ` : ""}
         <button onclick="togglePosted()" style="background:#fef9c3; color:#854d0e">🏷️ ${currentItem.is_posted ? 'Hủy đăng bán' : 'Đánh dấu đã đăng'}</button>
-        ${(it.status === 'WAIT' || it.status === 'CHECKED') ? `<button onclick="toggleCheck()" style="background:${it.status === 'CHECKED' ? '#e0f2fe' : '#dcfce7'}; color:${it.status === 'CHECKED' ? '#0369a1' : '#15803d'}">${it.status === 'CHECKED' ? '⏳ Chuyển lại WAIT' : '✅ Chuyển sang CHECKED'}</button>` : ""}
+        ${(it.status === 'WAIT' || it.status === 'CHECKED') ? `<button onclick="toggleCheck()" style="background:${it.status === 'CHECKED' ? '#dcfce7' : '#fee2e2'}; color:${it.status === 'CHECKED' ? '#15803d' : '#b91c1c'}">${it.status === 'CHECKED' ? '🟢 Log' : '🔴 Log'}</button>` : ""}
         ${isAdmin ? `<button onclick="delItem()" style="background:#fef2f2; color:#b91c1c; border:1px solid #fee2e2">Xoá cứng</button>` : ""}
         ${(() => {
           const raw = String(it.link || "").trim();

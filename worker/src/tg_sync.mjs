@@ -15,6 +15,7 @@ const STATUS_DOT = {
 
 /** Re-render the Telegram photo caption and inline buttons of an item; never throws. */
 export async function syncTelegramButtons(env, itemId) {
+  if (!env?.TELEGRAM_BOT_TOKEN) return;
   try {
     const db = getDb(env);
     const { rows } = await db.execute({
@@ -56,7 +57,7 @@ export async function syncTelegramButtons(env, itemId) {
         [
           { text: item.is_posted ? "🟢 Posted" : "🔴 Post", callback_data: `posted:${item.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${item.id}` },
-          { text: item.status === "CHECKED" ? "🟢 Checked" : "🔴 Check", callback_data: `meru:${item.id}` },
+          { text: item.status === "CHECKED" ? "🟢 Log" : "🔴 Log", callback_data: `meru:${item.id}` },
         ],
       ],
     };

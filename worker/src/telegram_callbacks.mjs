@@ -1,6 +1,7 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
+import { toggleCheckAndAutoMerge } from "./order_merge.mjs";
 import { answerCallbackQuery, sendTelegramMessage, sendTelegramMessageResult, tgApi } from "./telegram.mjs";
 import {
   handleApproveDelete,
@@ -91,30 +92,16 @@ async function handleCopyItem(env, cb, itemId) {
 }
 
 async function handleMeru(env, cb, itemId) {
-  const db = getDb(env);
-  const { rows } = await db.execute({ sql: "SELECT id, status FROM items WHERE id = ?", args: [itemId] });
-  const item = rows[0];
-  if (!item) return;
-  if (item.status !== "WAIT" && item.status !== "CHECKED") {
-    await answerCallbackQuery(env, cb.id, `ℹ️ Chỉ đổi trạng thái khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})`, false);
+  const actor = getTgActorName(cb.from);
+  const result = await toggleCheckAndAutoMerge(env, itemId, actor);
+  if (!result.ok) {
+    if (result.httpStatus === 400) {
+      await answerCallbackQuery(env, cb.id, `ℹ️ ${result.error}`, false);
+    }
     return;
   }
-  const updated_at = nowISO();
-  const nextStatus = item.status === "WAIT" ? "CHECKED" : "WAIT";
-  const actor = getTgActorName(cb.from);
-  await db.batch([
-    {
-      sql: "UPDATE items SET status = ?, updated_at = ? WHERE id = ?",
-      args: [nextStatus, updated_at, itemId],
-    },
-    {
-      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
-      args: [itemId, item.status, nextStatus, actor, updated_at],
-    },
-  ]);
-  await syncTelegramButtons(env, itemId);
-  const msg = nextStatus === "CHECKED" ? "✅ Đã chuyển sang CHECKED!" : "⏳ Đã chuyển lại WAIT";
-  await answerCallbackQuery(env, cb.id, msg, false);
+  await syncTelegramButtons(env, result.targetItemId);
+  await answerCallbackQuery(env, cb.id, result.message, Boolean(result.alert));
 }
 
 async function handlePosted(env, cb, itemId) {

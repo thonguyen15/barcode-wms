@@ -2,22 +2,13 @@ import { Hono } from "hono";
 import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
+import { ensureOrderMergeColumns, executeOrderMerge, UNMERGEABLE_STATUSES } from "../order_merge.mjs";
 import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
 import { syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
 
-const UNMERGEABLE_STATUSES = new Set(["CREATED", "WAIT", "CHECKED"]);
-
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
-}
-
-async function ensureOrderMergeColumns(db) {
-  for (const col of ["original_order_name TEXT", "original_order_category TEXT", "original_order_package_id TEXT"]) {
-    try {
-      await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
-    } catch {}
-  }
 }
 
 export const orderRoutes = new Hono()
@@ -138,90 +129,14 @@ export const orderRoutes = new Hono()
         return c.json({ error: "Arrived physical item is already merged" }, 400);
       }
 
-      const t = nowISO();
-      const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
-      const mergedName = arrived.name || order.name;
-      const mergedCategory = arrived.category || (await detectCategory(c.env, mergedName));
-      const mergedStatus = UNMERGEABLE_STATUSES.has(arrived.status) ? arrived.status : "CREATED";
-      const mergedPosted = Math.max(Number(order.is_posted || 0), Number(arrived.is_posted || 0));
       const actor = c.get("user") || "admin";
-      const parkSuffix = `${arrived.id}_${Date.now()}`;
+      const merged = await executeOrderMerge(c.env, db, order, arrived, actor);
 
-      await db.batch([
-        {
-          sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ?, merged_from_id = NULL, package_id = ?, token = ? WHERE id = ?",
-          args: [t, actor, `__park_pkg_${parkSuffix}`, `__park_tok_${parkSuffix}`, arrived.id],
-        },
-        {
-          sql: `
-            UPDATE items
-            SET
-              original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
-              original_order_category = COALESCE(NULLIF(original_order_category, ''), category),
-              original_order_package_id = COALESCE(NULLIF(original_order_package_id, ''), package_id),
-              package_id = ?,
-              token = ?,
-              name = ?,
-              mvd = CASE WHEN mvd IS NULL OR mvd = '' THEN ? ELSE mvd END,
-              serial_raw = ?,
-              serial_clean = ?,
-              condition = ?,
-              battery = ?,
-              coverage = ?,
-              note = ?,
-              status = ?,
-              inventory_status = ?,
-              is_posted = ?,
-              tg_chat_id = COALESCE(NULLIF(?, ''), tg_chat_id),
-              tg_msg_id = COALESCE(NULLIF(?, ''), tg_msg_id),
-              post_task_chat_id = COALESCE(NULLIF(?, ''), post_task_chat_id),
-              post_task_msg_id = COALESCE(NULLIF(?, ''), post_task_msg_id),
-              category = ?,
-              profit = ?,
-              merged_from_id = ?,
-              updated_at = ?
-            WHERE id = ?
-          `,
-          args: [
-            arrived.package_id,
-            arrived.token,
-            mergedName,
-            arrived.mvd,
-            arrived.serial_raw,
-            arrived.serial_clean,
-            arrived.condition,
-            arrived.battery,
-            arrived.coverage,
-            arrived.note,
-            mergedStatus,
-            arrived.inventory_status || "UNKNOWN",
-            mergedPosted,
-            arrived.tg_chat_id || "",
-            arrived.tg_msg_id || "",
-            arrived.post_task_chat_id || "",
-            arrived.post_task_msg_id || "",
-            mergedCategory,
-            profit,
-            arrived.id,
-            t,
-            order.id,
-          ],
-        },
-        {
-          sql: "UPDATE items SET package_id = ?, token = ? WHERE id = ?",
-          args: [order.package_id, order.token, arrived.id],
-        },
-        {
-          sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
-          args: [order.id, order.status, mergedStatus, actor, t],
-        },
-      ]);
-
-      if ((arrived.tg_chat_id && arrived.tg_msg_id) || (order.tg_chat_id && order.tg_msg_id)) {
+      if (merged.hasTelegram) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, order.id));
       }
 
-      return c.json({ ok: true, merged_order_id: order.id, status: mergedStatus });
+      return c.json({ ok: true, merged_order_id: merged.mergedOrderId, status: merged.mergedStatus });
     } catch (e) {
       console.error("Merge failed:", e);
       return c.json({ error: e.message || "Merge failed" }, 500);

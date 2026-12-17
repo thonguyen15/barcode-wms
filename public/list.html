@@ -212,10 +212,15 @@
         });
         const j = await r.json().catch(() => ({}));
         if (r.ok && j.status) {
-          showToast(j.status === 'CHECKED' ? '✅ Đã chuyển sang CHECKED' : '⏳ Đã chuyển lại WAIT');
-          const it = cachedData.rows.find(i => i.id === id);
-          if (it) it.status = j.status;
-          render();
+          const msg = j.message || (j.status === 'CHECKED' ? '✅ Đã chuyển sang CHECKED' : '⏳ Đã chuyển lại WAIT');
+          showToast(msg, Boolean(j.conflict));
+          if (j.merged) {
+            await load();
+          } else {
+            const it = cachedData.rows.find(i => i.id === id);
+            if (it) it.status = j.status;
+            render();
+          }
         } else {
           showToast('ℹ️ ' + (j.error || 'Không thể đổi trạng thái'), true);
         }
@@ -485,11 +490,14 @@
                   <td class="hide-mobile">${diff} ngày ${isStale ? '⚠️' : ''}</td>
                   <td>
                     ${(r.status === 'WAIT' || r.status === 'CHECKED') ? `
-                      <button onclick="toggleCheck(${r.id})"
-                              title="${r.status === 'WAIT' ? 'Bấm để chuyển sang CHECKED' : 'Bấm để chuyển lại WAIT'}"
-                              style="padding:4px 8px; font-size:11px; border-radius:8px; font-weight:700; background:${r.status === 'CHECKED' ? '#dcfce7' : '#e0f2fe'}; color:${r.status === 'CHECKED' ? '#15803d' : '#0369a1'}; border:1px solid ${r.status === 'CHECKED' ? '#bbf7d0' : '#bae6fd'}; min-width:84px; cursor:pointer">
-                        ${r.status === 'CHECKED' ? '✅ CHECKED' : '⏳ WAIT'}
-                      </button>
+                      <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap">
+                        ${statusPill(r.status)}
+                        <button onclick="toggleCheck(${r.id})"
+                                title="${r.status === 'WAIT' ? 'Bấm để chuyển sang CHECKED & khớp nhanh đơn MVD' : 'Bấm để chuyển lại WAIT'}"
+                                style="padding:4px 8px; font-size:11px; border-radius:8px; font-weight:700; background:${r.status === 'CHECKED' ? '#dcfce7' : '#fee2e2'}; color:${r.status === 'CHECKED' ? '#15803d' : '#b91c1c'}; border:1px solid ${r.status === 'CHECKED' ? '#bbf7d0' : '#fecaca'}; cursor:pointer">
+                          ${r.status === 'CHECKED' ? '🟢 Log' : '🔴 Log'}
+                        </button>
+                      </div>
                     ` : statusPill(r.status)}
                   </td>
                   ${!isShippedOrReturn ? `<td style="font-size:12px; color:var(--muted)">${timeStr}</td>` : ""}
