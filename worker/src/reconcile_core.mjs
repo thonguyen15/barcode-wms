@@ -4,9 +4,30 @@ import { detectStorageGb, evaluateMaxPriceTable, parseMaxPriceTable } from "../.
 
 const DEFAULT_TABLE = parseMaxPriceTable("");
 
-/** Classify a product name into Apple Watch, Pencil, iPad, Keyboard, MacBook, or else. */
+const BAND_ONLY_RE = /バンドのみ|ベルトのみ|ストラップのみ|\bband\s*only\b|\bstrap\s*only\b/;
+const BAND_WORD_RE =
+  /\bband\b|\bstrap\b|\bloop\b|\bbracelet\b|バンド|ベルト|ループ|ミラネーゼ|アルパイン|トレイル|オーシャン|ブレイデッド|スポーツバンド|スポーツループ|ソロループ|レザーリンク|マグネティックリンク|モダンバックル|クラシックバックル|リンクブレスレット/;
+const WATCH_BODY_RE =
+  /series\s*\d|\bs\d{1,2}\b|\bse\s*[123]?\b|\bultra\s*[123]?\b|\bgps\b|cellular|セルラー|本体|bt\s*\d+%/;
+
+/** Normalize a category name across DB rules and reconcile categories. */
+export function normalizeReconcileCategory(cat) {
+  const s = String(cat || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!s) return "else";
+  if (s === "aw" || s === "watch" || s === "applewatch") return "Apple Watch";
+  if (s === "band" || s === "strap" || s === "watchband") return "Band";
+  if (s === "mk" || s === "magickeyboard" || s === "keyboard") return "Keyboard";
+  if (s === "pen" || s === "applepencil" || s === "pencil") return "Pencil";
+  if (s === "mba" || s === "mbp" || s === "mac" || s === "macbook") return "MacBook";
+  if (s === "ipad") return "iPad";
+  if (s === "iphone") return "iPhone";
+  return s;
+}
+
+/** Classify a product name into Apple Watch, Band, Pencil, iPad, Keyboard, MacBook, or else. */
 export function classifyProductCategory(name) {
   const n = String(name || "").normalize("NFKC").toLowerCase();
+  if (BAND_ONLY_RE.test(n) || (BAND_WORD_RE.test(n) && !WATCH_BODY_RE.test(n))) return "Band";
   if (/apple\s*pencil|アップルペンシル|\bpencil\b|ペンシル/.test(n)) return "Pencil";
   if (/magic\s*keyboard|smart\s*keyboard|マジックキーボード|キーボード|\bkeyboard\b|\bmk\b/.test(n)) return "Keyboard";
   if (/apple\s*watch|アップルウォッチ|\baw\b/.test(n)) return "Apple Watch";
@@ -84,11 +105,11 @@ function modelSimilarityScore(orderItem, arrivedItem) {
 export function matchArrivedItems(orderItems, arrivedItems) {
   const pending = (orderItems || []).map((o) => ({
     ...o,
-    category: o.category || classifyProductCategory(o.name),
+    category: normalizeReconcileCategory(o.category || classifyProductCategory(o.name)),
   }));
   const arrived = (arrivedItems || []).map((a) => ({
     ...a,
-    category: a.category && a.category !== "else" ? a.category : classifyProductCategory(a.name),
+    category: normalizeReconcileCategory(a.category && a.category !== "else" ? a.category : classifyProductCategory(a.name)),
   }));
 
   const matches = [];

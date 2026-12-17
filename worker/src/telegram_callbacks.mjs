@@ -1,7 +1,6 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
-import { findMatchedOrderByMvd, normalizeProductLink } from "./order_utils.mjs";
 import { answerCallbackQuery, sendTelegramMessage, sendTelegramMessageResult, tgApi } from "./telegram.mjs";
 import {
   handleApproveDelete,
@@ -10,74 +9,30 @@ import {
   handleRequestReturnTg,
   handleReturnDone,
 } from "./telegram_requests.mjs";
+import { syncTelegramButtons } from "./tg_sync.mjs";
 
-/** Re-sync the status/post/meru buttons and caption of an item's Telegram photo message. */
-export async function syncTelegramButtons(env, itemId) {
-  try {
-    const db = getDb(env);
-    const { rows } = await db.execute({
-      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, is_meru_logged, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note, link FROM items WHERE id = ?",
-      args: [itemId],
-    });
-    const item = rows[0];
-    if (!item || !item.tg_chat_id || !item.tg_msg_id) return;
+export { syncTelegramButtons };
 
-    const captionData = {
-      mvd: item.mvd || "",
-      name: item.name || "",
-      serial: item.serial_clean || "",
-      condition: item.condition || "",
-      battery: item.battery || "",
-      coverage: item.coverage || "",
-      note: item.note || "",
-    };
-    let caption = `<code>${escTg(JSON.stringify(captionData))}</code>`;
-    let prodLink = normalizeProductLink(item.link || "");
-    if (!prodLink && item.mvd) {
-      const m = await findMatchedOrderByMvd(db, item.mvd);
-      if (m.link) prodLink = m.link;
-    }
-    const detailUrl =
-      prodLink && /^https?:\/\//i.test(prodLink)
-        ? prodLink
-        : env.APP_URL
-          ? `${env.APP_URL}/item.html?id=${item.id}`
-          : "";
-    if (detailUrl) caption += `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`;
+const ITEM_CALLBACK_ACTIONS = new Set([
+  "copy_item",
+  "meru",
+  "posted",
+  "edit_json_tg",
+  "request_return_tg",
+  "request_delete_tg",
+]);
 
-    const firstRow = [
-      {
-        text: `${{ SHIPPED: "🟢", RETURN: "⚫", RETURNED: "⚫", CREATED: "🟡", WAIT: "⏳", CHECKED: "✅", REQUEST_RETURN: "🟠" }[item.status] || "⬜"} ${item.status}`,
-        callback_data: "none",
-      },
-      { text: "↩️", callback_data: `request_return_tg:${item.id}` },
-    ];
-
-    const replyMarkup = {
-      inline_keyboard: [
-        firstRow,
-        [
-          item.is_posted
-            ? { text: "🟢 Posted", callback_data: `posted:${item.id}` }
-            : { text: "🔴 Post", callback_data: `posted:${item.id}` },
-          { text: "🗑️", callback_data: `request_delete_tg:${item.id}` },
-          item.is_meru_logged
-            ? { text: "🟢 Logged", callback_data: `meru:${item.id}` }
-            : { text: "🔴 Log", callback_data: `meru:${item.id}` },
-        ],
-      ],
-    };
-
-    await tgApi(env, "editMessageCaption", {
-      chat_id: item.tg_chat_id,
-      message_id: Number(item.tg_msg_id),
-      caption,
-      parse_mode: "HTML",
-      reply_markup: replyMarkup,
-    });
-  } catch (err) {
-    console.error("syncTelegramButtons error:", err);
-  }
+async function resolveActiveItemId(env, itemId) {
+  const numId = Number(itemId);
+  if (!Number.isFinite(numId)) return itemId;
+  const db = getDb(env);
+  const { rows } = await db.execute({ sql: "SELECT id, is_deleted FROM items WHERE id = ?", args: [numId] });
+  if (rows[0] && Number(rows[0].is_deleted) === 0) return String(rows[0].id);
+  const { rows: merged } = await db.execute({
+    sql: "SELECT id FROM items WHERE merged_from_id = ? AND is_deleted = 0 LIMIT 1",
+    args: [numId],
+  });
+  return merged[0] ? String(merged[0].id) : String(itemId);
 }
 
 /** Check whether a callback user may run an action under the per-role permission rules. */
@@ -137,37 +92,28 @@ async function handleCopyItem(env, cb, itemId) {
 
 async function handleMeru(env, cb, itemId) {
   const db = getDb(env);
-  const { rows } = await db.execute({ sql: "SELECT id, status, is_meru_logged FROM items WHERE id = ?", args: [itemId] });
+  const { rows } = await db.execute({ sql: "SELECT id, status FROM items WHERE id = ?", args: [itemId] });
   const item = rows[0];
   if (!item) return;
+  if (item.status !== "WAIT" && item.status !== "CHECKED") {
+    await answerCallbackQuery(env, cb.id, `ℹ️ Chỉ đổi trạng thái khi đang ở WAIT hoặc CHECKED (hiện tại: ${item.status})`, false);
+    return;
+  }
   const updated_at = nowISO();
-  const next_val = item.is_meru_logged ? 0 : 1;
-  const nextStatus =
-    next_val === 1 && item.status === "WAIT"
-      ? "CHECKED"
-      : next_val === 0 && item.status === "CHECKED"
-        ? "WAIT"
-        : item.status;
+  const nextStatus = item.status === "WAIT" ? "CHECKED" : "WAIT";
   const actor = getTgActorName(cb.from);
-  const stmts = [
+  await db.batch([
     {
-      sql: "UPDATE items SET is_meru_logged = ?, status = ?, updated_at = ? WHERE id = ?",
-      args: [next_val, nextStatus, updated_at, itemId],
+      sql: "UPDATE items SET status = ?, updated_at = ? WHERE id = ?",
+      args: [nextStatus, updated_at, itemId],
     },
     {
-      sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)",
-      args: [itemId, actor, JSON.stringify({ is_meru_logged: next_val, ...(nextStatus !== item.status ? { status: nextStatus } : {}) }), updated_at],
-    },
-  ];
-  if (nextStatus !== item.status) {
-    stmts.push({
       sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
       args: [itemId, item.status, nextStatus, actor, updated_at],
-    });
-  }
-  await db.batch(stmts);
+    },
+  ]);
   await syncTelegramButtons(env, itemId);
-  const msg = nextStatus === "CHECKED" ? "✅ Đã Log & chuyển sang CHECKED!" : next_val ? "✅ Đã Log Meru!" : "🔄 Đã Hủy Log Meru";
+  const msg = nextStatus === "CHECKED" ? "✅ Đã chuyển sang CHECKED!" : "⏳ Đã chuyển lại WAIT";
   await answerCallbackQuery(env, cb.id, msg, false);
 }
 
@@ -233,7 +179,7 @@ export function ephemeralMessage(env, chatId, text, ctx, deleteAfterMs) {
 }
 /** Dispatch one Telegram callback_query to its action handler. */
 export async function handleCallbackQuery(env, cb) {
-  const [action, itemId] = cb.data.split(":");
+  const [action, rawItemId] = cb.data.split(":");
   try {
     const userId = String(cb.from.id);
     if (!isActionAllowed(env, action, userId)) {
@@ -241,7 +187,12 @@ export async function handleCallbackQuery(env, cb) {
       return;
     }
 
-    if (itemId && !isNaN(Number(itemId)) && action !== "return_done") {
+    const itemId =
+      ITEM_CALLBACK_ACTIONS.has(action) && rawItemId && !isNaN(Number(rawItemId))
+        ? await resolveActiveItemId(env, rawItemId)
+        : rawItemId;
+
+    if (ITEM_CALLBACK_ACTIONS.has(action) && itemId && !isNaN(Number(itemId))) {
       await selfHealReferences(env, cb, itemId);
     }
 

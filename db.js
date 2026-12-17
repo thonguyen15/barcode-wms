@@ -138,6 +138,15 @@ CREATE TABLE IF NOT EXISTS inventory_exports (
     await db.execute("ALTER TABLE items ADD COLUMN merged_from_id INTEGER");
   } catch(e) { /* ignore */ }
   try {
+    await db.execute("ALTER TABLE items ADD COLUMN original_order_name TEXT");
+  } catch(e) { /* ignore */ }
+  try {
+    await db.execute("ALTER TABLE items ADD COLUMN original_order_category TEXT");
+  } catch(e) { /* ignore */ }
+  try {
+    await db.execute("ALTER TABLE items ADD COLUMN original_order_package_id TEXT");
+  } catch(e) { /* ignore */ }
+  try {
     await db.execute("ALTER TABLE items ADD COLUMN notified_delivered_at TEXT");
   } catch(e) { /* ignore */ }
 

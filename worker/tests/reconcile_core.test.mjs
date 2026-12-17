@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectShipFee, normalizeProductLink, parseAndNormalizeDate, parseShipFees } from "../src/order_utils.mjs";
+import { detectShipFee, isMvdMatch, normalizeProductLink, parseAndNormalizeDate, parseShipFees } from "../src/order_utils.mjs";
+import { buildItemQuery } from "../src/item_utils.mjs";
 import {
   allocateBuyPrices,
   classifyProductCategory,
   matchArrivedItems,
+  normalizeReconcileCategory,
 } from "../src/reconcile_core.mjs";
 
 test("classifyProductCategory maps Apple Watch, Pencil, iPad, Keyboard, MacBook, and else", () => {
@@ -114,4 +116,39 @@ test("normalizeProductLink converts bare m.../z... codes to Mercari/Yahoo Furima
     "https://jp.mercari.com/item/m12345?utm_source=ios",
   );
   assert.equal(normalizeProductLink(""), "");
+});
+
+test("classifyProductCategory detects Apple Watch bands separately from watch bodies", () => {
+  assert.equal(classifyProductCategory("Apple Watch 45mm スポーツバンド ミッドナイト"), "Band");
+  assert.equal(classifyProductCategory("ブレイデッドソロループ 44mm"), "Band");
+  assert.equal(classifyProductCategory("45mm Milanese Loop"), "Band");
+  assert.equal(classifyProductCategory("Apple Watch Series 9 45mm GPS + スポーツバンド"), "Apple Watch");
+  assert.equal(classifyProductCategory("Apple Watch SE 2 40mm 本体"), "Apple Watch");
+});
+
+test("matchArrivedItems normalizes DB category names (apple_watch/band) against reconcile categories", () => {
+  assert.equal(normalizeReconcileCategory("apple_watch"), "Apple Watch");
+  assert.equal(normalizeReconcileCategory("band"), "Band");
+
+  const res = matchArrivedItems(
+    [
+      { id: 1, name: "Apple Watch Series 9 45mm", category: "Apple Watch" },
+      { id: 2, name: "45mm スポーツバンド", category: "Band" },
+    ],
+    [
+      { id: 101, name: "45mm Midnight Sport Band", category: "band", serial_clean: "BAND01" },
+      { id: 102, name: "Watch Series 9 45mm", category: "apple_watch", serial_clean: "AW0901" },
+    ],
+  );
+  assert.equal(res.matches.length, 2);
+  assert.equal(res.matches.find((m) => m.orderItem.id === 1).arrivedItem.serial_clean, "AW0901");
+  assert.equal(res.matches.find((m) => m.orderItem.id === 2).arrivedItem.serial_clean, "BAND01");
+});
+
+test("isMvdMatch preserves 4-digit and tracking URL matching and buildItemQuery omits is_meru_logged", () => {
+  assert.equal(isMvdMatch("https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?number=623238482322", "2322"), true);
+  const stockQ = buildItemQuery({ tab: "stock" });
+  assert.ok(stockQ.where.some((w) => w.includes("'WAIT'") && w.includes("'CHECKED'")));
+  const oldTabQ = buildItemQuery({ tab: "not_logged" });
+  assert.equal(oldTabQ.where.some((w) => w.includes("is_meru_logged")), false);
 });

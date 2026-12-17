@@ -18,7 +18,7 @@ export async function syncTelegramButtons(env, itemId) {
   try {
     const db = getDb(env);
     const { rows } = await db.execute({
-      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, is_meru_logged, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note, link FROM items WHERE id = ?",
+      sql: "SELECT id, package_id, token, name, serial_clean, condition, status, is_posted, tg_chat_id, tg_msg_id, created_at, mvd, battery, coverage, note, link FROM items WHERE id = ?",
       args: [itemId],
     });
     const item = rows[0];
@@ -56,7 +56,7 @@ export async function syncTelegramButtons(env, itemId) {
         [
           { text: item.is_posted ? "🟢 Posted" : "🔴 Post", callback_data: `posted:${item.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${item.id}` },
-          { text: item.is_meru_logged ? "🟢 Logged" : "🔴 Log", callback_data: `meru:${item.id}` },
+          { text: item.status === "CHECKED" ? "🟢 Checked" : "🔴 Check", callback_data: `meru:${item.id}` },
         ],
       ],
     };
@@ -124,22 +124,21 @@ export async function deleteTelegramMessage(env, chatId, messageId) {
   }
 }
 
-/** Update any unmerged warehouse items matching a newly logged MVD to WAIT/CHECKED and refresh their Telegram cards. */
+/** Update any unmerged warehouse items matching a newly logged MVD to WAIT and refresh their Telegram cards. */
 export async function syncMatchedWarehouseItemsByMvd(env, mvd, orderLink = "") {
   const cleanMvd = String(mvd || "").trim();
   if (!cleanMvd) return 0;
   try {
     const db = getDb(env);
     const { rows } = await db.execute(
-      "SELECT id, mvd, status, is_meru_logged, link, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300",
+      "SELECT id, mvd, status, link, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300",
     );
     const matched = rows.filter((r) => isMvdMatch(r.mvd, cleanMvd));
     if (!matched.length) return 0;
     const normLink = normalizeProductLink(orderLink || "");
     let updated = 0;
     for (const item of matched) {
-      const nextStatus =
-        item.status === "CREATED" ? (item.is_meru_logged ? "CHECKED" : "WAIT") : item.status;
+      const nextStatus = item.status === "CREATED" ? "WAIT" : item.status;
       const nextLink = normLink || String(item.link || "").trim();
       const changed = nextStatus !== item.status || (nextLink && nextLink !== String(item.link || "").trim());
       if (!changed) continue;

@@ -4,6 +4,7 @@ import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common
 import {
   extractProductCode,
   fetchProductMetaFromLink,
+  isMvdMatch,
   normalizeProductLink,
   parseAndNormalizeDate,
   resolveShipFee,
@@ -305,10 +306,10 @@ reconcileRoutes.post("/reconcile/match", async (c) => {
   const db = getDb(c.env);
   await ensureReconcileTables(db);
 
-  const { rows: orderItemRows } = await db.execute({
-    sql: "SELECT * FROM purchase_order_items WHERE mvd = ? AND reconcile_status IN ('PENDING', 'NEEDS_REVIEW') ORDER BY id ASC",
-    args: [mvd],
-  });
+  const { rows: rawOrderItems } = await db.execute(
+    "SELECT * FROM purchase_order_items WHERE mvd IS NOT NULL AND TRIM(mvd) != '' AND reconcile_status IN ('PENDING', 'NEEDS_REVIEW') ORDER BY id ASC LIMIT 300",
+  );
+  const orderItemRows = rawOrderItems.filter((r) => isMvdMatch(r.mvd, mvd));
   if (!orderItemRows.length) {
     return c.json({ error: `Không tìm thấy món chờ đối chiếu với MVD: ${mvd}` }, 404);
   }
@@ -324,17 +325,18 @@ reconcileRoutes.post("/reconcile/match", async (c) => {
     : null;
 
   if (!arrivedItems) {
-    const { rows: wmsRows } = await db.execute({
-      sql: "SELECT id, package_id, name, serial_clean, category FROM items WHERE mvd = ? AND is_deleted = 0 AND COALESCE(is_order, 0) = 0 ORDER BY id ASC",
-      args: [mvd],
-    });
-    arrivedItems = wmsRows.map((r) => ({
-      id: Number(r.id),
-      package_id: String(r.package_id || ""),
-      name: String(r.name || ""),
-      serial_clean: String(r.serial_clean || ""),
-      category: String(r.category || ""),
-    }));
+    const { rows: rawWmsRows } = await db.execute(
+      "SELECT id, package_id, name, serial_clean, category, mvd FROM items WHERE mvd IS NOT NULL AND TRIM(mvd) != '' AND is_deleted = 0 AND COALESCE(is_order, 0) = 0 ORDER BY id ASC LIMIT 300",
+    );
+    arrivedItems = rawWmsRows
+      .filter((r) => isMvdMatch(r.mvd, mvd))
+      .map((r) => ({
+        id: Number(r.id),
+        package_id: String(r.package_id || ""),
+        name: String(r.name || ""),
+        serial_clean: String(r.serial_clean || ""),
+        category: String(r.category || ""),
+      }));
   }
   if (!arrivedItems.length) {
     return c.json({ error: `Chưa có hàng nhập kho nào mang MVD: ${mvd}` }, 404);

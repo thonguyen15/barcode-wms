@@ -1199,9 +1199,11 @@
           <div class="notion-key"><i class="notion-ico">🏷</i><span>Trạng thái</span></div>
           <div class="notion-val">
             <select id="editOrderStatus" class="notion-select">
-              <option value="CREATED">✓ Trong kho</option>
-              <option value="SOLD">💰 Đã bán</option>
-              <option value="SHIPPED">🟢 Đã giao/ship</option>
+              <option value="CREATED">🟡 Trong kho (CREATED)</option>
+              <option value="WAIT">⏳ Chờ check (WAIT)</option>
+              <option value="CHECKED">✅ Đã check (CHECKED)</option>
+              <option value="SOLD">💰 Đã bán (SOLD)</option>
+              <option value="SHIPPED">🟢 Đã giao/ship (SHIPPED)</option>
             </select>
           </div>
         </div>
@@ -1426,6 +1428,7 @@
     narrowEndDate.setHours(0, 0, 0, 0);
     let lastNarrowMode = isNarrowScreen();
     let ordersList = [];
+    let pendingOrdersList = [];
     let unmergedArrivedList = [];
     let currentUserRole = null;
     let currentUserName = null;
@@ -1463,14 +1466,33 @@
       return s;
     }
 
-    function findBestMatchedOrdersForArrived(item) {
-      if (!item || !item.mvd) return [];
-      const mvdHits = ordersList.filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd));
-      if (mvdHits.length <= 1) return mvdHits;
+    function getAllOpenOrders() {
+      const byId = new Map();
+      ordersList.forEach(o => { if (o.status === "ORDERED") byId.set(o.id, o); });
+      pendingOrdersList.forEach(o => { if (o.status === "ORDERED" && !byId.has(o.id)) byId.set(o.id, o); });
+      return [...byId.values()];
+    }
+
+    function findOrderById(orderId) {
+      const numId = Number(orderId);
+      return ordersList.find(o => Number(o.id) === numId) || pendingOrdersList.find(o => Number(o.id) === numId) || null;
+    }
+
+    function getMatchInfoForArrived(item) {
+      if (!item || !item.mvd) return { allMvdHits: [], matchedList: [], narrowedByCat: false };
+      const allMvdHits = getAllOpenOrders().filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd));
+      if (allMvdHits.length <= 1) return { allMvdHits, matchedList: allMvdHits, narrowedByCat: false };
       const itemCat = normCat(item.category);
-      if (!itemCat) return mvdHits;
-      const sameCat = mvdHits.filter(o => normCat(o.category) === itemCat);
-      return sameCat.length ? sameCat : mvdHits;
+      if (!itemCat) return { allMvdHits, matchedList: allMvdHits, narrowedByCat: false };
+      const sameCat = allMvdHits.filter(o => normCat(o.category) === itemCat);
+      if (sameCat.length > 0) {
+        return { allMvdHits, matchedList: sameCat, narrowedByCat: sameCat.length < allMvdHits.length };
+      }
+      return { allMvdHits, matchedList: allMvdHits, narrowedByCat: false };
+    }
+
+    function findBestMatchedOrdersForArrived(item) {
+      return getMatchInfoForArrived(item).matchedList;
     }
 
     function formatYmd(dt) {
@@ -1667,17 +1689,20 @@
       }
 
       try {
-        const orderResponses = await Promise.all(
-          monthKeys.map(m => fetch(`/api/orders?month=${m}`).then(r => r.json()))
-        );
+        const [orderResponses, r2, rPending] = await Promise.all([
+          Promise.all(monthKeys.map(m => fetch(`/api/orders?month=${m}`).then(r => r.json()))),
+          fetch("/api/orders/unmerged-arrived"),
+          fetch("/api/orders/pending"),
+        ]);
         const byId = new Map();
         orderResponses.forEach(j => (j.rows || []).forEach(row => byId.set(row.id, row)));
         ordersList = [...byId.values()];
 
-        // Load Unmerged Arrived items
-        const r2 = await fetch("/api/orders/unmerged-arrived");
         const j2 = await r2.json();
         unmergedArrivedList = j2.rows || [];
+
+        const jPending = rPending.ok ? await rPending.json() : { rows: [] };
+        pendingOrdersList = jPending.rows || [];
 
         renderCalendar();
         renderArrivedList();
@@ -1712,10 +1737,13 @@
         dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
 
         const arrivedId = e.dataTransfer.getData("text/plain");
-        if (dayOrders.length === 1) {
-          await mergeItems(dayOrders[0].id, arrivedId);
-        } else if (dayOrders.length > 1) {
-          showToast("ℹ️ Vui lòng thả vào đúng thẻ đơn hàng cụ thể trên lịch!");
+        const openDayOrders = dayOrders.filter(o => o.status === "ORDERED");
+        if (openDayOrders.length === 1) {
+          await mergeItems(openDayOrders[0].id, arrivedId);
+        } else if (openDayOrders.length > 1) {
+          showToast("ℹ️ Ngày này có nhiều đơn chờ hàng, vui lòng thả vào đúng thẻ đơn hàng!");
+        } else if (dayOrders.length > 0) {
+          showToast("ℹ️ Tất cả đơn hàng trong ngày này đã được sát nhập!");
         } else {
           showToast("ℹ️ Không thể đối chiếu vì ngày này chưa tạo đơn mua hàng!");
         }
@@ -1731,7 +1759,7 @@
 
       dayOrders.forEach(o => {
         let statusClass = "order-status-ordered";
-        if (o.status === "CREATED") statusClass = "order-status-created";
+        if (o.status === "CREATED" || o.status === "WAIT" || o.status === "CHECKED") statusClass = "order-status-created";
         else if (o.status === "SOLD") statusClass = "order-status-sold";
         else if (o.status === "SHIPPED") statusClass = "order-status-shipped";
 
@@ -1741,7 +1769,9 @@
           linkIcon = `<a href="${esc(resolvedLink)}" target="_blank" rel="noopener noreferrer" class="order-link-btn" onclick="event.stopPropagation()">🔗</a>`;
         }
 
-        const isSuggestedMatch = o.status === 'ORDERED' && o.mvd && unmergedArrivedList.some(a => isMvdMatch(o.mvd, a.mvd));
+        const isSuggestedMatch = o.status === 'ORDERED' && o.mvd && unmergedArrivedList.some(a =>
+          findBestMatchedOrdersForArrived(a).some(m => m.id === o.id)
+        );
         const matchClass = isSuggestedMatch ? "suggested-order-match" : "";
 
         const trackingNum = extractTrackingNumber(o.mvd);
@@ -1880,16 +1910,27 @@
         // Auto suggest matching logic
         let autoMatchHtml = "";
         let isAutoMatched = false;
-        let matchedOrderId = null;
+        let matchedList = [];
+        let matchedIdSet = new Set();
 
         if (item.mvd) {
-          const matchedList = findBestMatchedOrdersForArrived(item);
+          const matchInfo = getMatchInfoForArrived(item);
+          matchedList = matchInfo.matchedList;
           if (matchedList.length > 0) {
-            const matchedOrder = matchedList[0];
             isAutoMatched = true;
-            matchedOrderId = matchedOrder.id;
-            const catMatched = matchedList.length > 1 && normCat(item.category) && normCat(matchedOrder.category) === normCat(item.category);
-            autoMatchHtml = `<div class="suggested-label">${catMatched ? `⚡ Khớp MVD + Loại (${esc(item.category)})` : "⚡ Khớp MVD"}</div>`;
+            matchedIdSet = new Set(matchedList.map(o => String(o.id)));
+            const visibleOrderIds = new Set(ordersList.map(o => o.id));
+            const isOtherMonth = matchedList.some(m => !visibleOrderIds.has(m.id));
+            let badgeText = "⚡ Khớp MVD";
+            if (matchInfo.narrowedByCat) {
+              badgeText = `⚡ Khớp MVD + Loại (${esc(item.category)})`;
+            } else if (matchedList.length > 1) {
+              badgeText = `⚡ Khớp MVD (${matchedList.length} đơn)`;
+            }
+            if (isOtherMonth && matchedList.length === 1) {
+              badgeText += " • tháng khác";
+            }
+            autoMatchHtml = `<div class="suggested-label">${badgeText}</div>`;
           }
         }
 
@@ -1899,18 +1940,17 @@
         card.draggable = true;
         card.onclick = () => openArrivedItemModal(item.id);
         card.setAttribute("data-mvd", item.mvd || "");
+        card.setAttribute("data-arrived-id", String(item.id));
 
         if (isAutoMatched) {
           card.onmouseenter = () => {
             document.querySelectorAll(`.order-card.order-status-ordered`).forEach(el => {
-              const cardMvd = el.getAttribute("data-mvd");
-              if (isMvdMatch(cardMvd, item.mvd)) el.classList.add("highlight-order");
+              if (matchedIdSet.has(el.getAttribute("data-order-id"))) el.classList.add("highlight-order");
             });
           };
           card.onmouseleave = () => {
-            document.querySelectorAll(`.order-card.order-status-ordered`).forEach(el => {
-              const cardMvd = el.getAttribute("data-mvd");
-              if (isMvdMatch(cardMvd, item.mvd)) el.classList.remove("highlight-order");
+            document.querySelectorAll(`.order-card.highlight-order`).forEach(el => {
+              el.classList.remove("highlight-order");
             });
           };
         }
@@ -1919,11 +1959,9 @@
           e.dataTransfer.setData("text/plain", item.id);
           card.style.opacity = "0.5";
 
-          // Highlight matching targets if MVD matches and they are not merged yet (status is ORDERED)
-          if (item.mvd) {
+          if (matchedIdSet.size > 0) {
             document.querySelectorAll(`.order-card.order-status-ordered`).forEach(el => {
-              const cardMvd = el.getAttribute("data-mvd");
-              if (isMvdMatch(cardMvd, item.mvd)) {
+              if (matchedIdSet.has(el.getAttribute("data-order-id"))) {
                 el.style.border = "2px dashed #0071E3";
                 el.style.background = "#e6f7ff";
               }
@@ -1948,6 +1986,12 @@
           telegramBtn = `<a href="${tgUrl}" target="_blank" class="telegram-link-btn" onclick="event.stopPropagation()">✈️ Telegram</a>`;
         }
 
+        const quickMergeBtnHtml = !isAutoMatched
+          ? ""
+          : matchedList.length === 1
+            ? `<button class="quick-merge-btn" onclick="event.stopPropagation(); mergeItems(${matchedList[0].id}, ${item.id})">⚡ Khớp nhanh</button>`
+            : `<button class="quick-merge-btn" onclick="event.stopPropagation(); openArrivedItemModal(${item.id})">⚡ Chọn đơn (${matchedList.length})</button>`;
+
         // Render card info
         card.innerHTML = `
           ${autoMatchHtml}
@@ -1959,7 +2003,7 @@
           ${item.note ? `<div class="arrived-note">Note: ${esc(item.note)}</div>` : ''}
           <div class="action-row">
             ${telegramBtn}
-            ${isAutoMatched ? `<button class="quick-merge-btn" onclick="event.stopPropagation(); mergeItems(${matchedOrderId}, ${item.id})">⚡ Khớp nhanh</button>` : ''}
+            ${quickMergeBtnHtml}
           </div>
         `;
 
@@ -2005,7 +2049,7 @@
     // Merge Items API call
     async function mergeItems(orderId, arrivedItemId) {
       try {
-        const order = ordersList.find(o => o.id === orderId);
+        const order = findOrderById(orderId);
         const arrived = unmergedArrivedList.find(a => a.id === parseInt(arrivedItemId));
 
         if (!order || !arrived) {
@@ -2091,13 +2135,15 @@
 
     function handleOrderHover(el) {
       if (!el.classList.contains("order-status-ordered")) return;
-      const mvd = el.getAttribute("data-mvd");
-      if (!mvd) return;
+      const orderId = Number(el.getAttribute("data-order-id"));
+      if (!orderId) return;
 
       let firstMatched = true;
       document.querySelectorAll(`.arrived-card`).forEach(target => {
-        const arrivedMvd = target.getAttribute("data-mvd");
-        if (isMvdMatch(mvd, arrivedMvd)) {
+        const arrivedId = Number(target.getAttribute("data-arrived-id"));
+        const arrivedItem = unmergedArrivedList.find(a => Number(a.id) === arrivedId);
+        const isHit = arrivedItem && findBestMatchedOrdersForArrived(arrivedItem).some(m => Number(m.id) === orderId);
+        if (isHit) {
           target.classList.add("highlight-arrived");
           if (firstMatched) {
             firstMatched = false;
@@ -2125,16 +2171,9 @@
       });
     }
 
-    function handleOrderLeave(el) {
-      if (!el.classList.contains("order-status-ordered")) return;
-      const mvd = el.getAttribute("data-mvd");
-      if (!mvd) return;
-
-      document.querySelectorAll(`.arrived-card`).forEach(target => {
-        const arrivedMvd = target.getAttribute("data-mvd");
-        if (isMvdMatch(mvd, arrivedMvd)) {
-          target.classList.remove("highlight-arrived");
-        }
+    function handleOrderLeave() {
+      document.querySelectorAll(`.arrived-card.highlight-arrived`).forEach(target => {
+        target.classList.remove("highlight-arrived");
       });
     }
 
@@ -2193,7 +2232,7 @@
             </div>
           `;
         } else {
-          const openOrders = ordersList.filter(o => o.status === "ORDERED");
+          const openOrders = getAllOpenOrders();
           const optsHtml = openOrders
             .map(o => `<option value="${o.id}">${esc(o.order_date || "")} — ${esc(o.name)} (¥${formatMoney(o.buy_price || 0)})</option>`)
             .join("");
@@ -2210,7 +2249,7 @@
                 </div>
               </div>
             `
-            : `<div style="padding:8px 10px; border-radius:8px; background:#f8fafc; border:1px solid var(--border); font-size:11.5px; color:var(--muted);">Chưa có đơn chờ hàng khớp MVD trong tháng này.</div>`;
+            : `<div style="padding:8px 10px; border-radius:8px; background:#f8fafc; border:1px solid var(--border); font-size:11.5px; color:var(--muted);">Chưa có đơn chờ hàng khớp MVD.</div>`;
         }
       }
 
@@ -2491,7 +2530,7 @@
         document.getElementById("editOrderStatusGroup").style.display = "none";
       }
 
-      if (o.status === 'CREATED' && o.merged_from_id) {
+      if (['CREATED', 'WAIT', 'CHECKED'].includes(o.status) && o.merged_from_id) {
         document.getElementById("unmergeOrderBtn").style.display = "block";
       } else {
         document.getElementById("unmergeOrderBtn").style.display = "none";

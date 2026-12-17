@@ -33,7 +33,6 @@
     <button class="tab-btn" id="tab-shipped" onclick="setTab('shipped')">Shipped</button>
     <button class="tab-btn" id="tab-return" onclick="setTab('return')">Return</button>
     <button class="tab-btn" id="tab-not_posted" onclick="setTab('not_posted')">Not Posted 🏷️</button>
-    <button class="tab-btn" id="tab-not_logged" onclick="setTab('not_logged')">Not Logged 📝</button>
   </div>
 
   <div class="card no-print">
@@ -128,10 +127,6 @@
     background: #f59e0b; border-color: #f59e0b; 
     box-shadow: 0 4px 10px rgba(245, 158, 11, 0.25); 
   }
-  #tab-not_logged.active { 
-    background: #ec4899; border-color: #ec4899; 
-    box-shadow: 0 4px 10px rgba(236, 72, 153, 0.25); 
-  }
 `;
     document.head.appendChild(style);
 
@@ -208,19 +203,21 @@
       }
     }
 
-    async function toggleMeru(id, currentVal) {
-      const next = currentVal ? 0 : 1;
+    async function toggleCheck(id) {
       try {
         const r = await fetch(`/api/items/${id}/meru-logged`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ is_meru_logged: next })
+          body: JSON.stringify({})
         });
-        if (r.ok) {
-          showToast(next ? '✅ Đã Log Meru' : '🔄 Đã hủy Log Meru');
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.status) {
+          showToast(j.status === 'CHECKED' ? '✅ Đã chuyển sang CHECKED' : '⏳ Đã chuyển lại WAIT');
           const it = cachedData.rows.find(i => i.id === id);
-          if (it) it.is_meru_logged = next;
+          if (it) it.status = j.status;
           render();
+        } else {
+          showToast('ℹ️ ' + (j.error || 'Không thể đổi trạng thái'), true);
         }
       } catch (e) { showToast('❌ Lỗi kết nối', true); }
     }
@@ -275,7 +272,7 @@
       // Nếu chọn tab khác All, reset status dropdown để tránh xung đột
       if (tab !== 'all') {
         document.getElementById("status").value = "";
-        if (tab === 'not_posted' || tab === 'not_logged') document.getElementById("posted").value = "";
+        if (tab === 'not_posted') document.getElementById("posted").value = "";
       }
 
       load();
@@ -444,7 +441,7 @@
                 <th class="hide-mobile" style="width:160px">Serial</th>
                 <th class="hide-mobile" style="width:120px">Inventory</th>
                 <th class="hide-mobile" style="width:100px">Stock</th>
-                <th style="width:80px">Log</th>
+                <th style="width:110px">Status</th>
                 ${!isShippedOrReturn ? `<th style="width:160px">Updated</th>` : ""}
               </tr>
             </thead>
@@ -487,10 +484,13 @@
                   <td class="hide-mobile"><span class="pill" style="background:${r.inventory_status === 'IN_STOCK' ? '#dbeafe' : '#f1f5f9'}">${esc(r.inventory_status)}</span></td>
                   <td class="hide-mobile">${diff} ngày ${isStale ? '⚠️' : ''}</td>
                   <td>
-                    <button onclick="toggleMeru(${r.id}, ${r.is_meru_logged})" 
-                            style="padding:4px 8px; font-size:11px; border-radius:8px; font-weight:700; background:${r.is_meru_logged ? '#dcfce7' : '#f1f5f9'}; color:${r.is_meru_logged ? '#166534' : '#64748b'}; border:1px solid ${r.is_meru_logged ? '#bbf7d0' : '#e2e8f0'}; min-width:65px; cursor:pointer">
-                      ${r.is_meru_logged ? 'Logged' : 'Log'}
-                    </button>
+                    ${(r.status === 'WAIT' || r.status === 'CHECKED') ? `
+                      <button onclick="toggleCheck(${r.id})"
+                              title="${r.status === 'WAIT' ? 'Bấm để chuyển sang CHECKED' : 'Bấm để chuyển lại WAIT'}"
+                              style="padding:4px 8px; font-size:11px; border-radius:8px; font-weight:700; background:${r.status === 'CHECKED' ? '#dcfce7' : '#e0f2fe'}; color:${r.status === 'CHECKED' ? '#15803d' : '#0369a1'}; border:1px solid ${r.status === 'CHECKED' ? '#bbf7d0' : '#bae6fd'}; min-width:84px; cursor:pointer">
+                        ${r.status === 'CHECKED' ? '✅ CHECKED' : '⏳ WAIT'}
+                      </button>
+                    ` : statusPill(r.status)}
                   </td>
                   ${!isShippedOrReturn ? `<td style="font-size:12px; color:var(--muted)">${timeStr}</td>` : ""}
                 </tr>
@@ -527,7 +527,8 @@
         statusEl.value = sessionStorage.getItem("list_status") || "";
         inventoryEl.value = sessionStorage.getItem("list_inventory") || "";
         document.getElementById("posted").value = sessionStorage.getItem("list_posted") || "";
-        currentTab = sessionStorage.getItem("list_tab") || "stock";
+        const savedTab = sessionStorage.getItem("list_tab") || "stock";
+        currentTab = document.getElementById(`tab-${savedTab}`) ? savedTab : "stock";
         selectedCategory = sessionStorage.getItem("list_category") || null;
       } else {
         currentTab = "stock";
