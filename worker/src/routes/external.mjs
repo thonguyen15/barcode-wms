@@ -10,7 +10,6 @@ import {
   normalizeProductLink,
   parseAndNormalizeDate,
   resolveShipFee,
-  resolveTrackingHref,
 } from "../order_utils.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
@@ -106,7 +105,6 @@ externalRoutes.post("/external/create", async (c) => {
     const newItem = itemRows[0];
 
     const mvdCode = extractTrackingCode(fields.mvd || "");
-    const mvdUrl = resolveTrackingHref(fields.mvd || "");
     const labelBuffer = await renderLabel({ ...fields, mvd: mvdCode }, token);
 
     const detailUrl =
@@ -115,10 +113,7 @@ externalRoutes.post("/external/create", async (c) => {
         : c.env.APP_URL
           ? `${c.env.APP_URL}/scan.html?token=${token}`
           : "";
-    const footerParts = [];
-    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escTg(mvdUrl)}">${escTg(mvdCode)}</a>`);
-    if (detailUrl) footerParts.push(`🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>`);
-    const linkSuffix = footerParts.length ? `\n\n${footerParts.join("  •  ")}` : "";
+    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
     const captionData = {
       mvd: mvdCode,
       name: fields.name || "",

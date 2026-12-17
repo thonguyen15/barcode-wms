@@ -1,6 +1,6 @@
 import { escapeTelegramHtml } from "./format_utils.mjs";
 import { getDb } from "./db.mjs";
-import { extractTrackingCode, findMatchedOrderByMvd, isMvdMatch, normalizeProductLink, resolveTrackingHref } from "./order_utils.mjs";
+import { extractTrackingCode, findMatchedOrderByMvd, isMvdMatch, normalizeProductLink } from "./order_utils.mjs";
 import { tgFetch } from "./telegram.mjs";
 
 const STATUS_DOT = {
@@ -26,7 +26,6 @@ export async function syncTelegramButtons(env, itemId) {
     if (!item || !item.tg_chat_id || !item.tg_msg_id) return;
 
     const mvdCode = extractTrackingCode(item.mvd || "");
-    const mvdUrl = resolveTrackingHref(item.mvd || "", item.tracking_carrier || "");
     const captionData = {
       mvd: mvdCode,
       name: item.name || "",
@@ -48,10 +47,7 @@ export async function syncTelegramButtons(env, itemId) {
         : env.APP_URL
           ? `${env.APP_URL}/item.html?id=${item.id}`
           : "";
-    const footerParts = [];
-    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escapeTelegramHtml(mvdUrl)}">${escapeTelegramHtml(mvdCode)}</a>`);
-    if (detailUrl) footerParts.push(`🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`);
-    if (footerParts.length) caption += `\n\n${footerParts.join("  •  ")}`;
+    if (detailUrl) caption += `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`;
 
     const replyMarkup = {
       inline_keyboard: [

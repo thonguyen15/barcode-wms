@@ -6,7 +6,13 @@ export const UNMERGEABLE_STATUSES = new Set(["CREATED", "WAIT", "CHECKED"]);
 
 /** Ensure merge-backup columns exist on the items table. */
 export async function ensureOrderMergeColumns(db) {
-  for (const col of ["original_order_name TEXT", "original_order_category TEXT", "original_order_package_id TEXT"]) {
+  for (const col of [
+    "original_order_name TEXT",
+    "original_order_category TEXT",
+    "original_order_package_id TEXT",
+    "original_order_mvd TEXT",
+    "original_order_note TEXT",
+  ]) {
     try {
       await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
     } catch {}
@@ -84,6 +90,8 @@ export async function executeOrderMerge(env, db, order, arrived, actor, { status
           original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
           original_order_category = COALESCE(NULLIF(original_order_category, ''), category),
           original_order_package_id = COALESCE(NULLIF(original_order_package_id, ''), package_id),
+          original_order_mvd = COALESCE(mvd, ''),
+          original_order_note = COALESCE(note, 'no'),
           package_id = ?,
           token = ?,
           name = ?,
@@ -147,6 +155,119 @@ export async function executeOrderMerge(env, db, order, arrived, actor, { status
     mergedStatus,
     originalOrderName: order.name,
     hasTelegram: Boolean((arrived.tg_chat_id && arrived.tg_msg_id) || (order.tg_chat_id && order.tg_msg_id)),
+  };
+}
+
+/** Atomically unmerge a merged calendar order and restore both order and warehouse item to their original data. */
+export async function executeOrderUnmerge(db, order, physicalItem, actor) {
+  await ensureOrderMergeColumns(db);
+  const t = nowISO();
+  const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
+  const qrWasSwapped = Boolean(
+    physicalItem &&
+      order.original_order_package_id &&
+      physicalItem.package_id === order.original_order_package_id,
+  );
+  const restoredStatus =
+    physicalItem && UNMERGEABLE_STATUSES.has(physicalItem.status) ? physicalItem.status : "CREATED";
+  const restoredPosted = Math.max(Number(order.is_posted || 0), Number(physicalItem?.is_posted || 0));
+  const restoredTgChat = order.tg_chat_id || physicalItem?.tg_chat_id || null;
+  const restoredTgMsg = order.tg_msg_id || physicalItem?.tg_msg_id || null;
+  const restoredPostChat = order.post_task_chat_id || physicalItem?.post_task_chat_id || null;
+  const restoredPostMsg = order.post_task_msg_id || physicalItem?.post_task_msg_id || null;
+  const restoredPkg = qrWasSwapped ? physicalItem.package_id : order.package_id;
+  const restoredTok = qrWasSwapped ? physicalItem.token : order.token;
+  const restoredOrderMvd =
+    order.original_order_mvd !== null && order.original_order_mvd !== undefined ? order.original_order_mvd : order.mvd;
+  const restoredOrderNote =
+    order.original_order_note !== null && order.original_order_note !== undefined ? order.original_order_note : "no";
+
+  const stmts = [];
+  if (qrWasSwapped) {
+    const parkSuffix = `${physicalItem.id}_${Date.now()}`;
+    stmts.push({
+      sql: "UPDATE items SET package_id = ?, token = ? WHERE id = ?",
+      args: [`__park_pkg_${parkSuffix}`, `__park_tok_${parkSuffix}`, physicalItem.id],
+    });
+  }
+  stmts.push({
+    sql: `
+      UPDATE items
+      SET
+        package_id = ?,
+        token = ?,
+        name = CASE WHEN original_order_name IS NOT NULL AND original_order_name != '' THEN original_order_name ELSE name END,
+        category = CASE WHEN original_order_category IS NOT NULL AND original_order_category != '' THEN original_order_category ELSE category END,
+        mvd = ?,
+        note = ?,
+        original_order_name = NULL,
+        original_order_category = NULL,
+        original_order_package_id = NULL,
+        original_order_mvd = NULL,
+        original_order_note = NULL,
+        serial_raw = NULL,
+        serial_clean = NULL,
+        condition = NULL,
+        battery = NULL,
+        coverage = NULL,
+        status = 'ORDERED',
+        inventory_status = 'UNKNOWN',
+        is_posted = 0,
+        tg_chat_id = NULL,
+        tg_msg_id = NULL,
+        post_task_chat_id = NULL,
+        post_task_msg_id = NULL,
+        profit = ?,
+        merged_from_id = NULL,
+        updated_at = ?
+      WHERE id = ?
+    `,
+    args: [restoredPkg, restoredTok, restoredOrderMvd, restoredOrderNote, profit, t, order.id],
+  });
+  if (physicalItem) {
+    stmts.push({
+      sql: `
+        UPDATE items
+        SET
+          is_deleted = 0,
+          deleted_at = NULL,
+          deleted_by = NULL,
+          package_id = ?,
+          token = ?,
+          status = ?,
+          is_posted = ?,
+          tg_chat_id = ?,
+          tg_msg_id = ?,
+          post_task_chat_id = ?,
+          post_task_msg_id = ?,
+          updated_at = ?
+        WHERE id = ?
+      `,
+      args: [
+        qrWasSwapped ? order.package_id : physicalItem.package_id,
+        qrWasSwapped ? order.token : physicalItem.token,
+        restoredStatus,
+        restoredPosted,
+        restoredTgChat,
+        restoredTgMsg,
+        restoredPostChat,
+        restoredPostMsg,
+        t,
+        physicalItem.id,
+      ],
+    });
+  }
+  stmts.push({
+    sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'ORDERED', ?, ?)",
+    args: [order.id, order.status, actor, t],
+  });
+  await db.batch(stmts);
+
+  return {
+    unmergedOrderId: order.id,
+    physicalItemId: physicalItem ? physicalItem.id : null,
+    restoredStatus,
+    hasTelegram: Boolean(physicalItem && restoredTgChat && restoredTgMsg),
   };
 }
 

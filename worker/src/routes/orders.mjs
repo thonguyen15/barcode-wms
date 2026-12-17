@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
-import { ensureOrderMergeColumns, executeOrderMerge, UNMERGEABLE_STATUSES } from "../order_merge.mjs";
+import { ensureOrderMergeColumns, executeOrderMerge, executeOrderUnmerge, UNMERGEABLE_STATUSES } from "../order_merge.mjs";
 import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
 import { syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
@@ -160,112 +160,19 @@ export const orderRoutes = new Hono()
         return c.json({ error: "Order is not currently merged with a package" }, 400);
       }
 
-      const t = nowISO();
       const actor = c.get("user") || "admin";
       const { rows: physicalRows } = await db.execute({
         sql: "SELECT * FROM items WHERE id = ? AND is_order = 0 AND is_deleted = 1",
         args: [order.merged_from_id],
       });
       const physicalItem = physicalRows[0];
+      const result = await executeOrderUnmerge(db, order, physicalItem, actor);
 
-      const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
-      const qrWasSwapped = Boolean(
-        physicalItem &&
-          order.original_order_package_id &&
-          physicalItem.package_id === order.original_order_package_id,
-      );
-      const restoredStatus = UNMERGEABLE_STATUSES.has(order.status) ? order.status : "CREATED";
-      const restoredPosted = Math.max(Number(order.is_posted || 0), Number(physicalItem?.is_posted || 0));
-      const restoredTgChat = order.tg_chat_id || physicalItem?.tg_chat_id || null;
-      const restoredTgMsg = order.tg_msg_id || physicalItem?.tg_msg_id || null;
-      const restoredPostChat = order.post_task_chat_id || physicalItem?.post_task_chat_id || null;
-      const restoredPostMsg = order.post_task_msg_id || physicalItem?.post_task_msg_id || null;
-      const restoredPkg = qrWasSwapped ? physicalItem.package_id : order.package_id;
-      const restoredTok = qrWasSwapped ? physicalItem.token : order.token;
-
-      const stmts = [];
-      if (qrWasSwapped) {
-        const parkSuffix = `${physicalItem.id}_${Date.now()}`;
-        stmts.push({
-          sql: "UPDATE items SET package_id = ?, token = ? WHERE id = ?",
-          args: [`__park_pkg_${parkSuffix}`, `__park_tok_${parkSuffix}`, physicalItem.id],
-        });
-      }
-      stmts.push({
-        sql: `
-          UPDATE items
-          SET
-            package_id = ?,
-            token = ?,
-            name = CASE WHEN original_order_name IS NOT NULL AND original_order_name != '' THEN original_order_name ELSE name END,
-            category = CASE WHEN original_order_category IS NOT NULL AND original_order_category != '' THEN original_order_category ELSE category END,
-            original_order_name = NULL,
-            original_order_category = NULL,
-            original_order_package_id = NULL,
-            serial_raw = NULL,
-            serial_clean = NULL,
-            condition = NULL,
-            battery = NULL,
-            coverage = NULL,
-            note = 'no',
-            status = 'ORDERED',
-            inventory_status = 'UNKNOWN',
-            is_posted = 0,
-            tg_chat_id = NULL,
-            tg_msg_id = NULL,
-            post_task_chat_id = NULL,
-            post_task_msg_id = NULL,
-            profit = ?,
-            merged_from_id = NULL,
-            updated_at = ?
-          WHERE id = ?
-        `,
-        args: [restoredPkg, restoredTok, profit, t, order.id],
-      });
-      if (physicalItem) {
-        stmts.push({
-          sql: `
-            UPDATE items
-            SET
-              is_deleted = 0,
-              deleted_at = NULL,
-              deleted_by = NULL,
-              package_id = ?,
-              token = ?,
-              status = ?,
-              is_posted = ?,
-              tg_chat_id = ?,
-              tg_msg_id = ?,
-              post_task_chat_id = ?,
-              post_task_msg_id = ?,
-              updated_at = ?
-            WHERE id = ?
-          `,
-          args: [
-            qrWasSwapped ? order.package_id : physicalItem.package_id,
-            qrWasSwapped ? order.token : physicalItem.token,
-            restoredStatus,
-            restoredPosted,
-            restoredTgChat,
-            restoredTgMsg,
-            restoredPostChat,
-            restoredPostMsg,
-            t,
-            physicalItem.id,
-          ],
-        });
-      }
-      stmts.push({
-        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'ORDERED', ?, ?)",
-        args: [order.id, order.status, actor, t],
-      });
-      await db.batch(stmts);
-
-      if (physicalItem && restoredTgChat && restoredTgMsg) {
-        c.executionCtx.waitUntil(syncTelegramButtons(c.env, physicalItem.id));
+      if (result.hasTelegram && result.physicalItemId) {
+        c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.physicalItemId));
       }
 
-      return c.json({ ok: true, unmerged_order_id: order.id });
+      return c.json({ ok: true, unmerged_order_id: result.unmergedOrderId });
     } catch (e) {
       console.error("Unmerge failed:", e);
       return c.json({ error: e.message || "Unmerge failed" }, 500);

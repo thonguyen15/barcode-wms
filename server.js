@@ -804,7 +804,6 @@ app.post("/api/external/create", async (req, res) => {
 
     // Notify Telegram with Formatted Label + Button
     const mvdCode = extractTrackingCodeServer(fields.mvd || "");
-    const mvdUrl = resolveTrackingHrefServer(fields.mvd || "");
     const qrBuffer = await QRCode.toBuffer(token, { margin: 1, width: 400, errorCorrectionLevel: 'L' });
     const labelBuffer = await generateLabelBuffer({ ...fields, mvd: mvdCode }, qrBuffer);
 
@@ -816,10 +815,7 @@ app.post("/api/external/create", async (req, res) => {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/scan.html?token=${token}`
           : "";
-    const footerParts = [];
-    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escTg(mvdUrl)}">${escTg(mvdCode)}</a>`);
-    if (detailUrl) footerParts.push(`🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>`);
-    const linkSuffix = footerParts.length ? `\n\n${footerParts.join("  •  ")}` : "";
+    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
     const captionData = {
       mvd: mvdCode, name: fields.name || "", serial: fields.serial_clean || "",
       condition: fields.condition || "", battery: fields.battery || "",
@@ -1410,6 +1406,8 @@ async function executeOrderMergeServer(order, arrived, actor, { statusOverride =
           original_order_name = COALESCE(NULLIF(original_order_name, ''), name),
           original_order_category = COALESCE(NULLIF(original_order_category, ''), category),
           original_order_package_id = COALESCE(NULLIF(original_order_package_id, ''), package_id),
+          original_order_mvd = COALESCE(mvd, ''),
+          original_order_note = COALESCE(note, 'no'),
           package_id = ?,
           token = ?,
           name = ?,
@@ -1633,7 +1631,8 @@ app.post("/api/orders/unmerge", requireAuth, requireAdmin, async (req, res) => {
       order.original_order_package_id &&
       physicalItem.package_id === order.original_order_package_id
     );
-    const restoredStatus = UNMERGEABLE_ORDER_STATUSES.has(order.status) ? order.status : "CREATED";
+    const restoredStatus =
+      physicalItem && UNMERGEABLE_ORDER_STATUSES.has(physicalItem.status) ? physicalItem.status : "CREATED";
     const restoredPosted = Math.max(Number(order.is_posted || 0), Number(physicalItem?.is_posted || 0));
     const restoredTgChat = order.tg_chat_id || physicalItem?.tg_chat_id || null;
     const restoredTgMsg = order.tg_msg_id || physicalItem?.tg_msg_id || null;
@@ -1641,6 +1640,10 @@ app.post("/api/orders/unmerge", requireAuth, requireAdmin, async (req, res) => {
     const restoredPostMsg = order.post_task_msg_id || physicalItem?.post_task_msg_id || null;
     const restoredPkg = qrWasSwapped ? physicalItem.package_id : order.package_id;
     const restoredTok = qrWasSwapped ? physicalItem.token : order.token;
+    const restoredOrderMvd =
+      order.original_order_mvd !== null && order.original_order_mvd !== undefined ? order.original_order_mvd : order.mvd;
+    const restoredOrderNote =
+      order.original_order_note !== null && order.original_order_note !== undefined ? order.original_order_note : 'no';
 
     const stmts = [];
     if (qrWasSwapped) {
@@ -1658,15 +1661,18 @@ app.post("/api/orders/unmerge", requireAuth, requireAdmin, async (req, res) => {
           token = ?,
           name = CASE WHEN original_order_name IS NOT NULL AND original_order_name != '' THEN original_order_name ELSE name END,
           category = CASE WHEN original_order_category IS NOT NULL AND original_order_category != '' THEN original_order_category ELSE category END,
+          mvd = ?,
+          note = ?,
           original_order_name = NULL,
           original_order_category = NULL,
           original_order_package_id = NULL,
+          original_order_mvd = NULL,
+          original_order_note = NULL,
           serial_raw = NULL,
           serial_clean = NULL,
           condition = NULL,
           battery = NULL,
           coverage = NULL,
-          note = 'no',
           status = 'ORDERED',
           inventory_status = 'UNKNOWN',
           is_posted = 0,
@@ -1679,7 +1685,7 @@ app.post("/api/orders/unmerge", requireAuth, requireAdmin, async (req, res) => {
           updated_at = ?
         WHERE id = ?
       `,
-      args: [restoredPkg, restoredTok, profit, t, order.id]
+      args: [restoredPkg, restoredTok, restoredOrderMvd, restoredOrderNote, profit, t, order.id]
     });
     if (physicalItem) {
       stmts.push({
@@ -4206,18 +4212,6 @@ function extractTrackingCodeServer(raw) {
   return s;
 }
 
-function resolveTrackingHrefServer(raw, carrier = "") {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/^https?:\/\//i.test(s)) return s;
-  const digits = extractTrackingCodeServer(s).replace(/[^0-9]/g, "");
-  if (digits.length < 10) return "";
-  const c = String(carrier || "").toLowerCase();
-  if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
-  if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(digits)}`;
-  return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(digits)}`;
-}
-
 // ====== Start server ======
 // Dong bo tat ca cac nut bam tren Telegram (Status, Posted, Check)
 async function syncTelegramButtons(itemId) {
@@ -4233,7 +4227,6 @@ async function syncTelegramButtons(itemId) {
 
     // 1. Quay lai Caption don gian
     const mvdCode = extractTrackingCodeServer(item.mvd || "");
-    const mvdUrl = resolveTrackingHrefServer(item.mvd || "", item.tracking_carrier || "");
     const captionData = {
       mvd: mvdCode,
       name: item.name || "",
@@ -4256,10 +4249,7 @@ async function syncTelegramButtons(itemId) {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/item.html?id=${item.id}`
           : "";
-    const footerParts = [];
-    if (mvdUrl && mvdCode) footerParts.push(`🚚 <a href="${escTg(mvdUrl)}">${escTg(mvdCode)}</a>`);
-    if (detailUrl) footerParts.push(`🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`);
-    if (footerParts.length) caption += `\n\n${footerParts.join("  •  ")}`;
+    if (detailUrl) caption += `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`;
 
     const firstRow = [
       { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },

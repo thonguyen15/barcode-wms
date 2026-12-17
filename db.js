@@ -147,6 +147,12 @@ CREATE TABLE IF NOT EXISTS inventory_exports (
     await db.execute("ALTER TABLE items ADD COLUMN original_order_package_id TEXT");
   } catch(e) { /* ignore */ }
   try {
+    await db.execute("ALTER TABLE items ADD COLUMN original_order_mvd TEXT");
+  } catch(e) { /* ignore */ }
+  try {
+    await db.execute("ALTER TABLE items ADD COLUMN original_order_note TEXT");
+  } catch(e) { /* ignore */ }
+  try {
     await db.execute("ALTER TABLE items ADD COLUMN notified_delivered_at TEXT");
   } catch(e) { /* ignore */ }
 
