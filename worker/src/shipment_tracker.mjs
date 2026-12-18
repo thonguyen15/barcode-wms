@@ -1,6 +1,12 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
-import { checkTrackingStatus, classifyShippingStage, isJapanQuietHour } from "./shipment_parsers.mjs";
+import { extractTrackingCode } from "./order_utils.mjs";
+import {
+  checkTrackingStatus,
+  classifyShippingStage,
+  isJapanQuietHour,
+  shouldNotifyShippingStage,
+} from "./shipment_parsers.mjs";
 import { tgApiNoRetry } from "./telegram.mjs";
 
 const DEFAULT_DELIVERY_GROUP_ID = "7818712996";
@@ -14,6 +20,7 @@ export {
   parseSagawaHtml,
   parseTrackingInput,
   parseYamatoHtml,
+  shouldNotifyShippingStage,
 } from "./shipment_parsers.mjs";
 
 /** Ensure tracking columns exist on the items table. */
@@ -32,7 +39,7 @@ export async function ensureTrackingColumns(db) {
   }
 }
 
-/** Check active orders across Yamato, JP Post, and Sagawa and notify Telegram on every status change. */
+/** Check active orders across Yamato, JP Post, and Sagawa; persist status and alert Telegram only on abnormal or delivered states. */
 export async function checkDeliveredShipments(
   env,
   hasBudget = () => true,
@@ -89,21 +96,40 @@ export async function checkDeliveredShipments(
     }
     if (!status || !status.found || !status.statusText) continue;
 
-    const prevStatus = String(group[0].tracking_notified_status ?? group[0].tracking_status ?? "").trim();
-    if (status.statusText === prevStatus && !status.delivered) continue;
-
+    const prevSaved = String(group[0].tracking_status ?? "").trim();
+    const prevNotified = String(group[0].tracking_notified_status ?? "").trim();
     const stage = classifyShippingStage(status.statusText, status.delivered);
+    const shouldAlert = shouldNotifyShippingStage(stage);
+
+    if (!shouldAlert) {
+      if (status.statusText !== prevSaved || status.carrier !== String(group[0].tracking_carrier ?? "")) {
+        for (const order of group) {
+          updates.push({
+            sql: `UPDATE items
+                  SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?, tracking_checked_at = ?
+                  WHERE id = ?`,
+            args: [status.carrier, status.statusText, checkedAt, checkedAt, order.id],
+          });
+        }
+      }
+      continue;
+    }
+
+    if (status.statusText === prevNotified && !status.delivered) continue;
+
     const titleList = group.map((o) => o.name || o.package_id || `#${o.id}`).join(" + ");
-    const transition = prevStatus && prevStatus !== status.statusText
-      ? `${escTg(prevStatus)} → <b>${escTg(status.statusText)}</b>`
+    const prevDisplay = prevSaved || prevNotified;
+    const transition = prevDisplay && prevDisplay !== status.statusText
+      ? `${escTg(prevDisplay)} → <b>${escTg(status.statusText)}</b>`
       : `<b>${escTg(status.statusText)}</b>`;
     const header = status.delivered
       ? `📦 <b>HÀNG ĐÃ GIAO TỚI (${escTg(status.carrier)})</b>`
-      : `${stage.icon} <b>CẬP NHẬT VẬN CHUYỂN — ${escTg(stage.label)} (${escTg(status.carrier)})</b>`;
+      : `${stage.icon} <b>CẢNH BÁO VẬN CHUYỂN — ${escTg(stage.label)} (${escTg(status.carrier)})</b>`;
+    const mvdCode = extractTrackingCode(mvd) || mvd;
     const lines = [
       header,
       `🏷 Tên: <b>${escTg(titleList)}</b>`,
-      `🚚 MVD: <code>${escTg(mvd)}</code>`,
+      `🚚 MVD: <code>${escTg(mvdCode)}</code>`,
       `🔄 Trạng thái: ${transition}${status.latestDate ? ` (${escTg(status.latestDate)})` : ""}`,
     ];
     if (group[0].link) lines.push(`🔗 ${escTg(group[0].link)}`);

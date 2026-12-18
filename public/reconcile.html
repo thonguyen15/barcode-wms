@@ -1679,8 +1679,20 @@
       loadMonthData();
     }
 
+    let lastReconcileSig = "";
+    let reconcileLoading = false;
+    let isDraggingArrived = false;
+
+    function isAnyModalOpen() {
+      const m1 = document.getElementById("orderModal");
+      const m2 = document.getElementById("arrivedItemModal");
+      return Boolean((m1 && m1.classList.contains("active")) || (m2 && m2.classList.contains("active")));
+    }
+
     // Load Data APIs
-    async function loadMonthData() {
+    async function loadMonthData({ silent = false } = {}) {
+      if (silent && (document.hidden || reconcileLoading || isDraggingArrived || isAnyModalOpen())) return;
+      reconcileLoading = true;
       const narrow = isNarrowScreen();
       lastNarrowMode = narrow;
       let monthKeys = [];
@@ -1699,25 +1711,46 @@
 
       try {
         const [orderResponses, r2, rPending] = await Promise.all([
-          Promise.all(monthKeys.map(m => fetch(`/api/orders?month=${m}`).then(r => r.json()))),
-          fetch("/api/orders/unmerged-arrived"),
-          fetch("/api/orders/pending"),
+          Promise.all(monthKeys.map(m => fetch(`/api/orders?month=${m}`, { cache: "no-store" }).then(r => r.json()))),
+          fetch("/api/orders/unmerged-arrived", { cache: "no-store" }),
+          fetch("/api/orders/pending", { cache: "no-store" }),
         ]);
         const byId = new Map();
         orderResponses.forEach(j => (j.rows || []).forEach(row => byId.set(row.id, row)));
-        ordersList = [...byId.values()];
+        const nextOrders = [...byId.values()];
 
         const j2 = await r2.json();
-        unmergedArrivedList = j2.rows || [];
+        const nextUnmerged = j2.rows || [];
 
         const jPending = rPending.ok ? await rPending.json() : { rows: [] };
-        pendingOrdersList = jPending.rows || [];
+        const nextPending = jPending.rows || [];
+
+        const sig = JSON.stringify({ monthKeys, narrow, nextOrders, nextUnmerged, nextPending });
+        if (silent && sig === lastReconcileSig) return;
+        lastReconcileSig = sig;
+
+        ordersList = nextOrders;
+        unmergedArrivedList = nextUnmerged;
+        pendingOrdersList = nextPending;
+
+        const arrivedContainer = document.getElementById("arrivedList");
+        const prevTop = arrivedContainer ? arrivedContainer.scrollTop : 0;
+        const prevLeft = arrivedContainer ? arrivedContainer.scrollLeft : 0;
 
         renderCalendar();
         renderArrivedList();
+
+        if (arrivedContainer) {
+          arrivedContainer.scrollTop = prevTop;
+          arrivedContainer.scrollLeft = prevLeft;
+        }
       } catch (e) {
-        showToast("❌ Lỗi tải dữ liệu", true);
-        console.error(e);
+        if (!silent) {
+          showToast("❌ Lỗi tải dữ liệu", true);
+          console.error(e);
+        }
+      } finally {
+        reconcileLoading = false;
       }
     }
 
@@ -1742,6 +1775,7 @@
       };
       dayDiv.ondrop = async (e) => {
         e.preventDefault();
+        isDraggingArrived = false;
         dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
         dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
 
@@ -1958,6 +1992,7 @@
         }
 
         card.ondragstart = (e) => {
+          isDraggingArrived = true;
           e.dataTransfer.setData("text/plain", item.id);
           card.style.opacity = "0.5";
 
@@ -1971,6 +2006,7 @@
           }
         };
         card.ondragend = () => {
+          isDraggingArrived = false;
           card.style.opacity = "1";
           // Remove highlights
           document.querySelectorAll(".order-card").forEach(el => {
@@ -2036,6 +2072,7 @@
     async function handleCardDrop(e, orderId) {
       e.preventDefault();
       e.stopPropagation();
+      isDraggingArrived = false;
       document.querySelectorAll(".order-card").forEach(el => {
         el.classList.remove("drag-over", "drag-over-blocked");
         el.style.border = "";
@@ -2302,7 +2339,7 @@
       if (/配達完了|お届け済|投函完了|窓口でお渡し/.test(s)) {
         return { icon: "✅", color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" };
       }
-      if (/不在|持戻|持ち戻り|保管/.test(s)) {
+      if (/不在|持戻|持ち戻り|保管|お預かり|配達中止|配送中止|中止|返送|返品|宛先不明|住所不明|転居|受取辞退|受領拒否|受け取り拒否|調査中|破損|紛失|遅延|遅れ|配達不可|お届けできません|引渡不可|確認中|異常/.test(s)) {
         return { icon: "⚠️", color: "#dc2626", bg: "#fef2f2", border: "#fca5a5" };
       }
       if (/配達中|持ち出し中|持出中/.test(s)) {
@@ -2707,6 +2744,11 @@
       } else {
         trackLinkEl.style.display = "none";
       }
+    });
+
+    setInterval(() => loadMonthData({ silent: true }), 5000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) loadMonthData({ silent: true });
     });
   </script>
 </body>

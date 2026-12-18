@@ -270,14 +270,27 @@
       location.href = "/list.html";
     }
 
-    async function loadItem() {
+    let cachedMe = null;
+    let lastItemSig = "";
+    let lastHistorySig = "";
+    let itemPolling = false;
+
+    async function loadItem({ silent = false } = {}) {
       if (!id) return;
-      const r = await fetch(`/api/items/${encodeURIComponent(id)}`);
+      const r = await fetch(`/api/items/${encodeURIComponent(id)}`, { cache: "no-store" });
       const json = await r.json();
-      if (!r.ok) { document.getElementById("box").innerHTML = `<div class="card">${esc(json.error)}</div>`; return; }
+      if (!r.ok) {
+        if (!silent) document.getElementById("box").innerHTML = `<div class="card">${esc(json.error)}</div>`;
+        return;
+      }
+
+      const sig = JSON.stringify(json.item);
+      if (silent && sig === lastItemSig) return;
+      lastItemSig = sig;
 
       const it = json.item; currentItem = it;
-      const me = await (await fetch("/api/me")).json();
+      if (!cachedMe) cachedMe = await (await fetch("/api/me")).json();
+      const me = cachedMe;
       const isAdmin = me.role === "admin";
       const isStaff = me.role === "admin" || me.role === "staff";
       const isEntry = me.role === "entry";
@@ -378,9 +391,12 @@
   `;
     }
 
-    async function loadHistory() {
-      const r = await fetch(`/api/items/${encodeURIComponent(id)}/history`);
+    async function loadHistory({ silent = false } = {}) {
+      const r = await fetch(`/api/items/${encodeURIComponent(id)}/history`, { cache: "no-store" });
       const json = await r.json(); if (!r.ok) return;
+      const sig = JSON.stringify(json.history || []);
+      if (silent && sig === lastHistorySig) return;
+      lastHistorySig = sig;
       document.getElementById("timelineContainer").style.display = "block";
       const tl = document.getElementById("timeline");
       if (!json.history.length) { tl.innerHTML = "Chưa có lịch sử."; return; }
@@ -409,8 +425,22 @@
       }).join("");
     }
 
-    async function loadAll() { await loadItem(); await loadHistory(); }
+    async function loadAll({ silent = false } = {}) {
+      if (silent && (document.hidden || itemPolling)) return;
+      itemPolling = true;
+      try {
+        await Promise.all([loadItem({ silent }), loadHistory({ silent })]);
+      } catch (e) {
+        if (!silent) console.error(e);
+      } finally {
+        itemPolling = false;
+      }
+    }
     loadAll();
+    setInterval(() => loadAll({ silent: true }), 5000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) loadAll({ silent: true });
+    });
   </script>
 </body>
 

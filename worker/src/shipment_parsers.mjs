@@ -1,6 +1,9 @@
-const JP_DELIVERED_RE = /お届け先にお届け済み|お届け済み|窓口でお渡し/;
-const YAMATO_DELIVERED_RE = /配達完了|投函完了/;
-const SAGAWA_DELIVERED_RE = /配達完了|お届け完了/;
+const JP_DELIVERED_RE = /お届け先にお届け済み|お届け済み|お届け済|窓口でお渡し/;
+const YAMATO_DELIVERED_RE = /配達完了|投函完了|配達済/;
+const SAGAWA_DELIVERED_RE = /配達完了|お届け完了|配達済/;
+const ABSENT_RE = /不在|持戻|持ち戻り|保管|お預かり/;
+const ABNORMAL_RE =
+  /配達中止|配送中止|中止|返送|返品|宛先不明|住所不明|転居|受取辞退|受領拒否|受け取り拒否|調査中|破損|紛失|遅延|遅れ|配達不可|お届けできません|引渡不可|確認中|異常/;
 
 /** Classify a Japanese carrier status string into a normalized shipping stage. */
 export function classifyShippingStage(statusText, delivered = false) {
@@ -8,16 +11,25 @@ export function classifyShippingStage(statusText, delivered = false) {
   if (delivered || JP_DELIVERED_RE.test(s) || YAMATO_DELIVERED_RE.test(s) || SAGAWA_DELIVERED_RE.test(s)) {
     return { stage: "delivered", label: "Đã giao", icon: "📦" };
   }
-  if (/不在|持戻|持ち戻り|保管/.test(s)) {
+  if (ABNORMAL_RE.test(s)) {
+    return { stage: "abnormal", label: "Bất thường vận chuyển", icon: "🚨" };
+  }
+  if (ABSENT_RE.test(s)) {
     return { stage: "absent", label: "Vắng mặt / Giữ tại bưu cục", icon: "⚠️" };
   }
-  if (/配達中|持ち出し中|配達に出発/.test(s)) {
+  if (/配達中|持ち出し中|持出中|配達に出発/.test(s)) {
     return { stage: "out_for_delivery", label: "Đang đi giao", icon: "🚚" };
   }
   if (/引受|発送|輸送中|通過|到着|集荷|荷物受付/.test(s)) {
     return { stage: "in_transit", label: "Đang vận chuyển", icon: "🚛" };
   }
   return { stage: "other", label: "Cập nhật vận chuyển", icon: "🔄" };
+}
+
+/** Return true only for delivered or abnormal/absent carrier statuses that should alert Telegram. */
+export function shouldNotifyShippingStage(stage) {
+  const key = typeof stage === "string" ? stage : stage?.stage;
+  return key === "delivered" || key === "absent" || key === "abnormal";
 }
 
 /** Return true when Tokyo local time is between 00:00 and 06:59. */

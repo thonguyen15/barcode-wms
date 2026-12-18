@@ -268,37 +268,52 @@
     }
 
     let cachedData = null;
+    let lastListSig = "";
+    let listLoading = false;
 
-    async function load() {
-      const qEl = document.getElementById("q");
-      const statusEl = document.getElementById("status");
-      const inventoryEl = document.getElementById("inventory");
-      const postedEl = document.getElementById("posted");
+    async function load({ silent = false } = {}) {
+      if (silent && (document.hidden || listLoading)) return;
+      listLoading = true;
+      try {
+        const qEl = document.getElementById("q");
+        const statusEl = document.getElementById("status");
+        const inventoryEl = document.getElementById("inventory");
+        const postedEl = document.getElementById("posted");
 
-      const u = new URL("/api/items", location.origin);
-      if (qEl.value) u.searchParams.set("q", qEl.value);
-      if (inventoryEl.value) u.searchParams.set("inventory", inventoryEl.value);
-      if (postedEl.value) u.searchParams.set("posted", postedEl.value);
+        const u = new URL("/api/items", location.origin);
+        if (qEl.value) u.searchParams.set("q", qEl.value);
+        if (inventoryEl.value) u.searchParams.set("inventory", inventoryEl.value);
+        if (postedEl.value) u.searchParams.set("posted", postedEl.value);
 
-      // Tab vs Status Dropdown
-      if (currentTab !== 'all') {
-        u.searchParams.set("tab", currentTab);
-      } else if (statusEl.value) {
-        u.searchParams.set("status", statusEl.value);
+        // Tab vs Status Dropdown
+        if (currentTab !== 'all') {
+          u.searchParams.set("tab", currentTab);
+        } else if (statusEl.value) {
+          u.searchParams.set("status", statusEl.value);
+        }
+
+        // Save state
+        sessionStorage.setItem("list_q", qEl.value);
+        sessionStorage.setItem("list_status", statusEl.value);
+        sessionStorage.setItem("list_inventory", inventoryEl.value);
+        sessionStorage.setItem("list_posted", postedEl.value);
+        sessionStorage.setItem("list_tab", currentTab);
+        if (selectedCategory) sessionStorage.setItem("list_category", selectedCategory);
+        else sessionStorage.removeItem("list_category");
+
+        const r = await fetch(u, { cache: "no-store" });
+        if (!r.ok) return;
+        const fresh = await r.json();
+        const sig = JSON.stringify(fresh);
+        if (silent && sig === lastListSig) return;
+        lastListSig = sig;
+        cachedData = fresh;
+        render();
+      } catch (e) {
+        if (!silent) console.error(e);
+      } finally {
+        listLoading = false;
       }
-
-      // Save state
-      sessionStorage.setItem("list_q", qEl.value);
-      sessionStorage.setItem("list_status", statusEl.value);
-      sessionStorage.setItem("list_inventory", inventoryEl.value);
-      sessionStorage.setItem("list_posted", postedEl.value);
-      sessionStorage.setItem("list_tab", currentTab);
-      if (selectedCategory) sessionStorage.setItem("list_category", selectedCategory);
-      else sessionStorage.removeItem("list_category");
-
-      const r = await fetch(u);
-      cachedData = await r.json();
-      render();
     }
 
     async function exportCsv() {
@@ -524,6 +539,10 @@
       document.getElementById("posted").addEventListener("change", load);
 
       load();
+      setInterval(() => load({ silent: true }), 5000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) load({ silent: true });
+      });
     });
   </script>
 </body>

@@ -73,13 +73,22 @@ async function testTelegram() {
   alert(j.message || j.error);
 }
 
-async function load(){
+let lastExportsSig = "";
+let exportsLoading = false;
+
+async function load({ silent = false } = {}){
+  if (silent && (document.hidden || exportsLoading)) return;
+  exportsLoading = true;
   const box = document.getElementById("box");
-  setStatus("Đang tải dữ liệu...");
+  if (!silent) setStatus("Đang tải dữ liệu...");
   try{
-    const r = await fetch("/api/inventory/exports");
+    const r = await fetch("/api/inventory/exports", { cache: "no-store" });
+    if (!r.ok) return;
     const res = await r.json();
     const rows = res.rows || [];
+    const sig = JSON.stringify(rows);
+    if (silent && sig === lastExportsSig) return;
+    lastExportsSig = sig;
     setStatus("Tải thành công");
 
     if(!rows.length){
@@ -112,7 +121,9 @@ async function load(){
       </div>
     `;
   }catch(e){
-    box.innerHTML = `<div class="card" style="color:#ef4444">Lỗi: ${esc(e.message)}</div>`;
+    if (!silent) box.innerHTML = `<div class="card" style="color:#ef4444">Lỗi: ${esc(e.message)}</div>`;
+  } finally {
+    exportsLoading = false;
   }
 }
 
@@ -206,6 +217,10 @@ async function checkSerial(e) {
 }
 
 load();
+setInterval(() => load({ silent: true }), 5000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) load({ silent: true });
+});
 document.getElementById("serialInput").focus();
 </script>
 </body>

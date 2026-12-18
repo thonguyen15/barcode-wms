@@ -6,10 +6,12 @@ import {
   parseSagawaHtml,
   parseTrackingInput,
   classifyShippingStage,
+  shouldNotifyShippingStage,
   checkTrackingStatus,
   isJapanQuietHour,
   normalizeSellerInput,
 } from "../src/shipment_parsers.mjs";
+import { checkDeliveredShipments } from "../src/shipment_tracker.mjs";
 
 test("parseJapanPostHtml detects delivered and not-found states", () => {
   const deliveredHtml = `
@@ -124,4 +126,100 @@ test("parseSagawaHtml and checkTrackingStatus support Sagawa Express and classif
   assert.equal(fallbackRes.carrier, "Sagawa");
   assert.equal(fallbackRes.found, true);
   assert.equal(fallbackRes.statusText, "配達中");
+});
+
+test("shouldNotifyShippingStage alerts only on abnormal, absent, or delivered statuses", () => {
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("配達完了", true)), true);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("お届け先にお届け済み", false)), true);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("ご不在のため持ち戻り", false)), true);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("配達中止", false)), true);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("差出人に返送", false)), true);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("宛先不明", false)), true);
+
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("引受", false)), false);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("輸送中", false)), false);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("配達中", false)), false);
+  assert.equal(shouldNotifyShippingStage(classifyShippingStage("再配達受付", false)), false);
+});
+
+test("checkDeliveredShipments silently saves normal transit states and alerts Telegram only on abnormal or delivered", async () => {
+  const rows = [
+    {
+      id: 1,
+      package_id: "PKG1",
+      name: "Aw S10",
+      mvd: "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?type=1&no01=623524697902",
+      link: "https://jp.mercari.com/item/m1",
+      tracking_carrier: null,
+      tracking_status: null,
+      tracking_notified_status: null,
+    },
+  ];
+  const batches = [];
+  const mockDb = {
+    execute: async (q) => (typeof q === "string" ? { rows: [] } : { rows }),
+    batch: async (stmts) => {
+      batches.push(stmts);
+    },
+  };
+  const env = { __DB_CLIENT: mockDb, TELEGRAM_BOT_TOKEN: "tok" };
+  const sent = [];
+  const sendTelegram = async (_e, _m, body) => {
+    sent.push(body);
+    return { ok: true };
+  };
+  const daytimeMs = Date.parse("2026-12-18T02:00:00Z");
+
+  const r1 = await checkDeliveredShipments(env, () => true, {
+    nowMs: daytimeMs,
+    sendTelegram,
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => `<h4 class="tracking-invoice-block-state-title">配達中</h4><div class="date">12/18 09:00</div>`,
+    }),
+  });
+  assert.equal(r1.changed, 0);
+  assert.equal(sent.length, 0);
+  assert.ok(batches[0].some((s) => s.sql.includes("tracking_status = ?") && s.args.includes("配達中")));
+
+  rows[0].tracking_status = "配達中";
+  const r2 = await checkDeliveredShipments(env, () => true, {
+    nowMs: daytimeMs,
+    sendTelegram,
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => `<h4 class="tracking-invoice-block-state-title">配達中止</h4><div class="date">12/18 11:00</div>`,
+    }),
+  });
+  assert.equal(r2.changed, 1);
+  assert.equal(r2.delivered, 0);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].text.includes("配達中止"));
+  assert.ok(sent[0].text.includes("623524697902"));
+
+  rows[0].tracking_status = "配達中止";
+  rows[0].tracking_notified_status = "配達中止";
+  const r3 = await checkDeliveredShipments(env, () => true, {
+    nowMs: daytimeMs,
+    sendTelegram,
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => `<h4 class="tracking-invoice-block-state-title">配達中止</h4><div class="date">12/18 11:00</div>`,
+    }),
+  });
+  assert.equal(r3.changed, 0);
+  assert.equal(sent.length, 1);
+
+  const r4 = await checkDeliveredShipments(env, () => true, {
+    nowMs: daytimeMs,
+    sendTelegram,
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => `<h4 class="tracking-invoice-block-state-title">配達完了</h4><div class="date">12/18 15:00</div>`,
+    }),
+  });
+  assert.equal(r4.changed, 1);
+  assert.equal(r4.delivered, 1);
+  assert.equal(sent.length, 2);
+  assert.ok(sent[1].text.includes("HÀNG ĐÃ GIAO TỚI"));
 });

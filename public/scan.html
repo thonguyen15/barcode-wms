@@ -311,9 +311,20 @@
   `;
     }
 
-    async function renderInvTable() {
-      const r = await fetch("/api/inventory/today"); const j = await r.json();
-      const rows = j.rows || [];
+    let lastInvSig = "";
+    let invPolling = false;
+
+    async function renderInvTable({ silent = false } = {}) {
+      if (silent && (document.hidden || invPolling)) return;
+      invPolling = true;
+      try {
+        const r = await fetch("/api/inventory/today", { cache: "no-store" });
+        if (!r.ok) return;
+        const j = await r.json();
+        const rows = j.rows || [];
+        const sig = JSON.stringify(rows);
+        if (silent && sig === lastInvSig) return;
+        lastInvSig = sig;
 
       // Tính toán thống kê
       const stats = {};
@@ -367,6 +378,11 @@
       </div>
     </div>
   `;
+      } catch (e) {
+        if (!silent) console.error(e);
+      } finally {
+        invPolling = false;
+      }
     }
 
     async function resetInventory() {
@@ -391,9 +407,12 @@
       }
     }
     async function checkInventoryToday() {
-      if (MODE === "INVENTORY") renderInvTable();
+      if (MODE === "INVENTORY") renderInvTable({ silent: true });
     }
-    setInterval(checkInventoryToday, 60000); // Tự động refresh nhẹ mỗi phút
+    setInterval(checkInventoryToday, 5000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checkInventoryToday();
+    });
   </script>
 </body>
 
