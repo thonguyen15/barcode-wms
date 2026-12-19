@@ -15,6 +15,7 @@ import {
   matchArrivedItems,
 } from "../reconcile_core.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
+import { syncOrdersByCodeToNotion, syncOrderToNotion } from "../notion_sync.mjs";
 import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 async function ensureReconcileTables(db) {
@@ -69,14 +70,14 @@ async function insertCalendarOrderRow(env, db, { name, buyPrice, expectedSellPri
   const shipFee = await resolveShipFee(db, name);
   const profit = expectedSellPrice * 0.9 - buyPrice - shipFee;
   const resolvedCategory = (await detectCategory(env, name)) || category || "else";
-  await db.execute({
+  const rs = await db.execute({
     sql: `INSERT INTO items (
       package_id, token, name, buy_price, sold_price, ship_fee, profit, link, is_order, order_date,
       status, inventory_status, created_at, updated_at, is_deleted, created_by, category, mvd
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'ORDERED', 'UNKNOWN', ?, ?, 0, 'shortcut', ?, ?)`,
     args: [packageId, token, name, buyPrice, expectedSellPrice, shipFee, profit, link, orderDate, now, now, resolvedCategory, mvd || ""],
   });
-  return { packageId, token, shipFee, profit };
+  return { itemId: Number(rs.lastInsertRowid), packageId, token, shipFee, profit };
 }
 
 function isAuthorizedShortcut(c) {
@@ -160,16 +161,11 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
         args: [orderId, mercariItemId, existingMvd, it.name, category, sig.modelKey || null, it.buyPrice, it.expectedSellPrice, now, now],
       });
-      await insertCalendarOrderRow(c.env, db, {
-        name: it.name,
-        buyPrice: it.buyPrice,
-        expectedSellPrice: it.expectedSellPrice,
-        link: itemLink,
-        orderDate: orderDateVal,
-        category,
-        mvd: existingMvd || "",
-        now,
+      const cal = await insertCalendarOrderRow(c.env, db, {
+        name: it.name, buyPrice: it.buyPrice, expectedSellPrice: it.expectedSellPrice,
+        link: itemLink, orderDate: orderDateVal, category, mvd: existingMvd || "", now,
       });
+      if (cal.itemId) c.executionCtx.waitUntil(syncOrderToNotion(c.env, cal.itemId));
     }
 
     await db.execute({
@@ -210,15 +206,10 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
       args: [orderId, mercariItemId, it.name, category, sig.modelKey || null, it.buyPrice, it.expectedSellPrice, now, now],
     });
     const cal = await insertCalendarOrderRow(c.env, db, {
-      name: it.name,
-      buyPrice: it.buyPrice,
-      expectedSellPrice: it.expectedSellPrice,
-      link: itemLink,
-      orderDate,
-      category,
-      mvd: "",
-      now,
+      name: it.name, buyPrice: it.buyPrice, expectedSellPrice: it.expectedSellPrice,
+      link: itemLink, orderDate, category, mvd: "", now,
     });
+    if (cal.itemId) c.executionCtx.waitUntil(syncOrderToNotion(c.env, cal.itemId));
     createdItems.push({
       id: Number(irs.lastInsertRowid),
       package_id: cal.packageId,
@@ -287,6 +278,7 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
 
   const orderLink = normalizeProductLink(String(order.mercari_item_id || ""));
   c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, mvd, orderLink));
+  c.executionCtx.waitUntil(syncOrdersByCodeToNotion(c.env, order.mercari_item_id));
 
   return c.json({
     ok: true,
@@ -462,6 +454,7 @@ reconcileRoutes.post("/reconcile/sold", async (c) => {
     }
   }
   await db.batch(stmts);
+  if (wmsItem) c.executionCtx.waitUntil(syncOrderToNotion(c.env, wmsItem.id));
 
   return c.json({
     ok: true,

@@ -2,6 +2,7 @@ import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
 import { toggleCheckAndAutoMerge } from "./order_merge.mjs";
+import { syncOrderToNotion } from "./notion_sync.mjs";
 import { answerCallbackQuery, sendTelegramMessage, sendTelegramMessageResult, tgApi } from "./telegram.mjs";
 import {
   handleApproveDelete,
@@ -101,6 +102,7 @@ async function handleMeru(env, cb, itemId) {
     return;
   }
   await syncTelegramButtons(env, result.targetItemId);
+  await syncOrderToNotion(env, result.targetItemId);
   await answerCallbackQuery(env, cb.id, result.message, Boolean(result.alert));
 }
 
@@ -130,6 +132,7 @@ async function handlePosted(env, cb, itemId) {
   }
   await db.batch(statements);
   await syncTelegramButtons(env, itemId);
+  await syncOrderToNotion(env, itemId);
   await answerCallbackQuery(env, cb.id, "✅ Đã đăng bán thành công!", false);
 }
 

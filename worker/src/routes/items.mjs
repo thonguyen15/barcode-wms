@@ -13,6 +13,7 @@ import {
   parsePayload,
 } from "../item_utils.mjs";
 import { tokenToQrDataUrl } from "../qr_png.mjs";
+import { syncOrderToNotion } from "../notion_sync.mjs";
 import { toggleCheckAndAutoMerge } from "../order_merge.mjs";
 import { sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
 
@@ -349,6 +350,7 @@ itemRoutes.post("/items/:id/status", requireAuth, requireStaff, async (c) => {
       args: [id, fromStatus, to_status, c.get("user"), updatedAt],
     });
     c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));
+    c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
   }
   return c.json({ ok: true });
 });
@@ -396,6 +398,7 @@ itemRoutes.post("/items/:id/posted", requireAuth, async (c) => {
       args: [id, c.get("user"), JSON.stringify({ is_posted: nextVal }), updatedAt],
     });
     c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));
+    c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
   }
   return c.json({ ok: true });
 });
@@ -406,6 +409,7 @@ itemRoutes.post("/items/:id/meru-logged", requireAuth, async (c) => {
   if (!result.ok) return c.json({ error: result.error }, result.httpStatus || 400);
 
   c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.targetItemId));
+  c.executionCtx.waitUntil(syncOrderToNotion(c.env, result.targetItemId));
   return c.json({
     ok: true,
     status: result.status,

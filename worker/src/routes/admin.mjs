@@ -3,6 +3,14 @@ import { requireAuth, requireAdmin, requireSuperAdmin } from "../auth.mjs";
 import { batch, getDb } from "../db.mjs";
 import { detectCategory, loadCategories, nowISO, todayKey } from "../item_utils.mjs";
 import { loadShipFees, parseShipFees } from "../order_utils.mjs";
+import {
+  buildNotionProperties,
+  createNotionCalendarDatabase,
+  fetchNotionDatabaseSchema,
+  loadNotionConfig,
+  saveNotionConfig,
+  syncMonthOrdersToNotion,
+} from "../notion_sync.mjs";
 import { sendTelegramMessage } from "../telegram.mjs";
 import { sendTelegramDocument } from "../tg_sync.mjs";
 
@@ -91,6 +99,88 @@ adminRoutes.put("/admin/ship-fees", requireAuth, requireSuperAdmin, async (c) =>
     return c.json({ ok: true, fees });
   } catch (err) {
     return c.json({ error: err.message }, 500);
+  }
+});
+
+adminRoutes.get("/admin/notion", requireAuth, requireSuperAdmin, async (c) => {
+  const cfg = await loadNotionConfig(c.env);
+  const masked = cfg.token ? `${cfg.token.slice(0, 7)}...${cfg.token.slice(-4)}` : "";
+  return c.json({
+    ok: true,
+    enabled: cfg.enabled,
+    database_id: cfg.databaseId,
+    has_token: Boolean(cfg.token),
+    token_masked: masked,
+  });
+});
+
+adminRoutes.put("/admin/notion", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const saved = await saveNotionConfig(c.env, {
+      enabled: body.enabled,
+      token: body.token,
+      database_id: body.database_id,
+    });
+    return c.json({
+      ok: true,
+      enabled: saved.enabled,
+      database_id: saved.databaseId,
+      has_token: Boolean(saved.token),
+    });
+  } catch (err) {
+    return c.json({ error: err.message }, 500);
+  }
+});
+
+adminRoutes.post("/admin/notion/test", requireAuth, requireSuperAdmin, async (c) => {
+  try {
+    const cfg = await loadNotionConfig(c.env);
+    if (!cfg.token) return c.json({ error: "Chưa cấu hình NOTION_TOKEN." }, 400);
+    if (!cfg.databaseId) return c.json({ error: "Chưa cấu hình NOTION_DATABASE_ID." }, 400);
+    const schema = await fetchNotionDatabaseSchema(cfg.token, cfg.databaseId, { force: true });
+    const sample = {
+      id: 1,
+      name: "Test",
+      order_date: "2026-12-19",
+      buy_price: 10000,
+      sold_price: 15000,
+      ship_fee: 210,
+      link: "https://jp.mercari.com/item/m1",
+      is_posted: 1,
+      status: "SOLD",
+      category: "apple_watch",
+      mvd: "123456789012",
+      serial_clean: "SN123",
+      battery: "98%",
+      condition: "Good",
+      note: "test",
+    };
+    const { mapped } = buildNotionProperties(sample, schema);
+    return c.json({ ok: true, title: schema.title, database_id: schema.id, mapped_properties: mapped });
+  } catch (err) {
+    return c.json({ error: err.message || "Kết nối Notion thất bại" }, 500);
+  }
+});
+
+adminRoutes.post("/admin/notion/create-database", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const res = await createNotionCalendarDatabase(c.env, body.parent_page_id, body.title);
+    return c.json({ ok: true, ...res });
+  } catch (err) {
+    return c.json({ error: err.message || "Tạo database Notion thất bại" }, 400);
+  }
+});
+
+adminRoutes.post("/admin/notion/sync-month", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const month = String(body.month || "").trim();
+  try {
+    const stats = await syncMonthOrdersToNotion(c.env, month);
+    return c.json({ ok: true, ...stats });
+  } catch (err) {
+    return c.json({ error: err.message || "Đồng bộ Notion thất bại" }, 400);
   }
 });
 

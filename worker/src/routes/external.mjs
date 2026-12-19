@@ -15,6 +15,7 @@ import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
+import { syncOrderToNotion } from "../notion_sync.mjs";
 import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 function buildCaption(captionData, linkSuffix, noteText) {
@@ -206,6 +207,7 @@ externalRoutes.post("/external/mark-posted", async (c) => {
     ]);
 
     c.executionCtx.waitUntil(syncTelegramButtons(c.env, item.id).catch((e) => console.error("Sync TG mark-posted failed:", e)));
+    c.executionCtx.waitUntil(syncOrderToNotion(c.env, item.id));
 
     try {
       const msg = `✅ <b>Đã đăng (Shortcut)</b>\n📦 ID: <code>${item.package_id}</code>\n🏷️ ${escTg(item.name)}\n🔢 Serial: <code>${item.serial_clean || "-"}</code>`;
@@ -267,7 +269,7 @@ externalRoutes.post("/external/create-order", async (c) => {
     const db = getDb(c.env);
     const ship_fee = Number.isFinite(parsedShipFee) ? parsedShipFee : await resolveShipFee(db, name);
     const profit = sold_price * 0.9 - buy_price - ship_fee;
-    await db.execute({
+    const ins = await db.execute({
       sql: `
         INSERT INTO items (
           package_id, token, name, buy_price, sold_price, ship_fee, profit, link, is_order, order_date,
@@ -279,8 +281,10 @@ externalRoutes.post("/external/create-order", async (c) => {
         t, t, await detectCategory(c.env, name),
       ],
     });
+    const createdId = Number(ins.lastInsertRowid);
+    if (createdId) c.executionCtx.waitUntil(syncOrderToNotion(c.env, createdId));
 
-    return c.json({ ok: true, package_id, token, name, buy_price, ship_fee, profit });
+    return c.json({ ok: true, id: createdId, package_id, token, name, buy_price, ship_fee, profit });
   } catch (e) {
     console.error("Create order API failed:", e);
     return c.json({ error: e.message || "Create order failed" }, 500);
@@ -416,6 +420,7 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
     }
     await db.batch(stmts);
     c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, updated_mvd, order.link || ""));
+    c.executionCtx.waitUntil(Promise.all(matchedOrders.map((o) => syncOrderToNotion(c.env, o.id))));
 
     return c.json({
       ok: true,

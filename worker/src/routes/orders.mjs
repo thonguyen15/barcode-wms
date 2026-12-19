@@ -3,6 +3,7 @@ import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { ensureOrderMergeColumns, executeOrderMerge, executeOrderUnmerge, UNMERGEABLE_STATUSES } from "../order_merge.mjs";
+import { syncOrderToNotion } from "../notion_sync.mjs";
 import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
 import { syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
@@ -69,7 +70,7 @@ export const orderRoutes = new Hono()
       const explicitCat = String(body.category ?? "").trim();
       const resolvedCategory = explicitCat || (await detectCategory(env, name));
 
-      await db.execute({
+      const rs = await db.execute({
         sql: `
           INSERT INTO items (
             package_id, token, name, buy_price, sold_price, ship_fee, profit, link, is_order, order_date, note,
@@ -81,11 +82,15 @@ export const orderRoutes = new Hono()
           t, t, c.get("user"), resolvedCategory, mvd,
         ],
       });
+      const newOrderId = Number(rs.lastInsertRowid);
 
       if (mvd) {
         c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(env, mvd, link));
       }
-      return c.json({ ok: true, package_id, token, profit, ship_fee, mvd });
+      if (newOrderId) {
+        c.executionCtx.waitUntil(syncOrderToNotion(env, newOrderId));
+      }
+      return c.json({ ok: true, id: newOrderId, package_id, token, profit, ship_fee, mvd });
     } catch (e) {
       console.error("Create order failed:", e);
       return c.json({ error: e.message || "Failed to create order" }, 500);
@@ -135,6 +140,7 @@ export const orderRoutes = new Hono()
       if (merged.hasTelegram) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, order.id));
       }
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, order.id));
 
       return c.json({ ok: true, merged_order_id: merged.mergedOrderId, status: merged.mergedStatus });
     } catch (e) {
@@ -171,6 +177,7 @@ export const orderRoutes = new Hono()
       if (result.hasTelegram && result.physicalItemId) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.physicalItemId));
       }
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, order.id));
 
       return c.json({ ok: true, unmerged_order_id: result.unmergedOrderId });
     } catch (e) {
@@ -244,6 +251,7 @@ export const orderRoutes = new Hono()
       if (order.tg_chat_id && order.tg_msg_id) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));
       }
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
       return c.json({ ok: true, mvd_changed: mvdChanged });
     } catch (e) {
       console.error("Update order failed:", e);
@@ -269,6 +277,7 @@ export const orderRoutes = new Hono()
         sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ? WHERE id = ?",
         args: [nowISO(), c.get("user"), id],
       });
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
       return c.json({ ok: true });
     } catch (e) {
       console.error("Delete order failed:", e);

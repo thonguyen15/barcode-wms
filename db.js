@@ -153,6 +153,9 @@ CREATE TABLE IF NOT EXISTS inventory_exports (
     await db.execute("ALTER TABLE items ADD COLUMN original_order_note TEXT");
   } catch(e) { /* ignore */ }
   try {
+    await db.execute("ALTER TABLE items ADD COLUMN notion_page_id TEXT");
+  } catch(e) { /* ignore */ }
+  try {
     await db.execute("ALTER TABLE items ADD COLUMN notified_delivered_at TEXT");
   } catch(e) { /* ignore */ }
 
