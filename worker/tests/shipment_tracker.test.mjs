@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  parseEcoMercariHtml,
   parseJapanPostHtml,
   parseYamatoHtml,
   parseSagawaHtml,
@@ -222,4 +223,42 @@ test("checkDeliveredShipments silently saves normal transit states and alerts Te
   assert.equal(r4.delivered, 1);
   assert.equal(sent.length, 2);
   assert.ok(sent[1].text.includes("HÀNG ĐÃ GIAO TỚI"));
+});
+
+test("parseEcoMercariHtml and checkTrackingStatus support Eco Mercari Bin (SBS / saqura-web.com)", async () => {
+  const notFound = parseEcoMercariHtml(
+    `<input name="txtNewtype" type="text" value="該当する番号が見つかりません。" readonly="readonly" id="txtNewtype" />`,
+  );
+  assert.equal(notFound.found, false);
+  assert.equal(notFound.carrier, "Eco Mercari");
+
+  const delivered = parseEcoMercariHtml(`
+    <input name="txtNewtype" type="text" value="置き配完了" id="txtNewtype" />
+    <input name="txtShudate" type="text" value="2026/12/18 14:00" id="txtShudate" />
+    <input name="txtHaidate" type="text" value="2026/12/19 11:30" id="txtHaidate" />
+  `);
+  assert.equal(delivered.found, true);
+  assert.equal(delivered.delivered, true);
+  assert.equal(delivered.statusText, "置き配完了");
+  assert.equal(delivered.latestDate, "2026/12/19 11:30");
+  assert.equal(classifyShippingStage(delivered.statusText, delivered.delivered).stage, "delivered");
+
+  const parsedUrl = parseTrackingInput("https://www.saqura-web.com/SBS_LTRC/KF_5020.aspx?numberms=0518754027293");
+  assert.equal(parsedUrl.carrierHint, "ecomercari");
+  assert.equal(parsedUrl.code, "0518754027293");
+
+  const fallbackRes = await checkTrackingStatus("0518754027293", {
+    fetchImpl: async (url) => {
+      if (url.includes("japanpost")) return { ok: true, text: async () => "お問い合わせ番号が見つかりません" };
+      if (url.includes("kuronekoyamato")) return { ok: true, text: async () => "伝票番号未登録" };
+      if (url.includes("sagawa")) return { ok: true, text: async () => "お荷物データが登録されておりません" };
+      return {
+        ok: true,
+        text: async () => `<input name="txtNewtype" type="text" value="配達中" id="txtNewtype" /><input name="txtShudate" type="text" value="2026/12/19 09:00" id="txtShudate" />`,
+      };
+    },
+  });
+  assert.equal(fallbackRes.carrier, "Eco Mercari");
+  assert.equal(fallbackRes.found, true);
+  assert.equal(fallbackRes.statusText, "配達中");
 });

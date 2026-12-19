@@ -16,6 +16,7 @@ export {
   checkTrackingStatus,
   classifyShippingStage,
   isJapanQuietHour,
+  parseEcoMercariHtml,
   parseJapanPostHtml,
   parseSagawaHtml,
   parseTrackingInput,

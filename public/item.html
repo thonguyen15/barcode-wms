@@ -191,6 +191,7 @@
       const digits = extractTrackingNumber(s).replace(/[^0-9]/g, "");
       if (digits.length < 10) return "";
       const c = String(carrier || "").toLowerCase();
+      if (c.includes("eco") || c.includes("sbs")) return `https://www.saqura-web.com/SBS_LTRC/KF_5020.aspx?numberms=${encodeURIComponent(digits)}`;
       if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
       if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(digits)}`;
       return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(digits)}`;

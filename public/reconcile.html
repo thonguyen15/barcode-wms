@@ -1562,6 +1562,7 @@
       const code = extractTrackingNumber(s).replace(/[^0-9]/g, "");
       if (code.length < 10) return "";
       const c = String(carrier || "").toLowerCase();
+      if (c.includes("eco") || c.includes("sbs")) return `https://www.saqura-web.com/SBS_LTRC/KF_5020.aspx?numberms=${encodeURIComponent(code)}`;
       if (c.includes("yamato")) return "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko";
       if (c.includes("sagawa")) return `https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo=${encodeURIComponent(code)}`;
       return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=ja&reqCodeNo1=${encodeURIComponent(code)}`;
@@ -2336,7 +2337,7 @@
 
     function getTrackingStyle(statusText) {
       const s = String(statusText || "");
-      if (/配達完了|お届け済|投函完了|窓口でお渡し/.test(s)) {
+      if (/配達完了|お届け済|お届け完了|置配完了|置き配完了|投函完了|窓口でお渡し/.test(s)) {
         return { icon: "✅", color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" };
       }
       if (/不在|持戻|持ち戻り|保管|お預かり|配達中止|配送中止|中止|返送|返品|宛先不明|住所不明|転居|受取辞退|受領拒否|受け取り拒否|調査中|破損|紛失|遅延|遅れ|配達不可|お届けできません|引渡不可|確認中|異常/.test(s)) {

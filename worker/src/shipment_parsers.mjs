@@ -1,6 +1,7 @@
 const JP_DELIVERED_RE = /お届け先にお届け済み|お届け済み|お届け済|窓口でお渡し/;
 const YAMATO_DELIVERED_RE = /配達完了|投函完了|配達済/;
 const SAGAWA_DELIVERED_RE = /配達完了|お届け完了|配達済/;
+const ECO_DELIVERED_RE = /配達完了|お届け完了|置配完了|置き配完了|投函完了|配達済/;
 const ABSENT_RE = /不在|持戻|持ち戻り|保管|お預かり/;
 const ABNORMAL_RE =
   /配達中止|配送中止|中止|返送|返品|宛先不明|住所不明|転居|受取辞退|受領拒否|受け取り拒否|調査中|破損|紛失|遅延|遅れ|配達不可|お届けできません|引渡不可|確認中|異常/;
@@ -8,7 +9,13 @@ const ABNORMAL_RE =
 /** Classify a Japanese carrier status string into a normalized shipping stage. */
 export function classifyShippingStage(statusText, delivered = false) {
   const s = String(statusText || "").trim();
-  if (delivered || JP_DELIVERED_RE.test(s) || YAMATO_DELIVERED_RE.test(s) || SAGAWA_DELIVERED_RE.test(s)) {
+  if (
+    delivered ||
+    JP_DELIVERED_RE.test(s) ||
+    YAMATO_DELIVERED_RE.test(s) ||
+    SAGAWA_DELIVERED_RE.test(s) ||
+    ECO_DELIVERED_RE.test(s)
+  ) {
     return { stage: "delivered", label: "Đã giao", icon: "📦" };
   }
   if (ABNORMAL_RE.test(s)) {
@@ -130,6 +137,34 @@ export function parseSagawaHtml(html) {
   };
 }
 
+function extractInputValueById(html, id) {
+  const tagRe = new RegExp(`<input\\b[^>]*\\bid=["']${id}["'][^>]*>`, "i");
+  const tag = String(html || "").match(tagRe)?.[0] || "";
+  if (!tag) return "";
+  const val = tag.match(/\bvalue=["']([^"']*)["']/i)?.[1] || "";
+  return val.replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Parse an Eco Mercari Bin (SBS即配サポート / saqura-web.com) tracking HTML response. */
+export function parseEcoMercariHtml(html) {
+  const text = String(html || "");
+  const statusText = extractInputValueById(text, "txtNewtype");
+  if (!statusText || statusText.includes("該当する番号が見つかりません") || statusText.includes("見つかりません")) {
+    return { found: false, delivered: false, carrier: "Eco Mercari", statusText: "", latestDate: "" };
+  }
+  const haidate = extractInputValueById(text, "txtHaidate");
+  const shudate = extractInputValueById(text, "txtShudate");
+  const latestDate = haidate || shudate || "";
+  const delivered = ECO_DELIVERED_RE.test(statusText);
+  return {
+    found: true,
+    delivered,
+    carrier: "Eco Mercari",
+    statusText,
+    latestDate,
+  };
+}
+
 /** Extract carrier hint and normalized tracking number from an mvd field. */
 export function parseTrackingInput(rawMvd) {
   const raw = String(rawMvd || "").trim();
@@ -146,8 +181,12 @@ export function parseTrackingInput(rawMvd) {
     const m = raw.match(/okurijoNo=(\d{10,13})/i);
     return { carrierHint: "sagawa", code: m ? m[1] : "", url: raw };
   }
+  if (/saqura-web\.com/i.test(raw)) {
+    const m = raw.match(/numberms=(\d{10,15})/i);
+    return { carrierHint: "ecomercari", code: m ? m[1] : "", url: raw };
+  }
   const digits = raw.replace(/[^0-9]/g, "");
-  if (digits.length >= 11 && digits.length <= 13) {
+  if (digits.length >= 10 && digits.length <= 14) {
     return { carrierHint: "auto", code: digits, url: "" };
   }
   return null;
@@ -207,15 +246,28 @@ export async function checkTrackingStatus(rawMvd, { fetchImpl = fetch } = {}) {
     return parseSagawaHtml(await readDecodedHtml(res));
   }
 
+  async function queryEcoMercari() {
+    const url =
+      parsed.url && parsed.carrierHint === "ecomercari"
+        ? parsed.url
+        : `https://www.saqura-web.com/SBS_LTRC/KF_5020.aspx?numberms=${encodeURIComponent(parsed.code)}`;
+    const res = await fetchImpl(url, { headers: { "user-agent": ua } });
+    if (!res.ok) return { found: false, delivered: false, carrier: "Eco Mercari", statusText: "", latestDate: "" };
+    return parseEcoMercariHtml(await readDecodedHtml(res));
+  }
+
   if (parsed.carrierHint === "japanpost") return queryJapanPost();
   if (parsed.carrierHint === "yamato") return queryYamato();
   if (parsed.carrierHint === "sagawa") return querySagawa();
+  if (parsed.carrierHint === "ecomercari") return queryEcoMercari();
 
   const jp = await queryJapanPost();
   if (jp.found) return jp;
   const ym = await queryYamato();
   if (ym.found) return ym;
-  return querySagawa();
+  const sg = await querySagawa();
+  if (sg.found) return sg;
+  return queryEcoMercari();
 }
 
 /** Extract a clean Mercari seller or shop ID from a raw ID or profile URL. */
