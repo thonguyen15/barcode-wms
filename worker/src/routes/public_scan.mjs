@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { nowISO } from "../item_utils.mjs";
-import { syncTelegramButtons } from "../tg_sync.mjs";
+import { resyncWarehouseItemMvdMatch, syncTelegramButtons } from "../tg_sync.mjs";
 
 const PUBLIC_FIELDS = ["name", "serial_raw", "serial_clean", "condition", "mvd", "note", "battery", "coverage"];
 
@@ -94,6 +94,9 @@ publicRoutes.post("/public/item", async (c) => {
         sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)",
         args: [item.id, actor, JSON.stringify(changes), updatedAt],
       });
+      if (changes.mvd) {
+        await resyncWarehouseItemMvdMatch(c.env, item.id, actor);
+      }
       await syncTelegramButtons(c.env, item.id);
     }
     return c.json({ ok: true });

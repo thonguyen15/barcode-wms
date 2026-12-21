@@ -277,7 +277,9 @@ export async function toggleCheckAndAutoMerge(env, itemId, actor) {
   const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ? AND is_deleted = 0", args: [itemId] });
   const item = rows[0];
   if (!item) return { ok: false, httpStatus: 404, error: "Not found" };
-  if (item.status !== "WAIT" && item.status !== "CHECKED") {
+  const isMergedCreated =
+    item.status === "CREATED" && Number(item.is_order || 0) === 1 && Boolean(item.merged_from_id);
+  if (item.status !== "WAIT" && item.status !== "CHECKED" && !isMergedCreated) {
     return {
       ok: false,
       httpStatus: 400,
@@ -371,8 +373,8 @@ export async function toggleCheckAndAutoMerge(env, itemId, actor) {
   await db.batch([
     { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
     {
-      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)",
-      args: [item.id, actor, updatedAt],
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'CHECKED', ?, ?)",
+      args: [item.id, item.status, actor, updatedAt],
     },
   ]);
   return {

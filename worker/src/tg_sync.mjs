@@ -159,3 +159,72 @@ export async function syncMatchedWarehouseItemsByMvd(env, mvd, orderLink = "") {
     return 0;
   }
 }
+
+/** Re-evaluate MVD order match for one unmerged warehouse item, updating link and WAIT/CREATED status. */
+export async function resyncWarehouseItemMvdMatch(env, itemId, actor = "system") {
+  try {
+    const db = getDb(env);
+    const { rows } = await db.execute({
+      sql: "SELECT id, mvd, status, link, is_order FROM items WHERE id = ? AND is_deleted = 0",
+      args: [itemId],
+    });
+    const item = rows[0];
+    if (!item || Number(item.is_order || 0) !== 0) return false;
+    const matched = await findMatchedOrderByMvd(db, item.mvd || "");
+    const curStatus = String(item.status || "CREATED").toUpperCase();
+    const curLink = String(item.link || "").trim();
+    const nextLink = matched.matched ? String(matched.link || "").trim() : "";
+    const nextStatus = matched.matched
+      ? curStatus === "CREATED"
+        ? "WAIT"
+        : curStatus
+      : curStatus === "WAIT"
+        ? "CREATED"
+        : curStatus;
+    if (nextStatus === curStatus && nextLink === curLink) return false;
+    const t = new Date().toISOString();
+    const stmts = [
+      {
+        sql: "UPDATE items SET status = ?, link = ?, updated_at = ? WHERE id = ?",
+        args: [nextStatus, nextLink, t, item.id],
+      },
+    ];
+    if (nextStatus !== curStatus) {
+      stmts.push({
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?,?,?,?,?)",
+        args: [item.id, curStatus, nextStatus, actor, t],
+      });
+    }
+    await db.batch(stmts);
+    return true;
+  } catch (err) {
+    console.error("resyncWarehouseItemMvdMatch error:", err);
+    return false;
+  }
+}
+
+/** Re-evaluate unmerged warehouse items matching a removed or replaced order MVD and refresh their Telegram cards. */
+export async function resyncWarehouseItemsByMvd(env, mvd) {
+  const cleanMvd = String(mvd || "").trim();
+  if (!cleanMvd) return 0;
+  try {
+    const db = getDb(env);
+    const { rows } = await db.execute(
+      "SELECT id, mvd, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300",
+    );
+    const matched = rows.filter((r) => isMvdMatch(r.mvd, cleanMvd));
+    let updated = 0;
+    for (const item of matched) {
+      const changed = await resyncWarehouseItemMvdMatch(env, item.id, "order_mvd_sync");
+      if (!changed) continue;
+      if (item.tg_chat_id && item.tg_msg_id) {
+        await syncTelegramButtons(env, item.id);
+      }
+      updated += 1;
+    }
+    return updated;
+  } catch (err) {
+    console.error("resyncWarehouseItemsByMvd error:", err);
+    return 0;
+  }
+}

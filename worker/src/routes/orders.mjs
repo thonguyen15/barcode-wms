@@ -6,7 +6,7 @@ import { ensureOrderMergeColumns, executeOrderMerge, executeOrderUnmerge, UNMERG
 import { syncOrderToNotion } from "../notion_sync.mjs";
 import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
-import { syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
+import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
 
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -135,7 +135,7 @@ export const orderRoutes = new Hono()
       }
 
       const actor = c.get("user") || "admin";
-      const merged = await executeOrderMerge(c.env, db, order, arrived, actor);
+      const merged = await executeOrderMerge(c.env, db, order, arrived, actor, { statusOverride: "CHECKED" });
 
       if (merged.hasTelegram) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, order.id));
@@ -245,6 +245,9 @@ export const orderRoutes = new Hono()
         });
       }
       await db.batch(stmts);
+      if (mvdChanged && order.mvd) {
+        c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, order.mvd));
+      }
       if (mvd) {
         c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, mvd, link));
       }
@@ -273,10 +276,15 @@ export const orderRoutes = new Hono()
     const id = c.req.param("id");
     try {
       const db = getDb(c.env);
+      const { rows: oldRows } = await db.execute({ sql: "SELECT mvd FROM items WHERE id = ?", args: [id] });
+      const oldMvd = String(oldRows[0]?.mvd || "").trim();
       await db.execute({
         sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ? WHERE id = ?",
         args: [nowISO(), c.get("user"), id],
       });
+      if (oldMvd) {
+        c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, oldMvd));
+      }
       c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
       return c.json({ ok: true });
     } catch (e) {

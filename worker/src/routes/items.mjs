@@ -15,7 +15,7 @@ import {
 import { tokenToQrDataUrl } from "../qr_png.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
 import { toggleCheckAndAutoMerge } from "../order_merge.mjs";
-import { sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
+import { resyncWarehouseItemMvdMatch, sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
 
 const CHUNK_SIZE = 40;
 const ALLOWED_STATUSES = new Set(["SHIPPED", "RETURN", "RETURNED", "HENBIN", "CREATED", "WAIT", "CHECKED", "REQUEST_RETURN"]);
@@ -306,6 +306,10 @@ itemRoutes.post("/items/:id", requireAuth, async (c) => {
       sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)",
       args: [id, c.get("user"), JSON.stringify(changes), updatedAt],
     });
+    if (changes.mvd) {
+      await resyncWarehouseItemMvdMatch(c.env, id, c.get("user") || "web");
+    }
+    await syncTelegramButtons(c.env, id);
   }
   return c.json({ ok: true });
 });

@@ -16,7 +16,7 @@ import { renderLabel } from "../label/index.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
-import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
+import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 function buildCaption(captionData, linkSuffix, noteText) {
   const data = { ...captionData, note: noteText };
@@ -418,7 +418,11 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
         args: [updated_mvd, nextShipFee, nextProfit, t, item.id],
       });
     }
+    const prevMvds = [...new Set(matchedOrders.map((o) => String(o.mvd ?? "").trim()).filter((v) => v && v !== updated_mvd))];
     await db.batch(stmts);
+    if (prevMvds.length) {
+      c.executionCtx.waitUntil(Promise.all(prevMvds.map((pm) => resyncWarehouseItemsByMvd(c.env, pm))));
+    }
     c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, updated_mvd, order.link || ""));
     c.executionCtx.waitUntil(Promise.all(matchedOrders.map((o) => syncOrderToNotion(c.env, o.id))));
 

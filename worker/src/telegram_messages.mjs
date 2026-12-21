@@ -3,6 +3,7 @@ import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { formatTokyoHHMM, getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
 import { sendTelegramMessage, sendTelegramMessageResult, tgApi } from "./telegram.mjs";
 import { ephemeralMessage, syncTelegramButtons } from "./telegram_callbacks.mjs";
+import { resyncWarehouseItemMvdMatch } from "./tg_sync.mjs";
 
 /** Parse "nhắc:/remind:/task:" text into { title, dueMs }, Vietnam-style time suffixes. */
 export function parseTaskInput(raw) {
@@ -108,7 +109,7 @@ async function applyItemEdit(env, ctx, item, obj, chatId, msg, helperMsgId) {
   const isAuthorized = userId === resolveAdminId(env) || (aaronId && userId === aaronId);
 
   if (!isAuthorized) {
-    await tgApi(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    await tgApi(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id }).catch(() => { });
     ephemeralMessage(env, chatId, "❌ Bạn không có quyền sửa sản phẩm!", ctx, 5000);
     return;
   }
@@ -151,6 +152,9 @@ async function applyItemEdit(env, ctx, item, obj, chatId, msg, helperMsgId) {
           args: [item.id, actor, JSON.stringify(changes), updated_at],
         },
       ]);
+      if (changes.mvd) {
+        await resyncWarehouseItemMvdMatch(env, item.id, actor);
+      }
       await syncTelegramButtons(env, item.id);
     }
 

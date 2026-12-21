@@ -1478,7 +1478,9 @@ async function toggleCheckAndAutoMergeServer(itemId, actor) {
   const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ? AND is_deleted = 0", args: [itemId] });
   const item = rows[0];
   if (!item) return { ok: false, httpStatus: 404, error: "Not found" };
-  if (item.status !== "WAIT" && item.status !== "CHECKED") {
+  const isMergedCreated =
+    item.status === "CREATED" && Number(item.is_order || 0) === 1 && Boolean(item.merged_from_id);
+  if (item.status !== "WAIT" && item.status !== "CHECKED" && !isMergedCreated) {
     return {
       ok: false,
       httpStatus: 400,
@@ -1580,7 +1582,7 @@ app.post("/api/orders/merge", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const actor = req.user || "admin";
-    const merged = await executeOrderMergeServer(order, arrived, actor);
+    const merged = await executeOrderMergeServer(order, arrived, actor, { statusOverride: "CHECKED" });
 
     if (merged.hasTelegram) {
       syncTelegramButtons(order.id).catch(e => console.error("Sync TG merge failed:", e));
@@ -2677,6 +2679,25 @@ app.post("/api/telegram/webhook", async (req, res) => {
                 args: [item.id, actor, JSON.stringify(changes), updated_at]
               });
 
+              if (changes.mvd && Number(item.is_order || 0) === 0) {
+                const matched = await findMatchedOrderByMvdServer(updates.mvd);
+                const curStatus = String(item.status || "CREATED").toUpperCase();
+                const nextStatus = matched.matched
+                  ? (curStatus === "CREATED" ? "WAIT" : curStatus)
+                  : (curStatus === "WAIT" ? "CREATED" : curStatus);
+                const nextLink = matched.matched ? String(matched.link || "") : "";
+                await db.execute({
+                  sql: "UPDATE items SET status = ?, link = ?, updated_at = ? WHERE id = ?",
+                  args: [nextStatus, nextLink, updated_at, item.id]
+                });
+                if (nextStatus !== curStatus) {
+                  await db.execute({
+                    sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?,?,?,?,?)",
+                    args: [item.id, curStatus, nextStatus, actor, updated_at]
+                  });
+                }
+              }
+
               await syncTelegramButtons(item.id);
             }
 
@@ -3568,6 +3589,25 @@ app.post("/api/public/item", async (req, res) => {
         sql: `INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)`,
         args: [item.id, actor, JSON.stringify(changes), updated_at]
       });
+
+      if (changes.mvd && Number(item.is_order || 0) === 0) {
+        const matched = await findMatchedOrderByMvdServer(updates.mvd);
+        const curStatus = String(item.status || "CREATED").toUpperCase();
+        const nextStatus = matched.matched
+          ? (curStatus === "CREATED" ? "WAIT" : curStatus)
+          : (curStatus === "WAIT" ? "CREATED" : curStatus);
+        const nextLink = matched.matched ? String(matched.link || "") : "";
+        await db.execute({
+          sql: "UPDATE items SET status = ?, link = ?, updated_at = ? WHERE id = ?",
+          args: [nextStatus, nextLink, updated_at, item.id]
+        });
+        if (nextStatus !== curStatus) {
+          await db.execute({
+            sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?,?,?,?,?)",
+            args: [item.id, curStatus, nextStatus, actor, updated_at]
+          });
+        }
+      }
 
       // Synchronize back to Telegram
       await syncTelegramButtons(item.id);

@@ -16,7 +16,7 @@ import {
 } from "../reconcile_core.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { syncOrdersByCodeToNotion, syncOrderToNotion } from "../notion_sync.mjs";
-import { syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
+import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 async function ensureReconcileTables(db) {
   await db.batch([
@@ -112,10 +112,10 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
   const rawItems = Array.isArray(body.items) && body.items.length
     ? body.items
     : [{
-        name: singleName,
-        buy_price: Number.isFinite(singleBuy) ? singleBuy : 0,
-        expected_sell_price: body.expected_sell_price ?? body.expectedSellPrice ?? body.predicted_price ?? body.sold_price,
-      }];
+      name: singleName,
+      buy_price: Number.isFinite(singleBuy) ? singleBuy : 0,
+      expected_sell_price: body.expected_sell_price ?? body.expectedSellPrice ?? body.predicted_price ?? body.sold_price,
+    }];
   const cleanItems = rawItems
     .map((it) => ({
       name: String(it?.name || "").trim(),
@@ -277,6 +277,7 @@ reconcileRoutes.post("/reconcile/tracking", async (c) => {
   ]);
 
   const orderLink = normalizeProductLink(String(order.mercari_item_id || ""));
+  if (prevMvd && mvdChanged) c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, prevMvd));
   c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, mvd, orderLink));
   c.executionCtx.waitUntil(syncOrdersByCodeToNotion(c.env, order.mercari_item_id));
 
