@@ -74,7 +74,7 @@ test("buildNotionProperties maps JP BUSINESS template fields (predict_sold_price
       predict_sold_price: { type: "number" },
       product_property: {
         type: "select",
-        select: { options: [{ name: "ipad" }, { name: "apple_watch" }, { name: "else" }] },
+        select: { options: [{ name: "ipad" }, { name: "apple_watch" }, { name: "apple_watch_band" }, { name: "else" }] },
       },
       properties: { type: "select", select: { options: [{ name: "stock" }, { name: "salary" }] } },
       month: { type: "relation", relation: { database_id: "b8dc3c6d-82de-8344-a069-8121e435745e" } },
@@ -87,7 +87,7 @@ test("buildNotionProperties maps JP BUSINESS template fields (predict_sold_price
   );
   assert.equal(properties.Name.title[0].text.content, "Watch Band - XP4Y9FK4DW");
   assert.equal(properties.predict_sold_price.number, 8000);
-  assert.deepEqual(properties.product_property, { select: { name: "else" } });
+  assert.deepEqual(properties.product_property, { select: { name: "apple_watch_band" } });
   assert.deepEqual(properties.properties, { select: { name: "stock" } });
   assert.deepEqual(properties.month, { relation: [{ id: "731c3c6d-82de-8327-9840-81edd441b564" }] });
 });

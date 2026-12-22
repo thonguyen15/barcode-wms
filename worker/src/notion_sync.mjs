@@ -197,7 +197,14 @@ export async function syncOrderToNotion(env, itemId, { fetchImpl = fetch } = {})
 
     let targetPageId = String(item.notion_page_id || "").trim();
     if (!targetPageId && item.link) {
-      targetPageId = await findExistingNotionPageByUrl(cfg.token, cfg.databaseId, schema, item.link, { fetchImpl });
+      const foundId = await findExistingNotionPageByUrl(cfg.token, cfg.databaseId, schema, item.link, { fetchImpl });
+      if (foundId) {
+        const { rows: owners } = await db.execute({
+          sql: "SELECT id FROM items WHERE notion_page_id = ? AND id != ? AND is_deleted = 0 LIMIT 1",
+          args: [foundId, item.id],
+        });
+        if (!owners.length) targetPageId = foundId;
+      }
     }
     const res = await upsertNotionPage(cfg, properties, targetPageId, { fetchImpl });
     if (res.ok && res.pageId && res.pageId !== item.notion_page_id) {
@@ -285,18 +292,38 @@ export async function syncMonthOrdersToNotion(env, month, { offset = 0, limit = 
   let failed = 0;
   let lastError = "";
   const idUpdates = [];
+  const claimedPageIds = new Set();
+  for (let i = 0; i < offset; i++) {
+    const pid = String(rows[i]?.notion_page_id || "").trim();
+    if (pid) claimedPageIds.add(pid);
+  }
+  const otherClaimed = new Set();
+  for (let i = offset + batchRows.length; i < rows.length; i++) {
+    const pid = String(rows[i]?.notion_page_id || "").trim();
+    if (pid) otherClaimed.add(pid);
+  }
   for (const item of batchRows) {
     const monthRelation = await resolveMonthRelation(cfg.token, schema, item.order_date, { fetchImpl });
     const { properties } = buildNotionProperties(item, schema, { monthRelation });
     const code = extractProductCode(item.link || "").toLowerCase();
     const norm = normalizeProductLink(item.link || "").toLowerCase();
-    const targetPageId = String(item.notion_page_id || "").trim() || urlMap.get(code) || urlMap.get(norm) || "";
+    const ownId = String(item.notion_page_id || "").trim();
+    let targetPageId = ownId && !claimedPageIds.has(ownId) ? ownId : "";
+    if (!targetPageId) {
+      const candidate = urlMap.get(code) || urlMap.get(norm) || "";
+      if (candidate && !claimedPageIds.has(candidate) && !otherClaimed.has(candidate)) {
+        targetPageId = candidate;
+      }
+    }
     const res = await upsertNotionPage(cfg, properties, targetPageId, { fetchImpl });
     if (res.ok) {
       if (res.action === "created") created += 1;
       else updated += 1;
-      if (res.pageId && res.pageId !== item.notion_page_id) {
-        idUpdates.push({ sql: "UPDATE items SET notion_page_id = ? WHERE id = ?", args: [res.pageId, item.id] });
+      if (res.pageId) {
+        claimedPageIds.add(res.pageId);
+        if (res.pageId !== item.notion_page_id) {
+          idUpdates.push({ sql: "UPDATE items SET notion_page_id = ? WHERE id = ?", args: [res.pageId, item.id] });
+        }
       }
     } else {
       failed += 1;

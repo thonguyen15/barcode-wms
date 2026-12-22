@@ -146,8 +146,12 @@ export function buildNotionProperties(item, schema, { monthRelation = null } = {
     let catVal = String(item.category || "").trim();
     const opts = props[catProp.name]?.select?.options;
     if (catProp.type === "select" && Array.isArray(opts) && opts.length && catVal) {
-      const exact = opts.find((o) => normPropKey(o.name) === normPropKey(catVal));
+      const targetKey = normPropKey(catVal);
+      const exact = opts.find((o) => normPropKey(o.name) === targetKey);
+      const bandOpt =
+        targetKey === "band" ? opts.find((o) => normPropKey(o.name) === "applewatchband") : null;
       if (exact) catVal = exact.name;
+      else if (bandOpt) catVal = bandOpt.name;
       else if (opts.some((o) => o.name === "else")) catVal = "else";
     }
     out[catProp.name] = formatTextOrSelect(catProp.type, catVal);
