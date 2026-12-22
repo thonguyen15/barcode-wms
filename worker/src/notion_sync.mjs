@@ -1,10 +1,11 @@
 import { getDb } from "./db.mjs";
-import { extractTrackingCode, normalizeProductLink, resolveTrackingHref } from "./order_utils.mjs";
+import { extractProductCode, extractTrackingCode, normalizeProductLink, resolveTrackingHref } from "./order_utils.mjs";
 
 const NOTION_API_BASE = "https://api.notion.com/v1";
 const NOTION_VERSION = "2022-06-28";
 const SCHEMA_CACHE_TTL_MS = 5 * 60 * 1000;
 const schemaCache = new Map();
+const monthCache = new Map();
 
 /** Extract a canonical hyphenated Notion UUID from a raw ID or Notion page/database URL. */
 export function extractNotionId(input) {
@@ -57,6 +58,7 @@ export async function saveNotionConfig(env, { enabled, token, database_id }) {
     args: [JSON.stringify(next)],
   });
   schemaCache.clear();
+  monthCache.clear();
   return { enabled: next.enabled, token: next.token, databaseId: next.database_id };
 }
 
@@ -123,8 +125,64 @@ function formatTextOrSelect(type, text) {
   return richTextValue(s);
 }
 
+function parseMonthKey(title) {
+  const s = String(title || "").trim();
+  const mdy = s.match(/^(\d{1,2})\s*[/.-]\s*(\d{4})$/);
+  if (mdy) return `${mdy[2]}-${String(Number(mdy[1])).padStart(2, "0")}`;
+  const ymd = s.match(/^(\d{4})\s*[/.-]\s*(\d{1,2})$/);
+  if (ymd) return `${ymd[1]}-${String(Number(ymd[2])).padStart(2, "0")}`;
+  return "";
+}
+
+async function resolveMonthRelation(token, schema, orderDate, { fetchImpl = fetch } = {}) {
+  const ym = String(orderDate || "").trim().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) return null;
+  const monthProp = findProperty(schema?.properties, ["month", "thang", "tháng"], ["relation"]);
+  const monthDbId = monthProp ? extractNotionId(schema.properties[monthProp.name]?.relation?.database_id) : "";
+  if (!monthProp || !monthDbId) return null;
+
+  let cached = monthCache.get(monthDbId);
+  if (!cached || Date.now() - cached.loadedAt >= SCHEMA_CACHE_TTL_MS) {
+    const res = await notionRequest(token, `/databases/${encodeURIComponent(monthDbId)}/query`, {
+      method: "POST",
+      body: { page_size: 100 },
+      fetchImpl,
+    });
+    if (!res.ok) return null;
+    const map = new Map();
+    for (const page of res.data?.results || []) {
+      const titleProp = Object.values(page.properties || {}).find((p) => p.type === "title");
+      const titleText = (titleProp?.title || []).map((t) => t.plain_text || "").join("");
+      const key = parseMonthKey(titleText);
+      if (key && page.id) map.set(key, page.id);
+    }
+    cached = { loadedAt: Date.now(), map };
+    monthCache.set(monthDbId, cached);
+  }
+  const pageId = cached.map.get(ym);
+  return pageId ? { propName: monthProp.name, pageId } : null;
+}
+
+async function findExistingNotionPageByUrl(token, databaseId, schema, link, { fetchImpl = fetch } = {}) {
+  const urlProp = findProperty(schema?.properties, ["url", "link", "linksp"], ["url", "rich_text"]);
+  if (!urlProp) return "";
+  const code = extractProductCode(link || "");
+  const normUrl = normalizeProductLink(link || "");
+  const needle = code || normUrl;
+  if (!needle) return "";
+  const res = await notionRequest(token, `/databases/${encodeURIComponent(databaseId)}/query`, {
+    method: "POST",
+    body: {
+      filter: { property: urlProp.name, [urlProp.type]: { contains: needle } },
+      page_size: 1,
+    },
+    fetchImpl,
+  });
+  return res.ok ? String(res.data?.results?.[0]?.id || "") : "";
+}
+
 /** Map a WMS calendar order row onto matching writable Notion database properties. */
-export function buildNotionProperties(item, schema) {
+export function buildNotionProperties(item, schema, { monthRelation = null } = {}) {
   const props = schema?.properties || {};
   const out = {};
   const mapped = [];
@@ -151,7 +209,7 @@ export function buildNotionProperties(item, schema) {
 
   const sellProp = findProperty(
     props,
-    ["predict_sell", "predict_sell_price", "predicts", "sold_price", "sell_price", "giaban", "giábán"],
+    ["predict_sold_price", "predict_sell", "predict_sell_price", "predicts", "sold_price", "sell_price", "giaban", "giábán"],
     ["number"],
   );
   if (sellProp) {
@@ -205,10 +263,28 @@ export function buildNotionProperties(item, schema) {
     mapped.push(statusProp.name);
   }
 
-  const catProp = findProperty(props, ["category", "loai", "loại"], ["select", "rich_text"]);
+  const catProp = findProperty(props, ["product_property", "category", "loai", "loại"], ["select", "rich_text"]);
   if (catProp) {
-    out[catProp.name] = formatTextOrSelect(catProp.type, item.category || "");
+    let catVal = String(item.category || "").trim();
+    const opts = props[catProp.name]?.select?.options;
+    if (catProp.type === "select" && Array.isArray(opts) && opts.length && catVal) {
+      const exact = opts.find((o) => normPropKey(o.name) === normPropKey(catVal));
+      if (exact) catVal = exact.name;
+      else if (opts.some((o) => o.name === "else")) catVal = "else";
+    }
+    out[catProp.name] = formatTextOrSelect(catProp.type, catVal);
     mapped.push(catProp.name);
+  }
+
+  const kindProp = findProperty(props, ["properties"], ["select"]);
+  if (kindProp) {
+    out[kindProp.name] = { select: { name: "stock" } };
+    mapped.push(kindProp.name);
+  }
+
+  if (monthRelation?.propName && monthRelation?.pageId) {
+    out[monthRelation.propName] = { relation: [{ id: monthRelation.pageId }] };
+    mapped.push(monthRelation.propName);
   }
 
   const mvdProp = findProperty(props, ["mvd", "tracking", "mavandon"], ["rich_text", "url"]);
@@ -276,15 +352,26 @@ export async function syncOrderToNotion(env, itemId, { fetchImpl = fetch } = {})
     }
 
     const schema = await fetchNotionDatabaseSchema(cfg.token, cfg.databaseId, { fetchImpl });
-    const { properties } = buildNotionProperties(item, schema);
+    const monthRelation = await resolveMonthRelation(cfg.token, schema, item.order_date, { fetchImpl });
+    const { properties } = buildNotionProperties(item, schema, { monthRelation });
 
-    if (item.notion_page_id) {
-      const res = await notionRequest(cfg.token, `/pages/${encodeURIComponent(item.notion_page_id)}`, {
+    let targetPageId = String(item.notion_page_id || "").trim();
+    if (!targetPageId && item.link) {
+      targetPageId = await findExistingNotionPageByUrl(cfg.token, cfg.databaseId, schema, item.link, { fetchImpl });
+    }
+
+    if (targetPageId) {
+      const res = await notionRequest(cfg.token, `/pages/${encodeURIComponent(targetPageId)}`, {
         method: "PATCH",
         body: { properties, archived: false },
         fetchImpl,
       });
-      if (res.ok) return { ok: true, action: "updated", pageId: item.notion_page_id };
+      if (res.ok) {
+        if (targetPageId !== item.notion_page_id) {
+          await db.execute({ sql: "UPDATE items SET notion_page_id = ? WHERE id = ?", args: [targetPageId, item.id] });
+        }
+        return { ok: true, action: "updated", pageId: targetPageId };
+      }
       if (res.status !== 404) {
         console.error("Notion update failed:", res.status, res.data?.message);
         return { ok: false, error: res.data?.message || `HTTP ${res.status}` };

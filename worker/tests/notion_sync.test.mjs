@@ -64,6 +64,33 @@ test("buildNotionProperties maps WMS order fields to existing Notion schema and 
   assert.equal("predict_profit" in properties, false);
 });
 
+test("buildNotionProperties maps JP BUSINESS template fields (predict_sold_price, product_property, properties, month)", () => {
+  const schema = {
+    id: "db-jp",
+    title: "Calendar",
+    properties: {
+      Name: { type: "title" },
+      date: { type: "date" },
+      predict_sold_price: { type: "number" },
+      product_property: {
+        type: "select",
+        select: { options: [{ name: "ipad" }, { name: "apple_watch" }, { name: "else" }] },
+      },
+      properties: { type: "select", select: { options: [{ name: "stock" }, { name: "salary" }] } },
+      month: { type: "relation", relation: { database_id: "b8dc3c6d-82de-8344-a069-8121e435745e" } },
+    },
+  };
+  const { properties } = buildNotionProperties(
+    { id: 9, name: "Watch Band", order_date: "2026-12-22", sold_price: 8000, category: "band" },
+    schema,
+    { monthRelation: { propName: "month", pageId: "731c3c6d-82de-8327-9840-81edd441b564" } },
+  );
+  assert.equal(properties.predict_sold_price.number, 8000);
+  assert.deepEqual(properties.product_property, { select: { name: "else" } });
+  assert.deepEqual(properties.properties, { select: { name: "stock" } });
+  assert.deepEqual(properties.month, { relation: [{ id: "731c3c6d-82de-8327-9840-81edd441b564" }] });
+});
+
 test("syncOrderToNotion creates, updates, and archives pages and skips non-orders", async () => {
   const row = {
     id: 7,
