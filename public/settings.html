@@ -436,19 +436,35 @@ async function syncNotionMonth() {
   msg.textContent = `⏳ Đang đồng bộ các đơn tháng ${month || "gần nhất"} lên Notion...`;
   msg.style.color = "var(--muted)";
   try {
-    const r = await fetch("/api/admin/notion/sync-month", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ month }),
-    });
-    const j = await r.json();
-    if (r.ok && j.ok) {
-      msg.textContent = `✅ Hoàn tất (${j.total} đơn): tạo mới ${j.created}, cập nhật ${j.updated}${j.failed ? `, lỗi ${j.failed} (${j.lastError || ""})` : ""}.`;
-      msg.style.color = j.failed ? "#d97706" : "#16a34a";
-    } else {
-      msg.textContent = "❌ " + (j.error || "Đồng bộ thất bại");
-      msg.style.color = "#ef4444";
+    let offset = 0;
+    let total = 0;
+    let created = 0;
+    let updated = 0;
+    let failed = 0;
+    let lastError = "";
+    while (true) {
+      const r = await fetch("/api/admin/notion/sync-month", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month, offset, limit: 15 }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) {
+        msg.textContent = "❌ " + (j.error || "Đồng bộ thất bại");
+        msg.style.color = "#ef4444";
+        return;
+      }
+      total = j.total || total;
+      created += j.created || 0;
+      updated += j.updated || 0;
+      failed += j.failed || 0;
+      if (j.lastError) lastError = j.lastError;
+      if (!j.has_more || !j.next_offset || j.next_offset <= offset) break;
+      offset = j.next_offset;
+      msg.textContent = `⏳ Đang đồng bộ ${Math.min(offset, total)}/${total} đơn (tạo mới ${created}, cập nhật ${updated})...`;
     }
+    msg.textContent = `✅ Hoàn tất (${total} đơn): tạo mới ${created}, cập nhật ${updated}${failed ? `, lỗi ${failed} (${lastError})` : ""}.`;
+    msg.style.color = failed ? "#d97706" : "#16a34a";
   } catch {
     msg.textContent = "❌ Lỗi kết nối server.";
     msg.style.color = "#ef4444";

@@ -81,10 +81,11 @@ test("buildNotionProperties maps JP BUSINESS template fields (predict_sold_price
     },
   };
   const { properties } = buildNotionProperties(
-    { id: 9, name: "Watch Band", order_date: "2026-12-22", sold_price: 8000, category: "band" },
+    { id: 9, name: "Watch Band", serial_clean: "XP4Y9FK4DW", order_date: "2026-12-22", sold_price: 8000, category: "band" },
     schema,
     { monthRelation: { propName: "month", pageId: "731c3c6d-82de-8327-9840-81edd441b564" } },
   );
+  assert.equal(properties.Name.title[0].text.content, "Watch Band - XP4Y9FK4DW");
   assert.equal(properties.predict_sold_price.number, 8000);
   assert.deepEqual(properties.product_property, { select: { name: "else" } });
   assert.deepEqual(properties.properties, { select: { name: "stock" } });

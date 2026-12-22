@@ -176,8 +176,10 @@ adminRoutes.post("/admin/notion/create-database", requireAuth, requireSuperAdmin
 adminRoutes.post("/admin/notion/sync-month", requireAuth, requireSuperAdmin, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const month = String(body.month || "").trim();
+  const offset = Math.max(0, Number(body.offset || 0));
+  const limit = Math.min(20, Math.max(1, Number(body.limit || 15)));
   try {
-    const stats = await syncMonthOrdersToNotion(c.env, month);
+    const stats = await syncMonthOrdersToNotion(c.env, month, { offset, limit });
     return c.json({ ok: true, ...stats });
   } catch (err) {
     return c.json({ error: err.message || "Đồng bộ Notion thất bại" }, 400);
