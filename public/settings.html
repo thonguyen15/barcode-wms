@@ -127,7 +127,11 @@
       <input id="newRuleTo" placeholder="Thay bằng (để trống = xóa)" style="flex:1; min-width:160px" />
       <button onclick="addTitleRule()" style="background:#f59e0b; color:white; padding:9px 14px">+ Thêm quy tắc</button>
       <button onclick="saveTitleRules()" id="saveTitleRulesBtn" style="background:#0f766e; color:white; padding:9px 16px">💾 Lưu bảng quy tắc</button>
-      <button onclick="syncAllTelegramGetButtons()" id="syncTgGetBtn" style="background:#2563eb; color:white; padding:9px 14px">🔄 Cập nhật nút GET toàn bộ Telegram</button>
+      <select id="syncTgScope" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-size:13px">
+        <option value="active">Đơn đang trong kho (nhanh)</option>
+        <option value="all">Toàn bộ lịch sử (cả đã SOLD)</option>
+      </select>
+      <button onclick="syncAllTelegramGetButtons()" id="syncTgGetBtn" style="background:#2563eb; color:white; padding:9px 14px">🔄 Cập nhật nút GET Telegram</button>
       <button onclick="resetTitleRules()" style="background:#f3f4f6; color:#374151; padding:9px 12px">↺ Mặc định</button>
     </div>
     <div id="titleRulesMsg" style="font-size:13px; font-weight:600; margin-bottom:12px"></div>
@@ -607,11 +611,13 @@ async function saveTitleRules() {
 }
 
 async function syncAllTelegramGetButtons() {
-  if (!confirm("Cập nhật lại nút 📋 GET (và nội dung copy mới nhất) cho toàn bộ item hiện có trên Telegram?")) return;
+  const scope = document.getElementById("syncTgScope")?.value || "active";
+  const scopeLabel = scope === "active" ? "các đơn đang trong kho" : "toàn bộ lịch sử item";
+  if (!confirm(`Cập nhật lại nút 📋 GET cho ${scopeLabel} trên Telegram? (Vui lòng giữ tab này mở cho tới khi hoàn tất)`)) return;
   const btn = document.getElementById("syncTgGetBtn");
   const msg = document.getElementById("titleRulesMsg");
   btn.disabled = true;
-  msg.textContent = "⏳ Đang cập nhật nút 📋 GET lên Telegram...";
+  msg.textContent = "⏳ Đang cập nhật nút 📋 GET lên Telegram (tự điều tiết tốc độ chống chặn 429)...";
   msg.style.color = "var(--muted)";
   try {
     let offset = 0;
@@ -621,7 +627,7 @@ async function syncAllTelegramGetButtons() {
       const r = await fetch("/api/admin/title-rules/sync-telegram", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ offset, limit: 15 }),
+        body: JSON.stringify({ offset, limit: 5, scope }),
       });
       const j = await r.json();
       if (!r.ok || !j.ok) {
@@ -629,10 +635,17 @@ async function syncAllTelegramGetButtons() {
         msg.style.color = "#ef4444";
         return;
       }
-      total = j.total || total;
+      total = j.total ?? total;
       updated += j.updated || 0;
-      if (!j.has_more || !j.next_offset || j.next_offset <= offset) break;
-      offset = j.next_offset;
+      offset = j.next_offset ?? offset;
+      if (j.retry_after && j.retry_after > 0) {
+        for (let s = j.retry_after + 1; s > 0; s--) {
+          msg.textContent = `⏸️ Telegram giới hạn tốc độ group (20 tin/phút) — tự chờ ${s}s rồi chạy tiếp từ ${offset}/${total} (đã xong ${updated})...`;
+          await new Promise((res) => setTimeout(res, 1000));
+        }
+        continue;
+      }
+      if (!j.has_more || offset >= total) break;
       msg.textContent = `⏳ Đang cập nhật nút 📋 GET: ${Math.min(offset, total)}/${total} item (thành công ${updated})...`;
     }
     msg.textContent = `✅ Đã cập nhật nút 📋 GET cho ${updated}/${total} item trên Telegram!`;

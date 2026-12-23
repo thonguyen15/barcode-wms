@@ -80,10 +80,17 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
         reply_markup: replyMarkup,
       }),
     });
-    return Boolean(res?.ok);
+    if (res?.ok) return { ok: true };
+    const errData = await res?.json?.().catch(() => ({}));
+    const desc = String(errData?.description || "");
+    if (desc.toLowerCase().includes("message is not modified")) return { ok: true, unchanged: true };
+    if (res?.status === 429) {
+      return { ok: false, retryAfter: Math.max(1, Number(errData?.parameters?.retry_after || 5)) };
+    }
+    return { ok: false, error: desc || `HTTP ${res?.status || 0}` };
   } catch (err) {
     console.error("syncTelegramButtons error:", err);
-    return false;
+    return { ok: false, error: err.message };
   }
 }
 
@@ -237,24 +244,38 @@ export async function resyncWarehouseItemsByMvd(env, mvd) {
   }
 }
 
-/** Refresh Telegram captions and GET buttons for all active items in subrequest-safe batches. */
-export async function syncAllTelegramCardsBatch(env, { offset = 0, limit = 15 } = {}) {
+/** Refresh Telegram captions and GET buttons in rate-limit-safe batches without skipping 429 items. */
+export async function syncAllTelegramCardsBatch(env, { offset = 0, limit = 5, scope = "all" } = {}) {
   const db = getDb(env);
+  const activeFilter =
+    scope === "active" ? " AND status IN ('CREATED', 'WAIT', 'CHECKED', 'ORDERED', 'REQUEST_RETURN')" : "";
   const { rows } = await db.execute(
-    "SELECT * FROM items WHERE is_deleted = 0 AND tg_chat_id IS NOT NULL AND TRIM(tg_chat_id) != '' AND tg_msg_id IS NOT NULL AND TRIM(tg_msg_id) != '' ORDER BY id DESC",
+    `SELECT * FROM items WHERE is_deleted = 0${activeFilter} AND tg_chat_id IS NOT NULL AND TRIM(tg_chat_id) != '' AND tg_msg_id IS NOT NULL AND TRIM(tg_msg_id) != '' ORDER BY id DESC`,
   );
   const batchRows = rows.slice(offset, offset + limit);
   const titleRules = await loadTitleShortenRules(env, { force: offset === 0 });
   let updated = 0;
-  for (const item of batchRows) {
-    const ok = await syncTelegramButtons(env, item.id, { prefetchedItem: item, titleRules });
-    if (ok) updated += 1;
+  let consumed = 0;
+  let retryAfter = 0;
+  for (let i = 0; i < batchRows.length; i++) {
+    const item = batchRows[i];
+    const res = await syncTelegramButtons(env, item.id, { prefetchedItem: item, titleRules });
+    if (res?.retryAfter) {
+      retryAfter = res.retryAfter;
+      break;
+    }
+    consumed += 1;
+    if (res?.ok) updated += 1;
+    if (i + 1 < batchRows.length) {
+      await new Promise((r) => setTimeout(r, 1100));
+    }
   }
-  const nextOffset = offset + batchRows.length;
+  const nextOffset = offset + consumed;
   return {
     total: rows.length,
     processed: nextOffset,
     updated,
+    retry_after: retryAfter,
     next_offset: nextOffset,
     has_more: nextOffset < rows.length,
   };

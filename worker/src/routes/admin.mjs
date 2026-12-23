@@ -204,9 +204,10 @@ adminRoutes.post("/admin/title-rules/preview", requireAuth, requireSuperAdmin, a
 adminRoutes.post("/admin/title-rules/sync-telegram", requireAuth, requireSuperAdmin, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const offset = Math.max(0, Number(body.offset || 0));
-  const limit = Math.min(15, Math.max(1, Number(body.limit || 15)));
+  const limit = Math.min(8, Math.max(1, Number(body.limit || 5)));
+  const scope = body.scope === "active" ? "active" : "all";
   try {
-    const stats = await syncAllTelegramCardsBatch(c.env, { offset, limit });
+    const stats = await syncAllTelegramCardsBatch(c.env, { offset, limit, scope });
     return c.json({ ok: true, ...stats });
   } catch (err) {
     return c.json({ error: err.message || "Cập nhật Telegram thất bại" }, 500);
