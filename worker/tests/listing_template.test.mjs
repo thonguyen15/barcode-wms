@@ -2,56 +2,82 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildGetListingButton, formatMercariListingText, formatMercariTitle } from "../src/listing_template.mjs";
 
-test("formatMercariListingText produces exact Mercari listing format for iPad mini 6th gen", () => {
+test("formatMercariListingText includes activation lock + reset line for Apple devices (iPad/iPhone/MacBook/Watch)", () => {
   const out = formatMercariListingText({
-    name: "iPad mini (6th generation) Wi-Fi 64GB",
-    serial_clean: "DL21677NGC",
+    name: "iPad Air (5th Generation) Wi-Fi 256GB",
+    category: "ipad",
+    serial_clean: "F4N4JJ6WQM",
     condition: "美品です。一応写真参考お願い致します。",
-    battery: "BT83%",
-    coverage: "購入日：2021/09",
+    battery: "BT92%",
+    coverage: "購入日：2023/02",
   });
   assert.equal(
     out,
     [
-      "超美品iPad mini 第6世代 64GB BT83%",
-      "美品です。一応写真参考お願い致します。",
-      "DL21677NGC、バッテリー最大容量 83%",
-      "購入日：2021/09",
-      "画像に写っているものがすべてです（ご確認ください）\n撮影用のスタンドはつきません",
+      "美品 iPad Air 第5世代 256GB BT92%",
+      [
+        "【状態】美品です。写真にてご確認ください。",
+        "【シリアル】F4N4JJ6WQM",
+        "【バッテリー】最大容量 92%",
+        "【購入日】2023/02",
+      ].join("\n"),
+      [
+        "動作確認済・初期化済・アクティベーションロック解除済。",
+        "画像のものが全てです（スタンド除く）。",
+        "※中古品のため微細なスレ等はご容赦ください。完璧を求める方・神経質な方はご遠慮ください。",
+      ].join("\n"),
     ].join("\n\n"),
   );
+  assert.ok(out.length <= 256);
 });
 
-test("formatMercariListingText omits empty battery and coverage for accessories", () => {
-  const out = formatMercariListingText({
+test("formatMercariListingText hides verification line for battery-less accessories and keeps 動作確認済 for else", () => {
+  const bandOut = formatMercariListingText({
     name: "42mmケース用ナチュラルミラネーゼループ",
+    category: "band",
     serial_clean: "2112224916",
     condition: "美品です。一応写真参考お願い致します。",
     battery: "",
     coverage: "",
   });
-  assert.equal(
-    out,
-    [
-      "超美品42mmナチュラルミラネーゼループ",
-      "美品です。一応写真参考お願い致します。",
-      "2112224916",
-      "画像に写っているものがすべてです（ご確認ください）\n撮影用のスタンドはつきません",
-    ].join("\n\n"),
-  );
+  assert.equal(bandOut.includes("動作確認済"), false);
+  assert.equal(bandOut.includes("アクティベーションロック"), false);
+  assert.ok(bandOut.includes("※中古品のため微細なスレ等はご容赦ください。"));
+
+  const elseOut = formatMercariListingText({
+    name: "Insta360 X5",
+    category: "else",
+    serial_clean: "SN123456",
+    condition: "美品です。",
+    battery: "",
+    coverage: "",
+  });
+  assert.ok(elseOut.includes("動作確認済です。"));
+  assert.equal(elseOut.includes("アクティベーションロック"), false);
+
+  for (const sample of [
+    { name: "Magic Keyboard for iPad Pro 11-inch", category: "keyboard" },
+    { name: "Apple Pencil Pro", category: "pencil" },
+    { name: "iPad mini Smart Folio Denim", category: "ipad" },
+  ]) {
+    const out = formatMercariListingText({ ...sample, condition: "美品です。" });
+    assert.ok(out.includes("動作確認済です。"));
+    assert.equal(out.includes("アクティベーションロック"), false);
+  }
 });
 
 test("buildGetListingButton uses native Telegram copy_text when <= 256 chars and falls back otherwise", () => {
   const shortBtn = buildGetListingButton({
     id: 852,
     name: "iPad mini (6th generation) Wi-Fi 64GB",
+    category: "ipad",
     serial_clean: "DL21677NGC",
     condition: "美品です。一応写真参考お願い致します。",
     battery: "BT83%",
     coverage: "購入日：2021/09",
   });
   assert.equal(shortBtn.text, "📋 GET");
-  assert.ok(shortBtn.copy_text && shortBtn.copy_text.text.includes("超美品iPad mini 第6世代 64GB BT83%"));
+  assert.ok(shortBtn.copy_text && shortBtn.copy_text.text.includes("美品 iPad mini 第6世代 64GB BT83%"));
   assert.equal("callback_data" in shortBtn, false);
 
   const longBtn = buildGetListingButton({
@@ -77,14 +103,14 @@ test("formatMercariTitle translates English specs to Japanese, applies custom ru
     name: "Magic Keyboards for iPad Pro 11-inch",
     condition: "目立った傷はございません。",
   });
-  assert.equal(kbTitle, "美品Magic Keyboard iPad Pro 11インチ");
+  assert.equal(kbTitle, "美品 Magic Keyboard iPad Pro 11インチ");
   assert.ok(kbTitle.length <= 40);
 
   const customTitle = formatMercariTitle(
     { name: "Apple Pencil Pro", condition: "美品です。" },
     [{ from: "Apple Pencil Pro", to: "アップルペンシル プロ" }],
   );
-  assert.equal(customTitle, "超美品アップルペンシル プロ");
+  assert.equal(customTitle, "美品 アップルペンシル プロ");
 
   const veryLongTitle = formatMercariTitle({
     name: "MacBook Pro 16-inch M3 Max Space Black 64GB Unified Memory 2TB SSD",
@@ -96,13 +122,29 @@ test("formatMercariTitle translates English specs to Japanese, applies custom ru
 
   assert.equal(
     formatMercariTitle({ name: 'Magic Keyboard for iPad Air 11" Black', condition: "美品です。" }),
-    "超美品Magic Keyboard iPad Air 11インチ ブラック",
+    "美品 Magic Keyboard iPad Air 11インチ ブラック",
   );
   assert.equal(
     formatMercariTitle({ name: "iPad Pro, 11-inch, 3rd Gen, Wi-Fi 256GB", condition: "美品です。", battery: "BT85%" }),
-    "超美品iPad Pro 11インチ 第3世代 256GB BT85%",
+    "美品 iPad Pro 11インチ 第3世代 256GB BT85%",
   );
   assert.ok(
     formatMercariTitle({ name: "46mmケース用Black Unityスポーツループ", condition: "美品です。" }).includes("Black Unity"),
   );
+});
+
+test("formatMercariListingText marks Junk items with 【ジャンク】, omits 動作確認済, and uses junk disclaimer", () => {
+  const out = formatMercariListingText({
+    name: "iPad Air (5th Generation) Wi-Fi 256GB",
+    category: "ipad",
+    serial_clean: "F4N4JJ6WQM",
+    condition: "ジャンク品（電源が入らない）",
+    battery: "",
+    coverage: "購入日：2023/02",
+  });
+  assert.ok(out.startsWith("【ジャンク】iPad Air 第5世代 256GB"));
+  assert.equal(out.includes("動作確認済"), false);
+  assert.equal(out.includes("美品"), false);
+  assert.ok(out.includes("※ジャンク品のため動作保証なし・現状渡しとなります。"));
+  assert.ok(out.length <= 256);
 });

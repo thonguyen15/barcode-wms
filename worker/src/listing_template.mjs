@@ -108,12 +108,20 @@ function extractBatteryPercent(battery) {
   return m ? `${m[1]}%` : "";
 }
 
-function resolveConditionPrefix(condition) {
-  const c = String(condition || "").trim();
+const JUNK_PATTERN = /ジャンク|\bjunk\b|動作未確認|不具合|不良|電源が入らない|起動不可|画面割れ|液晶割れ|訳あり/i;
+
+function isJunkItem(item) {
+  return JUNK_PATTERN.test(String(item?.condition || "")) || JUNK_PATTERN.test(String(item?.name || ""));
+}
+
+function resolveConditionPrefix(item) {
+  if (isJunkItem(item)) {
+    return /ジャンク/.test(String(item?.name || "")) ? "" : "【ジャンク】";
+  }
+  const c = String(item?.condition || "").trim();
   if (!c) return "";
-  if (c.includes("新品") || c.includes("未使用")) return "新品同様";
-  if (c.includes("美品") && !c.includes("小傷")) return "超美品";
-  if (c.includes("目立った傷") || c.includes("綺麗")) return "美品";
+  if (c.includes("新品") || c.includes("未使用")) return "新品同様 ";
+  if ((c.includes("美品") && !c.includes("小傷")) || c.includes("目立った傷") || c.includes("綺麗")) return "美品 ";
   return "";
 }
 
@@ -172,11 +180,30 @@ function enforceMercariTitleLimit(prefix, body, batteryTag) {
 
 /** Build a Japanese Mercari title capped at 40 characters using built-in and custom shortening rules. */
 export function formatMercariTitle(item, rules = DEFAULT_TITLE_RULES) {
-  const prefix = resolveConditionPrefix(item.condition);
+  const prefix = resolveConditionPrefix(item);
   const shortName = formatJapaneseProductName(item.name || item.package_id || "", rules);
   const batteryPct = extractBatteryPercent(item.battery);
   const batteryTag = batteryPct ? `BT${batteryPct}` : "";
   return enforceMercariTitleLimit(prefix, shortName, batteryTag);
+}
+
+const LOCKABLE_CATEGORIES = new Set(["macbook", "iphone", "ipad", "apple_watch"]);
+const BAND_CATEGORIES = new Set(["band", "apple_watch_band"]);
+
+function resolveVerificationLine(item, batteryPct) {
+  if (isJunkItem(item)) return "";
+  const cat = String(item.category || "").trim().toLowerCase();
+  const nameLower = String(item.name || "").toLowerCase();
+  const looksBand = /バンド|ループ|ブレスレット|ケース用|\bband\b|\bloop\b/i.test(nameLower);
+  const looksAccessory = /keyboard|pencil|folio|mouse|trackpad/i.test(nameLower);
+  if (BAND_CATEGORIES.has(cat) || (!cat && looksBand && !batteryPct)) return "";
+  if (LOCKABLE_CATEGORIES.has(cat) && !looksAccessory && !looksBand) {
+    return "動作確認済・初期化済・アクティベーションロック解除済。";
+  }
+  if (!cat && !looksAccessory && !looksBand && /\b(macbook|iphone|ipad|apple\s*watch|watch\s+(?:se|series|ultra))\b/i.test(nameLower)) {
+    return "動作確認済・初期化済・アクティベーションロック解除済。";
+  }
+  return "動作確認済です。";
 }
 
 /** Format an item's fields into a ready-to-paste Japanese Mercari listing text. */
@@ -186,19 +213,32 @@ export function formatMercariListingText(item, rules = DEFAULT_TITLE_RULES) {
   const sections = [];
   if (titleLine) sections.push(titleLine);
 
-  const condition = String(item.condition || "").trim();
-  if (condition) sections.push(condition);
-
+  const specLines = [];
+  const rawCond = String(item.condition || "").trim();
+  if (rawCond) {
+    const cleanCond = rawCond.replace(/一応写真参考お願い致します。?/g, "写真にてご確認ください。").trim();
+    specLines.push(`【状態】${cleanCond}`);
+  }
   const serial = String(item.serial_clean || item.serial_raw || item.serial || "").trim();
-  const detailParts = [];
-  if (serial) detailParts.push(serial);
-  if (batteryPct) detailParts.push(`バッテリー最大容量 ${batteryPct}`);
-  if (detailParts.length) sections.push(detailParts.join("、"));
+  if (serial) specLines.push(`【シリアル】${serial}`);
+  if (batteryPct) specLines.push(`【バッテリー】最大容量 ${batteryPct}`);
+  const rawCov = String(item.coverage || "").trim();
+  if (rawCov) {
+    const cleanCov = rawCov.replace(/^購入日[：:]\s*/, "").trim();
+    specLines.push(`【購入日】${cleanCov}`);
+  }
+  if (specLines.length) sections.push(specLines.join("\n"));
 
-  const coverage = String(item.coverage || "").trim();
-  if (coverage) sections.push(coverage);
-
-  sections.push("画像に写っているものがすべてです（ご確認ください）\n撮影用のスタンドはつきません");
+  const footerLines = [];
+  const verifyLine = resolveVerificationLine(item, batteryPct);
+  if (verifyLine) footerLines.push(verifyLine);
+  footerLines.push("画像のものが全てです（スタンド除く）。");
+  footerLines.push(
+    isJunkItem(item)
+      ? "※ジャンク品のため動作保証なし・現状渡しとなります。ご理解いただける方のみご購入ください。"
+      : "※中古品のため微細なスレ等はご容赦ください。完璧を求める方・神経質な方はご遠慮ください。",
+  );
+  sections.push(footerLines.join("\n"));
   return sections.join("\n\n");
 }
 
