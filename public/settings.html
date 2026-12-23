@@ -116,6 +116,32 @@
     </div>
   </div>
 
+  <div class="card" style="border-left:5px solid #d97706; background:#fffbeb">
+    <h3 style="margin-bottom:8px">Bảng quy tắc rút gọn tiêu đề Mercari (≤ 40 ký tự)</h3>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:14px">
+      Tự động dịch tiếng Anh sang tiếng Nhật và rút gọn tiêu đề khi bấm nút <b>📋 GET</b> trên Telegram (Mercari giới hạn 40 ký tự). Để trống cột "Thay bằng" nếu muốn xóa cụm từ đó.
+    </p>
+    <div id="titleRulesList" style="margin-bottom:12px">Đang tải quy tắc...</div>
+    <div class="row" style="gap:8px; flex-wrap:wrap; margin-bottom:14px">
+      <input id="newRuleFrom" placeholder="Cụm tiếng Anh / cần đổi (vd: Magic Keyboard for)" style="flex:1; min-width:180px" />
+      <input id="newRuleTo" placeholder="Thay bằng (để trống = xóa)" style="flex:1; min-width:160px" />
+      <button onclick="addTitleRule()" style="background:#f59e0b; color:white; padding:9px 14px">+ Thêm quy tắc</button>
+      <button onclick="saveTitleRules()" id="saveTitleRulesBtn" style="background:#0f766e; color:white; padding:9px 16px">💾 Lưu bảng quy tắc</button>
+      <button onclick="resetTitleRules()" style="background:#f3f4f6; color:#374151; padding:9px 12px">↺ Mặc định</button>
+    </div>
+    <div id="titleRulesMsg" style="font-size:13px; font-weight:600; margin-bottom:12px"></div>
+    <div style="padding-top:12px; border-top:1px solid #fde68a">
+      <div style="font-size:12px; font-weight:700; color:#92400e; margin-bottom:6px">Thử xem trước tiêu đề Mercari:</div>
+      <div class="row" style="gap:8px; flex-wrap:wrap">
+        <input id="previewTitleName" value="iPad mini (6th generation) Wi-Fi 64GB" placeholder="Tên sản phẩm tiếng Anh" style="flex:2; min-width:200px" />
+        <input id="previewTitleBat" value="BT83%" placeholder="Pin (vd: BT83%)" style="width:100px" />
+        <input id="previewTitleCond" value="美品です。" placeholder="Tình trạng" style="width:140px" />
+        <button onclick="previewMercariTitle()" style="background:#2563eb; color:white; padding:9px 14px">Xem thử</button>
+      </div>
+      <div id="previewTitleOut" style="margin-top:8px; font-size:13px; font-weight:600; color:#111827"></div>
+    </div>
+  </div>
+
   <div class="card" style="border-left:5px solid #2563eb; background:#f8faff">
     <h3 style="margin-bottom:12px">Telegram Bot</h3>
     <p style="font-size:13px; color:var(--muted); margin-bottom:16px">Kiểm tra kết nối và quyền của Bot Telegram (Gửi tin nhắn & Gửi file CSV).</p>
@@ -473,6 +499,132 @@ async function syncNotionMonth() {
   }
 }
 
+let titleRulesState = [];
+let titleRulesDefaults = [];
+
+function escapeHtmlAttr(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function renderTitleRules() {
+  const el = document.getElementById("titleRulesList");
+  if (!el) return;
+  if (!titleRulesState.length) {
+    el.innerHTML = `<div style="font-size:13px; color:var(--muted)">Chưa có quy tắc nào.</div>`;
+    return;
+  }
+  el.innerHTML = `
+    <div class="table-wrap" style="max-height:280px; overflow-y:auto">
+      <table cellpadding="8">
+        <thead>
+          <tr>
+            <th>Cụm từ gốc (EN / dài)</th>
+            <th>Thay bằng (JP / rút gọn)</th>
+            <th style="width:70px">Xoá</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${titleRulesState.map((r, i) => `
+            <tr>
+              <td><input value="${escapeHtmlAttr(r.from)}" oninput="titleRulesState[${i}].from = this.value" /></td>
+              <td><input value="${escapeHtmlAttr(r.to)}" placeholder="(xóa)" oninput="titleRulesState[${i}].to = this.value" /></td>
+              <td><button onclick="removeTitleRule(${i})" style="background:#fef2f2; color:#b91c1c; padding:5px 10px; font-size:12px">Xoá</button></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function loadTitleRules() {
+  try {
+    const r = await fetch("/api/admin/title-rules");
+    const j = await r.json();
+    if (!r.ok) return;
+    titleRulesState = Array.isArray(j.rules) ? j.rules : [];
+    titleRulesDefaults = Array.isArray(j.defaults) ? j.defaults : [];
+    renderTitleRules();
+    previewMercariTitle();
+  } catch {}
+}
+
+function addTitleRule() {
+  const fromEl = document.getElementById("newRuleFrom");
+  const toEl = document.getElementById("newRuleTo");
+  const from = fromEl.value.trim();
+  if (!from) { alert("Nhập cụm từ cần thay thế"); return; }
+  titleRulesState.unshift({ from, to: toEl.value.trim() });
+  fromEl.value = "";
+  toEl.value = "";
+  renderTitleRules();
+  previewMercariTitle();
+}
+
+function removeTitleRule(idx) {
+  titleRulesState.splice(idx, 1);
+  renderTitleRules();
+  previewMercariTitle();
+}
+
+function resetTitleRules() {
+  if (!confirm("Khôi phục bảng quy tắc rút gọn tiêu đề mặc định?")) return;
+  titleRulesState = titleRulesDefaults.map(r => ({ from: r.from, to: r.to }));
+  renderTitleRules();
+  previewMercariTitle();
+}
+
+async function saveTitleRules() {
+  const btn = document.getElementById("saveTitleRulesBtn");
+  const msg = document.getElementById("titleRulesMsg");
+  btn.disabled = true;
+  msg.textContent = "⏳ Đang lưu...";
+  msg.style.color = "var(--muted)";
+  try {
+    const r = await fetch("/api/admin/title-rules", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rules: titleRulesState }),
+    });
+    const j = await r.json();
+    if (r.ok && j.ok) {
+      titleRulesState = j.rules || [];
+      renderTitleRules();
+      msg.textContent = `✅ Đã lưu ${titleRulesState.length} quy tắc rút gọn tiêu đề!`;
+      msg.style.color = "#16a34a";
+      previewMercariTitle();
+    } else {
+      msg.textContent = "❌ " + (j.error || "Lưu thất bại");
+      msg.style.color = "#ef4444";
+    }
+  } catch {
+    msg.textContent = "❌ Lỗi kết nối server.";
+    msg.style.color = "#ef4444";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function previewMercariTitle() {
+  const out = document.getElementById("previewTitleOut");
+  if (!out) return;
+  const name = document.getElementById("previewTitleName")?.value || "";
+  const battery = document.getElementById("previewTitleBat")?.value || "";
+  const condition = document.getElementById("previewTitleCond")?.value || "";
+  try {
+    const r = await fetch("/api/admin/title-rules/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, battery, condition, rules: titleRulesState }),
+    });
+    const j = await r.json();
+    if (r.ok && j.ok) {
+      out.textContent = `👉 ${j.title}  (${j.length}/40 ký tự)`;
+      out.style.color = j.length <= 40 ? "#166534" : "#b91c1c";
+    }
+  } catch {}
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const now = new Date();
   const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -481,6 +633,7 @@ document.addEventListener("DOMContentLoaded", () => {
   loadCategories();
   loadShipFees();
   loadNotionSettings();
+  loadTitleRules();
   loadBongStats();
 });
 </script>

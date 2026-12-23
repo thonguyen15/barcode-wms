@@ -1,6 +1,7 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
+import { formatMercariListingText, loadTitleShortenRules } from "./listing_template.mjs";
 import { toggleCheckAndAutoMerge } from "./order_merge.mjs";
 import { syncOrderToNotion } from "./notion_sync.mjs";
 import { answerCallbackQuery, sendTelegramMessage, sendTelegramMessageResult, tgApi } from "./telegram.mjs";
@@ -17,6 +18,7 @@ export { syncTelegramButtons };
 
 const ITEM_CALLBACK_ACTIONS = new Set([
   "copy_item",
+  "get_listing",
   "meru",
   "posted",
   "edit_json_tg",
@@ -46,7 +48,7 @@ function isActionAllowed(env, action, userId) {
     .split(",")
     .map((id) => id.trim());
   if (userId === adminId) return true;
-  if (bongId && userId === bongId) return action === "posted";
+  if (bongId && userId === bongId) return action === "posted" || action === "get_listing";
   if (aaronId && userId === aaronId) return action === "request_delete_tg" || action === "return_done";
   if (authorizedUserIds.includes(userId)) return action !== "return_done";
   return false;
@@ -90,6 +92,19 @@ async function handleCopyItem(env, cb, itemId) {
     `Note: ${item.note || "-"}`;
   await sendTelegramMessage(env, `📋 <b>Thông tin sản phẩm (Chạm để copy):</b>\n\n<code>${escTg(textToCopy)}</code>`, cb.message.chat.id);
   await answerCallbackQuery(env, cb.id, "✅ Đã gửi thông tin copy!");
+}
+
+async function handleGetListing(env, cb, itemId) {
+  const { rows } = await getDb(env).execute({ sql: "SELECT * FROM items WHERE id = ?", args: [itemId] });
+  const item = rows[0];
+  if (!item) {
+    await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy sản phẩm", true);
+    return;
+  }
+  const titleRules = await loadTitleShortenRules(env);
+  const listingText = formatMercariListingText(item, titleRules);
+  await sendTelegramMessage(env, `<code>${escTg(listingText)}</code>`, cb.message.chat.id);
+  await answerCallbackQuery(env, cb.id, "✅ Đã tạo nội dung đăng bán!");
 }
 
 async function handleMeru(env, cb, itemId) {
@@ -187,6 +202,7 @@ export async function handleCallbackQuery(env, cb) {
     }
 
     if (action === "copy_item") return await handleCopyItem(env, cb, itemId);
+    if (action === "get_listing") return await handleGetListing(env, cb, itemId);
     if (action === "meru") return await handleMeru(env, cb, itemId);
     if (action === "posted") return await handlePosted(env, cb, itemId);
     if (action === "edit_json_tg") return await handleEditJsonTg(env, cb, itemId);

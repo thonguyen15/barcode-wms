@@ -2,6 +2,12 @@ import { Hono } from "hono";
 import { requireAuth, requireAdmin, requireSuperAdmin } from "../auth.mjs";
 import { batch, getDb } from "../db.mjs";
 import { detectCategory, loadCategories, nowISO, todayKey } from "../item_utils.mjs";
+import {
+  DEFAULT_TITLE_RULES,
+  formatMercariTitle,
+  loadTitleShortenRules,
+  saveTitleShortenRules,
+} from "../listing_template.mjs";
 import { loadShipFees, parseShipFees } from "../order_utils.mjs";
 import {
   buildNotionProperties,
@@ -171,6 +177,28 @@ adminRoutes.post("/admin/notion/create-database", requireAuth, requireSuperAdmin
   } catch (err) {
     return c.json({ error: err.message || "Tạo database Notion thất bại" }, 400);
   }
+});
+
+adminRoutes.get("/admin/title-rules", requireAuth, requireSuperAdmin, async (c) => {
+  const rules = await loadTitleShortenRules(c.env, { force: true });
+  return c.json({ ok: true, rules, defaults: DEFAULT_TITLE_RULES });
+});
+
+adminRoutes.put("/admin/title-rules", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const rules = await saveTitleShortenRules(c.env, Array.isArray(body.rules) ? body.rules : DEFAULT_TITLE_RULES);
+    return c.json({ ok: true, rules });
+  } catch (err) {
+    return c.json({ error: err.message || "Lưu quy tắc thất bại" }, 400);
+  }
+});
+
+adminRoutes.post("/admin/title-rules/preview", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const rules = Array.isArray(body.rules) ? body.rules : await loadTitleShortenRules(c.env);
+  const title = formatMercariTitle(body, rules);
+  return c.json({ ok: true, title, length: title.length });
 });
 
 adminRoutes.post("/admin/notion/sync-month", requireAuth, requireSuperAdmin, async (c) => {

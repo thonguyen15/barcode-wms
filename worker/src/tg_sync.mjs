@@ -1,5 +1,6 @@
 import { escapeTelegramHtml } from "./format_utils.mjs";
 import { getDb } from "./db.mjs";
+import { buildGetListingButton, loadTitleShortenRules } from "./listing_template.mjs";
 import { extractTrackingCode, findMatchedOrderByMvd, isMvdMatch, normalizeProductLink } from "./order_utils.mjs";
 import { tgFetch } from "./telegram.mjs";
 
@@ -49,11 +50,13 @@ export async function syncTelegramButtons(env, itemId) {
           : "";
     if (detailUrl) caption += `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`;
 
+    const titleRules = await loadTitleShortenRules(env);
     const replyMarkup = {
       inline_keyboard: [
         [
           { text: `${STATUS_DOT[item.status] || "⬜"} ${item.status}`, callback_data: "none" },
           { text: "↩️", callback_data: `request_return_tg:${item.id}` },
+          buildGetListingButton(item, titleRules),
         ],
         [
           { text: item.is_posted ? "🟢 Posted" : "🔴 Post", callback_data: `posted:${item.id}` },

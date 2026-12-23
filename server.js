@@ -836,9 +836,11 @@ app.post("/api/external/create", async (req, res) => {
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
     console.log(`[SHORTCUT] Caption: ${caption.substring(0, 200)}...`);
 
+    const { buildGetListingButton } = await import("./worker/src/listing_template.mjs");
     const firstRow = [
       { text: initialStatus === "WAIT" ? "⏳ WAIT" : "⬜ CREATED", callback_data: "none" },
-      { text: "↩️", callback_data: `request_return_tg:${newItem.id}` }
+      { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
+      buildGetListingButton({ ...fields, id: newItem.id })
     ];
 
     const replyMarkup = {
@@ -1868,7 +1870,7 @@ app.post("/api/telegram/webhook", async (req, res) => {
       }
       // 2. BONG: Chỉ được Post Meru
       else if (bongId && userId === bongId) {
-        allowed = (action === "posted");
+        allowed = (action === "posted" || action === "get_listing");
       }
       // 3. AARON: Chỉ được Yêu cầu xóa và Hoàn tất Return (Done)
       else if (aaronId && userId === aaronId) {
@@ -1899,7 +1901,7 @@ app.post("/api/telegram/webhook", async (req, res) => {
       }
 
       // Tự động resolve nếu item gốc đã sát nhập vào đơn hàng trên lịch
-      const itemCallbackActions = new Set(["copy_item", "meru", "posted", "edit_json_tg", "request_return_tg", "request_delete_tg"]);
+      const itemCallbackActions = new Set(["copy_item", "get_listing", "meru", "posted", "edit_json_tg", "request_return_tg", "request_delete_tg"]);
       if (itemCallbackActions.has(action) && itemId && !isNaN(Number(itemId))) {
         try {
           const { rows: curRows } = await db.execute({ sql: "SELECT id, is_deleted FROM items WHERE id = ?", args: [Number(itemId)] });
@@ -1937,6 +1939,21 @@ app.post("/api/telegram/webhook", async (req, res) => {
         } catch (err) {
           console.error("[SELF-HEALING] Error healing TG references:", err);
         }
+      }
+
+      if (action === "get_listing") {
+        const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ?", args: [itemId] });
+        const item = rows[0];
+        if (item) {
+          const { formatMercariListingText } = await import("./worker/src/listing_template.mjs");
+          const listingText = formatMercariListingText(item);
+          await sendTelegramMessage(`<code>${escTg(listingText)}</code>`, cb.message.chat.id);
+          await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ callback_query_id: cb.id, text: "✅ Đã tạo nội dung đăng bán!" })
+          });
+        }
+        return res.sendStatus(200);
       }
 
       if (action === "copy_item") {
@@ -4291,9 +4308,11 @@ async function syncTelegramButtons(itemId) {
           : "";
     if (detailUrl) caption += `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`;
 
+    const { buildGetListingButton } = await import("./worker/src/listing_template.mjs");
     const firstRow = [
       { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },
-      { text: "↩️", callback_data: `request_return_tg:${item.id}` }
+      { text: "↩️", callback_data: `request_return_tg:${item.id}` },
+      buildGetListingButton(item)
     ];
 
     const replyMarkup = {

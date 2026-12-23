@@ -13,6 +13,7 @@ import {
 } from "../order_utils.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { renderLabel } from "../label/index.mjs";
+import { buildGetListingButton, loadTitleShortenRules } from "../listing_template.mjs";
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
@@ -128,9 +129,11 @@ externalRoutes.post("/external/create", async (c) => {
 
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
 
+    const titleRules = await loadTitleShortenRules(c.env);
     const firstRow = [
       { text: initialStatus === "WAIT" ? "⏳ WAIT" : "⬜ CREATED", callback_data: "none" },
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
+      buildGetListingButton({ ...fields, id: newItem.id }, titleRules),
     ];
     const replyMarkup = {
       inline_keyboard: [
