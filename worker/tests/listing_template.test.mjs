@@ -23,7 +23,7 @@ test("formatMercariListingText includes activation lock + reset line for Apple d
       ].join("\n"),
       [
         "動作確認済・初期化済・アクティベーションロック解除済。",
-        "画像のものが全てです（スタンド除く）。",
+        "画像のものが全てです（スタンド除く）。即購入OK・丁寧に梱包し発送します。",
         "※中古品のため微細なスレ等はご容赦ください。完璧を求める方・神経質な方はご遠慮ください。",
       ].join("\n"),
     ].join("\n\n"),
@@ -147,4 +147,44 @@ test("formatMercariListingText marks Junk items with 【ジャンク】, omits �
   assert.equal(out.includes("美品"), false);
   assert.ok(out.includes("※ジャンク品のため動作保証なし・現状渡しとなります。"));
   assert.ok(out.length <= 256);
+});
+
+test("formatMercariListingText shortens AppleCare, adds アップルケア有り to title, and handles SIMフリー・残債なし", () => {
+  const careWatch = formatMercariListingText({
+    name: "Watch SE (3rd gen,GPS+Cell)Aluminum 40MM",
+    category: "apple_watch",
+    serial_clean: "DQY7Y4D20R",
+    condition: "美品です。一応写真参考お願い致します。",
+    battery: "BT100%",
+    coverage: "購入日：アップルケアサービスが有り(2027/06/13まで保証付きですのでなんかあった時も安心です。）",
+    note: "no",
+  });
+  const title = careWatch.split("\n")[0];
+  assert.ok(title.includes("アップルケア有り"));
+  assert.ok(title.length <= 40);
+  assert.ok(careWatch.includes("【保証】アップルケア有り（2027/06/13まで）"));
+  assert.ok(careWatch.length <= 256);
+
+  const simFreeIpad = formatMercariListingText({
+    name: "iPad (10th generation) Wifi + Cell 64GB",
+    category: "ipad",
+    serial_clean: "SN111",
+    condition: "美品です。",
+    battery: "BT100%",
+    coverage: "購入日：2026/04 (2027/04/01まで保証付きですのでなんかあった時も安心です。）",
+    note: "no",
+  });
+  assert.ok(simFreeIpad.includes("SIMフリー・残債なし。"));
+  assert.ok(simFreeIpad.includes("【購入日】2026/04（保証 2027/04/01まで）"));
+  assert.ok(simFreeIpad.length <= 256);
+
+  const restrictedIphone = formatMercariListingText({
+    name: "iPhone 15 128GB",
+    category: "iphone",
+    serial_clean: "SN222",
+    condition: "美品です。",
+    battery: "BT87%",
+    note: "network restriction",
+  });
+  assert.equal(restrictedIphone.includes("SIMフリー・残債なし"), false);
 });

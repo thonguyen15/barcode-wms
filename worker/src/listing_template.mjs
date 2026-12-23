@@ -109,9 +109,31 @@ function extractBatteryPercent(battery) {
 }
 
 const JUNK_PATTERN = /ジャンク|\bjunk\b|動作未確認|不具合|不良|電源が入らない|起動不可|画面割れ|液晶割れ|訳あり/i;
+const APPLE_CARE_PATTERN = /アップルケア|アップルサービス|apple\s*care/i;
+const NET_RESTRICT_NOTE_PATTERN = /network\s*restrict|利用制限|赤ロム|残債|[△▲×✕]/i;
 
 function isJunkItem(item) {
   return JUNK_PATTERN.test(String(item?.condition || "")) || JUNK_PATTERN.test(String(item?.name || ""));
+}
+
+function hasAppleCare(coverage) {
+  return APPLE_CARE_PATTERN.test(String(coverage || ""));
+}
+
+function formatCoverageLine(rawCoverage) {
+  const raw = String(rawCoverage || "").trim();
+  if (!raw || /^(?:none|no|1|-)$/i.test(raw) || /1978\/0?4/.test(raw)) return "";
+  const untilMatch = raw.match(/(20\d{2}\/\d{1,2}\/\d{1,2})\s*まで保証/);
+  if (hasAppleCare(raw)) {
+    return untilMatch ? `【保証】アップルケア有り（${untilMatch[1]}まで）` : "【保証】アップルケア有り";
+  }
+  const clean = raw.replace(/^購入日[：:]\s*/, "").trim();
+  const buyYm = clean.match(/^(20\d{2}\/\d{1,2})/);
+  if (buyYm && untilMatch) {
+    return `【購入日】${buyYm[1]}（保証 ${untilMatch[1]}まで）`;
+  }
+  const stripped = clean.replace(/[（(][^）)]*保証付きですので[^）)]*[）)]/g, "").trim();
+  return stripped ? `【購入日】${stripped}` : "";
 }
 
 function resolveConditionPrefix(item) {
@@ -160,10 +182,10 @@ function formatJapaneseProductName(rawName, rules = DEFAULT_TITLE_RULES) {
   return s;
 }
 
-function enforceMercariTitleLimit(prefix, body, batteryTag) {
+function enforceMercariTitleLimit(prefix, body, tailTag) {
   const compose = (b) => {
     const head = `${prefix}${b}`.trim();
-    return batteryTag ? `${head} ${batteryTag}`.trim() : head;
+    return tailTag ? `${head} ${tailTag}`.trim() : head;
   };
   let cur = body;
   if (compose(cur).length <= MERCARI_TITLE_MAX) return compose(cur);
@@ -173,7 +195,7 @@ function enforceMercariTitleLimit(prefix, body, batteryTag) {
   if (compose(cur).length <= MERCARI_TITLE_MAX) return compose(cur);
   cur = cur.replace(/\s+/g, "");
   if (compose(cur).length <= MERCARI_TITLE_MAX) return compose(cur);
-  const reserve = prefix.length + (batteryTag ? batteryTag.length + 1 : 0);
+  const reserve = prefix.length + (tailTag ? tailTag.length + 1 : 0);
   const maxBody = Math.max(1, MERCARI_TITLE_MAX - reserve);
   return compose(cur.slice(0, maxBody)).slice(0, MERCARI_TITLE_MAX);
 }
@@ -183,12 +205,24 @@ export function formatMercariTitle(item, rules = DEFAULT_TITLE_RULES) {
   const prefix = resolveConditionPrefix(item);
   const shortName = formatJapaneseProductName(item.name || item.package_id || "", rules);
   const batteryPct = extractBatteryPercent(item.battery);
-  const batteryTag = batteryPct ? `BT${batteryPct}` : "";
-  return enforceMercariTitleLimit(prefix, shortName, batteryTag);
+  const careTag = !isJunkItem(item) && hasAppleCare(item.coverage) ? "アップルケア有り" : "";
+  const tailTag = [careTag, batteryPct ? `BT${batteryPct}` : ""].filter(Boolean).join(" ");
+  return enforceMercariTitleLimit(prefix, shortName, tailTag);
 }
 
 const LOCKABLE_CATEGORIES = new Set(["macbook", "iphone", "ipad", "apple_watch"]);
 const BAND_CATEGORIES = new Set(["band", "apple_watch_band"]);
+
+function shouldAppendSimFreeLine(item) {
+  if (isJunkItem(item)) return false;
+  if (NET_RESTRICT_NOTE_PATTERN.test(String(item?.note || ""))) return false;
+  const cat = String(item?.category || "").trim().toLowerCase();
+  const name = String(item?.name || "");
+  if (/keyboard|pencil|folio|バンド|ループ|ブレスレット|ケース用/i.test(name)) return false;
+  if (cat === "iphone" || /\biphone\b|^ip\s+/i.test(name)) return true;
+  const isCellular = /\b(?:cellular|cell|cel)\b|セルラー/i.test(name);
+  return isCellular && (cat === "ipad" || /\bipad\b/i.test(name));
+}
 
 function resolveVerificationLine(item, batteryPct) {
   if (isJunkItem(item)) return "";
@@ -197,11 +231,12 @@ function resolveVerificationLine(item, batteryPct) {
   const looksBand = /バンド|ループ|ブレスレット|ケース用|\bband\b|\bloop\b/i.test(nameLower);
   const looksAccessory = /keyboard|pencil|folio|mouse|trackpad/i.test(nameLower);
   if (BAND_CATEGORIES.has(cat) || (!cat && looksBand && !batteryPct)) return "";
+  const simSuffix = shouldAppendSimFreeLine(item) ? "SIMフリー・残債なし。" : "";
   if (LOCKABLE_CATEGORIES.has(cat) && !looksAccessory && !looksBand) {
-    return "動作確認済・初期化済・アクティベーションロック解除済。";
+    return `動作確認済・初期化済・アクティベーションロック解除済。${simSuffix}`;
   }
   if (!cat && !looksAccessory && !looksBand && /\b(macbook|iphone|ipad|apple\s*watch|watch\s+(?:se|series|ultra))\b/i.test(nameLower)) {
-    return "動作確認済・初期化済・アクティベーションロック解除済。";
+    return `動作確認済・初期化済・アクティベーションロック解除済。${simSuffix}`;
   }
   return "動作確認済です。";
 }
@@ -222,24 +257,25 @@ export function formatMercariListingText(item, rules = DEFAULT_TITLE_RULES) {
   const serial = String(item.serial_clean || item.serial_raw || item.serial || "").trim();
   if (serial) specLines.push(`【シリアル】${serial}`);
   if (batteryPct) specLines.push(`【バッテリー】最大容量 ${batteryPct}`);
-  const rawCov = String(item.coverage || "").trim();
-  if (rawCov) {
-    const cleanCov = rawCov.replace(/^購入日[：:]\s*/, "").trim();
-    specLines.push(`【購入日】${cleanCov}`);
-  }
+  const covLine = formatCoverageLine(item.coverage);
+  if (covLine) specLines.push(covLine);
   if (specLines.length) sections.push(specLines.join("\n"));
 
   const footerLines = [];
   const verifyLine = resolveVerificationLine(item, batteryPct);
   if (verifyLine) footerLines.push(verifyLine);
-  footerLines.push("画像のものが全てです（スタンド除く）。");
+  footerLines.push("画像のものが全てです（スタンド除く）。即購入OK・丁寧に梱包し発送します。");
   footerLines.push(
     isJunkItem(item)
       ? "※ジャンク品のため動作保証なし・現状渡しとなります。ご理解いただける方のみご購入ください。"
       : "※中古品のため微細なスレ等はご容赦ください。完璧を求める方・神経質な方はご遠慮ください。",
   );
   sections.push(footerLines.join("\n"));
-  return sections.join("\n\n");
+  let out = sections.join("\n\n");
+  if (out.length > 256) {
+    out = out.replace("・丁寧に梱包し発送します", "").replace("完璧を求める方・", "");
+  }
+  return out;
 }
 
 /** Build a Telegram inline button that copies the listing text directly to clipboard (falls back to callback if > 256 chars). */
