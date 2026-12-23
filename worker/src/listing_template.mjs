@@ -6,30 +6,48 @@ const MERCARI_TITLE_MAX = 40;
 let rulesCache = null;
 
 export const DEFAULT_TITLE_RULES = [
+  { from: "Magic Keyboard Folio for", to: "Magic Keyboard Folio" },
   { from: "Magic Keyboards for", to: "Magic Keyboard" },
   { from: "Magic Keyboard for", to: "Magic Keyboard" },
   { from: "Smart Keyboard Folio for", to: "Smart Keyboard Folio" },
   { from: "Wi-Fi + Cellular", to: "セルラー" },
+  { from: "Wi-Fi + Cell", to: "セルラー" },
   { from: "Wifi + Cell", to: "セルラー" },
   { from: "Wi-Fi+Cell", to: "セルラー" },
+  { from: "Wi-Fi, Cellular", to: "セルラー" },
   { from: "Wi-Fi", to: "" },
+  { from: "Wifi", to: "" },
   { from: "GPS + Cellular", to: "GPS+セルラー" },
   { from: "GPS+Cell", to: "GPS+セルラー" },
+  { from: "Cellular", to: "セルラー" },
+  { from: "CELL", to: "セルラー" },
+  { from: "cel", to: "セルラー" },
   { from: "Aluminum", to: "" },
   { from: "Alum", to: "" },
-  { from: "Titanium", to: "チタニウム" },
+  { from: "アルミニウム", to: "" },
+  { from: "Titanium", to: "チタン" },
+  { from: "チタニウム", to: "チタン" },
+  { from: "ステンレススチール", to: "ステンレス" },
   { from: "Stainless Steel", to: "ステンレス" },
   { from: "Stainless", to: "ステンレス" },
+  { from: "ケース用", to: "" },
+  { from: "Charcoal Gray", to: "チャコールグレイ" },
   { from: "Space Gray", to: "スペースグレイ" },
   { from: "Space Grey", to: "スペースグレイ" },
   { from: "Space Black", to: "スペースブラック" },
   { from: "Jet Black", to: "ジェットブラック" },
+  { from: "Veiled Grey", to: "ベールドグレー" },
   { from: "Midnight", to: "ミッドナイト" },
   { from: "Starlight", to: "スターライト" },
   { from: "Silver", to: "シルバー" },
   { from: "Gold", to: "ゴールド" },
   { from: "Graphite", to: "グラファイト" },
   { from: "Natural", to: "ナチュラル" },
+  { from: "Denim", to: "デニム" },
+  { from: "Black", to: "ブラック" },
+  { from: "White", to: "ホワイト" },
+  { from: "Nike", to: "ナイキ" },
+  { from: "スポーツロップ", to: "スポーツループ" },
   { from: "Sport Band", to: "スポーツバンド" },
   { from: "Sport Loop", to: "スポーツループ" },
   { from: "Milanese Loop", to: "ミラネーゼループ" },
@@ -114,13 +132,21 @@ function applyCustomRules(text, rules) {
 function formatJapaneseProductName(rawName, rules = DEFAULT_TITLE_RULES) {
   let s = String(rawName || "").trim();
   if (!s) return "";
+  s = s.replace(/\bIPad\b/g, "iPad");
   s = s.replace(/\(\s*(\d+)(?:st|nd|rd|th)\s+(?:generation|gen)\s*\)/gi, "第$1世代 ");
   s = s.replace(/\(\s*(\d+)(?:st|nd|rd|th)\s+gen\s*,\s*([^)]+)\)/gi, "第$1世代 $2 ");
-  s = s.replace(/\(\s*(GPS\s*\+\s*Cell(?:ular)?|GPS)\s*\)/gi, " $1 ");
-  s = s.replace(/(\d+(?:\.\d+)?)\s*-?\s*inch/gi, "$1インチ");
-  s = s.replace(/^Watch\s+/i, "Apple Watch ");
+  s = s.replace(/\b(\d+)(?:st|nd|rd|th)\s+(?:generation|gen)\b/gi, "第$1世代");
+  s = s.replace(/\(\s*(GPS\s*\+\s*Cell(?:ular)?|GPS|Cellular|CELL)\s*\)/gi, " $1 ");
+  s = s.replace(/,\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})/gi, ", $1");
+  s = s.replace(/(\d+(?:\.\d+)?)\s*(?:-?\s*inch|")/gi, "$1インチ");
+  s = s.replace(/\bSize\s*(\d+)\b/gi, "サイズ$1");
+  s = s.replace(/^(?:Watch|Aw)\s+/i, "Apple Watch ");
+  s = s.replace(/^SE\s*(?=\(|第)/i, "Apple Watch SE ");
+  s = s.replace(/^Ip\s+/i, "iPhone ");
   s = applyCustomRules(s, rules);
+  s = s.replace(/ブラック\s+Unity/gi, "Black Unity");
   s = s.replace(/\b(\d{2})MM\b/g, "$1mm");
+  s = s.replace(/\s*,\s*(?![^()]*\))/g, " ");
   s = s.replace(/\(\s*\)/g, "");
   s = s.replace(/\s+/g, " ").trim();
   return s;

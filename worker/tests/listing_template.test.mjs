@@ -33,7 +33,7 @@ test("formatMercariListingText omits empty battery and coverage for accessories"
   assert.equal(
     out,
     [
-      "超美品42mmケース用ナチュラルミラネーゼループ",
+      "超美品42mmナチュラルミラネーゼループ",
       "美品です。一応写真参考お願い致します。",
       "2112224916",
       "画像に写っているものがすべてです（ご確認ください）\n撮影用のスタンドはつきません",
@@ -93,4 +93,16 @@ test("formatMercariTitle translates English specs to Japanese, applies custom ru
   });
   assert.ok(veryLongTitle.length <= 40);
   assert.ok(veryLongTitle.endsWith("BT98%"));
+
+  assert.equal(
+    formatMercariTitle({ name: 'Magic Keyboard for iPad Air 11" Black', condition: "美品です。" }),
+    "超美品Magic Keyboard iPad Air 11インチ ブラック",
+  );
+  assert.equal(
+    formatMercariTitle({ name: "iPad Pro, 11-inch, 3rd Gen, Wi-Fi 256GB", condition: "美品です。", battery: "BT85%" }),
+    "超美品iPad Pro 11インチ 第3世代 256GB BT85%",
+  );
+  assert.ok(
+    formatMercariTitle({ name: "46mmケース用Black Unityスポーツループ", condition: "美品です。" }).includes("Black Unity"),
+  );
 });
