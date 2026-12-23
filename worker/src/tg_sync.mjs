@@ -15,16 +15,19 @@ const STATUS_DOT = {
 };
 
 /** Re-render the Telegram photo caption and inline buttons of an item; never throws. */
-export async function syncTelegramButtons(env, itemId) {
-  if (!env?.TELEGRAM_BOT_TOKEN) return;
+export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, titleRules = null } = {}) {
+  if (!env?.TELEGRAM_BOT_TOKEN) return false;
   try {
     const db = getDb(env);
-    const { rows } = await db.execute({
-      sql: "SELECT * FROM items WHERE id = ?",
-      args: [itemId],
-    });
-    const item = rows[0];
-    if (!item || !item.tg_chat_id || !item.tg_msg_id) return;
+    let item = prefetchedItem;
+    if (!item) {
+      const { rows } = await db.execute({
+        sql: "SELECT * FROM items WHERE id = ?",
+        args: [itemId],
+      });
+      item = rows[0];
+    }
+    if (!item || !item.tg_chat_id || !item.tg_msg_id) return false;
 
     const mvdCode = extractTrackingCode(item.mvd || "");
     const captionData = {
@@ -50,13 +53,13 @@ export async function syncTelegramButtons(env, itemId) {
           : "";
     if (detailUrl) caption += `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`;
 
-    const titleRules = await loadTitleShortenRules(env);
+    const resolvedRules = titleRules || (await loadTitleShortenRules(env));
     const replyMarkup = {
       inline_keyboard: [
         [
           { text: `${STATUS_DOT[item.status] || "⬜"} ${item.status}`, callback_data: "none" },
           { text: "↩️", callback_data: `request_return_tg:${item.id}` },
-          buildGetListingButton(item, titleRules),
+          buildGetListingButton(item, resolvedRules),
         ],
         [
           { text: item.is_posted ? "🟢 Posted" : "🔴 Post", callback_data: `posted:${item.id}` },
@@ -66,7 +69,7 @@ export async function syncTelegramButtons(env, itemId) {
       ],
     };
 
-    await tgFetch(env, `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/editMessageCaption`, {
+    const res = await tgFetch(env, `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/editMessageCaption`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -77,8 +80,10 @@ export async function syncTelegramButtons(env, itemId) {
         reply_markup: replyMarkup,
       }),
     });
+    return Boolean(res?.ok);
   } catch (err) {
     console.error("syncTelegramButtons error:", err);
+    return false;
   }
 }
 
@@ -230,4 +235,27 @@ export async function resyncWarehouseItemsByMvd(env, mvd) {
     console.error("resyncWarehouseItemsByMvd error:", err);
     return 0;
   }
+}
+
+/** Refresh Telegram captions and GET buttons for all active items in subrequest-safe batches. */
+export async function syncAllTelegramCardsBatch(env, { offset = 0, limit = 15 } = {}) {
+  const db = getDb(env);
+  const { rows } = await db.execute(
+    "SELECT * FROM items WHERE is_deleted = 0 AND tg_chat_id IS NOT NULL AND TRIM(tg_chat_id) != '' AND tg_msg_id IS NOT NULL AND TRIM(tg_msg_id) != '' ORDER BY id DESC",
+  );
+  const batchRows = rows.slice(offset, offset + limit);
+  const titleRules = await loadTitleShortenRules(env, { force: offset === 0 });
+  let updated = 0;
+  for (const item of batchRows) {
+    const ok = await syncTelegramButtons(env, item.id, { prefetchedItem: item, titleRules });
+    if (ok) updated += 1;
+  }
+  const nextOffset = offset + batchRows.length;
+  return {
+    total: rows.length,
+    processed: nextOffset,
+    updated,
+    next_offset: nextOffset,
+    has_more: nextOffset < rows.length,
+  };
 }

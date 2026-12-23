@@ -18,7 +18,7 @@ import {
   syncMonthOrdersToNotion,
 } from "../notion_sync.mjs";
 import { sendTelegramMessage } from "../telegram.mjs";
-import { sendTelegramDocument } from "../tg_sync.mjs";
+import { sendTelegramDocument, syncAllTelegramCardsBatch } from "../tg_sync.mjs";
 
 const CHUNK_SIZE = 40;
 
@@ -199,6 +199,18 @@ adminRoutes.post("/admin/title-rules/preview", requireAuth, requireSuperAdmin, a
   const rules = Array.isArray(body.rules) ? body.rules : await loadTitleShortenRules(c.env);
   const title = formatMercariTitle(body, rules);
   return c.json({ ok: true, title, length: title.length });
+});
+
+adminRoutes.post("/admin/title-rules/sync-telegram", requireAuth, requireSuperAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const offset = Math.max(0, Number(body.offset || 0));
+  const limit = Math.min(15, Math.max(1, Number(body.limit || 15)));
+  try {
+    const stats = await syncAllTelegramCardsBatch(c.env, { offset, limit });
+    return c.json({ ok: true, ...stats });
+  } catch (err) {
+    return c.json({ error: err.message || "Cập nhật Telegram thất bại" }, 500);
+  }
 });
 
 adminRoutes.post("/admin/notion/sync-month", requireAuth, requireSuperAdmin, async (c) => {

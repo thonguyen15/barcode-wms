@@ -127,6 +127,7 @@
       <input id="newRuleTo" placeholder="Thay bằng (để trống = xóa)" style="flex:1; min-width:160px" />
       <button onclick="addTitleRule()" style="background:#f59e0b; color:white; padding:9px 14px">+ Thêm quy tắc</button>
       <button onclick="saveTitleRules()" id="saveTitleRulesBtn" style="background:#0f766e; color:white; padding:9px 16px">💾 Lưu bảng quy tắc</button>
+      <button onclick="syncAllTelegramGetButtons()" id="syncTgGetBtn" style="background:#2563eb; color:white; padding:9px 14px">🔄 Cập nhật nút GET toàn bộ Telegram</button>
       <button onclick="resetTitleRules()" style="background:#f3f4f6; color:#374151; padding:9px 12px">↺ Mặc định</button>
     </div>
     <div id="titleRulesMsg" style="font-size:13px; font-weight:600; margin-bottom:12px"></div>
@@ -597,6 +598,45 @@ async function saveTitleRules() {
       msg.textContent = "❌ " + (j.error || "Lưu thất bại");
       msg.style.color = "#ef4444";
     }
+  } catch {
+    msg.textContent = "❌ Lỗi kết nối server.";
+    msg.style.color = "#ef4444";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function syncAllTelegramGetButtons() {
+  if (!confirm("Cập nhật lại nút 📋 GET (và nội dung copy mới nhất) cho toàn bộ item hiện có trên Telegram?")) return;
+  const btn = document.getElementById("syncTgGetBtn");
+  const msg = document.getElementById("titleRulesMsg");
+  btn.disabled = true;
+  msg.textContent = "⏳ Đang cập nhật nút 📋 GET lên Telegram...";
+  msg.style.color = "var(--muted)";
+  try {
+    let offset = 0;
+    let total = 0;
+    let updated = 0;
+    while (true) {
+      const r = await fetch("/api/admin/title-rules/sync-telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offset, limit: 15 }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) {
+        msg.textContent = "❌ " + (j.error || "Cập nhật Telegram thất bại");
+        msg.style.color = "#ef4444";
+        return;
+      }
+      total = j.total || total;
+      updated += j.updated || 0;
+      if (!j.has_more || !j.next_offset || j.next_offset <= offset) break;
+      offset = j.next_offset;
+      msg.textContent = `⏳ Đang cập nhật nút 📋 GET: ${Math.min(offset, total)}/${total} item (thành công ${updated})...`;
+    }
+    msg.textContent = `✅ Đã cập nhật nút 📋 GET cho ${updated}/${total} item trên Telegram!`;
+    msg.style.color = "#16a34a";
   } catch {
     msg.textContent = "❌ Lỗi kết nối server.";
     msg.style.color = "#ef4444";
