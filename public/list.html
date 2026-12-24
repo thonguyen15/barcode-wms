@@ -452,13 +452,12 @@
           } else {
             diff = Math.ceil((new Date() - new Date(r.created_at)) / (86400000));
           }
-          const isStale = (r.status === 'CREATED') && diff > 15;
           const timeStr = isShippedOrReturn 
             ? (r.updated_at ? r.updated_at.substring(0, 10) : "-")
             : fmtTime(r.updated_at);
 
           return `
-                <tr style="${isStale ? 'background:#fff1f2' : ''}">
+                <tr>
                   ${isShippedOrReturn ? `
                     <td style="font-size:12px; color:var(--muted); font-weight:600">${timeStr}</td>
                     <td style="font-weight:600"><a href="/item.html?id=${r.id}">${esc(r.package_id)}</a></td>
@@ -478,7 +477,7 @@
                   </td>
                   <td class="hide-mobile" style="color:var(--muted); font-family:monospace; font-size:13px">${esc(r.serial_clean || "-")}</td>
                   <td class="hide-mobile"><span class="pill" style="background:${r.inventory_status === 'IN_STOCK' ? '#dbeafe' : '#f1f5f9'}">${esc(r.inventory_status)}</span></td>
-                  <td class="hide-mobile">${diff} ngày ${isStale ? '⚠️' : ''}</td>
+                  <td class="hide-mobile">${diff} ngày</td>
                   <td>${statusPill(r.status)}</td>
                   ${!isShippedOrReturn ? `<td style="font-size:12px; color:var(--muted)">${timeStr}</td>` : ""}
                 </tr>

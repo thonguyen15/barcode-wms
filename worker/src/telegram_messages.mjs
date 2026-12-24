@@ -1,6 +1,7 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { formatTokyoHHMM, getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
+import { syncOrderToNotion } from "./notion_sync.mjs";
 import { sendTelegramMessage, sendTelegramMessageResult, tgApi } from "./telegram.mjs";
 import { ephemeralMessage, syncTelegramButtons } from "./telegram_callbacks.mjs";
 import { resyncWarehouseItemMvdMatch } from "./tg_sync.mjs";
@@ -156,6 +157,7 @@ async function applyItemEdit(env, ctx, item, obj, chatId, msg, helperMsgId) {
         await resyncWarehouseItemMvdMatch(env, item.id, actor);
       }
       await syncTelegramButtons(env, item.id);
+      ctx.waitUntil(syncOrderToNotion(env, item.id));
     }
 
     await tgApi(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id }).catch((e) =>

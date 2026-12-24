@@ -3,8 +3,9 @@ import { requireAuth, requireAdmin } from "../auth.mjs";
 import { batch, getDb } from "../db.mjs";
 import { escapeTelegramHtml, formatTokyoTime } from "../format_utils.mjs";
 import { nowISO } from "../item_utils.mjs";
-import { sendTelegramMessage } from "../telegram.mjs";
-import { deleteTelegramMessage, sendTelegramButtonsMessage } from "../tg_sync.mjs";
+import { syncOrderToNotion } from "../notion_sync.mjs";
+import { sendTelegramMessage, sendTelegramMessageResult } from "../telegram.mjs";
+import { deleteTelegramMessage, resyncWarehouseItemsByMvd, sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
 import { getItem, pendingRequest } from "./items.mjs";
 
 export const deleteFlowRoutes = new Hono();
@@ -66,26 +67,33 @@ deleteFlowRoutes.post("/items/:id/request-return", requireAuth, requireAdmin, as
   }
 
   const t = nowISO();
+  const user = c.get("user");
   const updateStatus = {
     sql: "UPDATE items SET status = 'REQUEST_RETURN', updated_at = ? WHERE id = ?",
     args: [t, id],
   };
+  const statusLog = {
+    sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?,?,?,?,?)",
+    args: [id, item.status, "REQUEST_RETURN", user, t],
+  };
   const insert = {
     sql: "INSERT INTO delete_requests (item_id, requested_by, status, created_at) VALUES (?, ?, 'PENDING', ?)",
-    args: [id, c.get("user"), t],
+    args: [id, user, t],
   };
   const select = {
     sql: "SELECT id FROM delete_requests WHERE item_id = ? AND status = 'PENDING' ORDER BY id DESC LIMIT 1",
     args: [id],
   };
-  const [insertResult, selectResult] = await batch(c.env, [updateStatus, insert, select]);
+  const [, , insertResult, selectResult] = await batch(c.env, [updateStatus, statusLog, insert, select]);
   const reqId = insertResult.meta?.last_row_id ?? selectResult.rows[0].id;
 
+  c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));
+  c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
+
   if (c.env.TELEGRAM_BOT_TOKEN && c.env.RETURN_GROUP_CHAT_ID) {
-    const user = c.get("user");
     const buttons = [
-      { text: "✅ Duyệt xóa", callback_data: `approve_delete:${reqId}` },
-      { text: "❌ Từ chối", callback_data: `reject_delete:${reqId}` },
+      { text: "✅ Done", callback_data: `return_done:${reqId}` },
+      { text: "📍 REQUEST_RETURN", callback_data: "none" },
     ];
     if (item.tg_chat_id && item.tg_msg_id) {
       const cleanChatId = String(item.tg_chat_id).replace("-100", "");
@@ -104,25 +112,31 @@ deleteFlowRoutes.post("/items/:id/request-return", requireAuth, requireAdmin, as
       `⏰ Thời gian: ${formatTokyoTime(t)}`;
 
     const result = await sendTelegramButtonsMessage(c.env, c.env.RETURN_GROUP_CHAT_ID, msg, buttons);
-    if (result) {
-      c.executionCtx.waitUntil(
-        batch(c.env, [
-          {
-            sql: "UPDATE delete_requests SET tg_chat_id = ?, tg_msg_id = ? WHERE id = ?",
-            args: [String(result.chat.id), String(result.message_id), reqId],
-          },
-        ]),
-      );
-    }
-
     const taskChatId = c.env.TASK_GROUP_CHAT_ID || c.env.RETURN_GROUP_CHAT_ID;
     const taskMsg =
       `📝 <b>TASK: KIỂM TRA HÀNG RETURN</b>\n\n` +
       `📦 ID: <code>${item.package_id}</code>\n` +
       `🏷️ Tên: <b>${escapeTelegramHtml(item.name)}</b>\n` +
       `🔢 Serial: <code>${item.serial_clean || "-"}</code>\n` +
-      `👤 Người yêu cầu: ${escapeTelegramHtml(user)}`;
-    c.executionCtx.waitUntil(sendTelegramButtonsMessage(c.env, taskChatId, taskMsg, []));
+      `👤 Người yêu cầu: ${escapeTelegramHtml(user)}` +
+      (c.env.TELEGRAM_AARON ? `\n🔔 Tag: <a href="tg://user?id=${c.env.TELEGRAM_AARON}">@AARON</a>` : "");
+    const taskResult = await sendTelegramMessageResult(c.env, taskMsg, taskChatId);
+    if (result || taskResult) {
+      c.executionCtx.waitUntil(
+        batch(c.env, [
+          {
+            sql: "UPDATE delete_requests SET tg_chat_id = ?, tg_msg_id = ?, task_chat_id = ?, task_msg_id = ? WHERE id = ?",
+            args: [
+              result ? String(result.chat.id) : null,
+              result ? String(result.message_id) : null,
+              taskResult ? String(taskResult.chat.id) : null,
+              taskResult ? String(taskResult.message_id) : null,
+              reqId,
+            ],
+          },
+        ]),
+      );
+    }
   }
   return c.json({ ok: true });
 });
@@ -130,7 +144,7 @@ deleteFlowRoutes.post("/items/:id/request-return", requireAuth, requireAdmin, as
 deleteFlowRoutes.post("/items/:id/delete", requireAuth, requireAdmin, async (c) => {
   const id = c.req.param("id");
   const { rows } = await getDb(c.env).execute({
-    sql: "SELECT id, package_id, name, tg_chat_id, tg_msg_id, post_task_msg_id FROM items WHERE id=?",
+    sql: "SELECT id, package_id, name, mvd, is_order, tg_chat_id, tg_msg_id, post_task_msg_id FROM items WHERE id=?",
     args: [id],
   });
   const item = rows[0];
@@ -141,6 +155,10 @@ deleteFlowRoutes.post("/items/:id/delete", requireAuth, requireAdmin, async (c) 
     sql: `UPDATE items SET is_deleted=1, status='DELETED', deleted_at=?, deleted_by=?, updated_at=? WHERE id=?`,
     args: [t, c.get("user"), t, id],
   });
+  c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
+  if (Number(item.is_order || 0) === 1 && item.mvd) {
+    c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, item.mvd));
+  }
 
   const msg =
     `🔔 <b>HỆ THỐNG: ĐÃ XÓA SẢN PHẨM (TỪ WEB)</b>\n\n` +

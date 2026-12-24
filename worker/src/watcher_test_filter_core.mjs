@@ -210,23 +210,37 @@ export function evaluateItemAgainstConfig({
     checks.push({ step: "Pin tối thiểu", ok: true, detail: "Đang tắt (0%)" });
   }
 
+  const includeKeywords = splitCsv(watchFilter.include);
+  const globalExcludeKeywords = splitCsv(settings.global_exclude_keywords || "");
+  const excludeKeywords = [...new Set([...splitCsv(watchFilter.exclude), ...globalExcludeKeywords])];
+  if (excludeKeywords.length) {
+    const ex = matchesDescriptionFilter({
+      name: item.name,
+      description: fullDesc,
+      excludeKeywords,
+      aliasesText,
+      defectsText,
+      titleAbbreviations,
+    });
+    if (!ex.matched) {
+      passed = false;
+      checks.push({ step: "Từ khóa chặn (Exclude)", ok: false, detail: `Bị chặn: ${ex.reason}` });
+    }
+  }
+
   if (conflict) {
     checks.push({
       step: "Đồng nhất thông tin",
       ok: true,
-      detail: `⚠️ ${conflict.detail} → tự động cho qua lọc từ khóa & bảng giá`,
+      detail: `⚠️ ${conflict.detail} → cho qua lọc include & bảng giá (vẫn giữ lọc từ khóa chặn)`,
     });
   } else {
-    const includeKeywords = splitCsv(watchFilter.include);
-    const globalExcludeKeywords = splitCsv(settings.global_exclude_keywords || "");
-    const excludeKeywords = [...new Set([...splitCsv(watchFilter.exclude), ...globalExcludeKeywords])];
     if (includeKeywords.length || excludeKeywords.length) {
       const wf = matchesDescriptionFilter({
         name: item.name,
         description: fullDesc,
         price: item.price,
         includeKeywords,
-        excludeKeywords,
         aliasesText,
         defectsText,
         titleAbbreviations,

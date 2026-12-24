@@ -10,7 +10,16 @@ import {
 import { tgApiNoRetry } from "./telegram.mjs";
 
 const DEFAULT_DELIVERY_GROUP_ID = "7818712996";
-const MAX_ORDERS_PER_RUN = 15;
+const MAX_ORDERS_PER_RUN = 8;
+
+const TRACKING_COLUMNS = [
+  ["notified_delivered_at", "TEXT"],
+  ["tracking_carrier", "TEXT"],
+  ["tracking_status", "TEXT"],
+  ["tracking_updated_at", "TEXT"],
+  ["tracking_checked_at", "TEXT"],
+  ["tracking_notified_status", "TEXT"],
+];
 
 export {
   checkTrackingStatus,
@@ -24,18 +33,19 @@ export {
   shouldNotifyShippingStage,
 } from "./shipment_parsers.mjs";
 
-/** Ensure tracking columns exist on the items table. */
+/** Ensure tracking columns exist on the items table using 1 PRAGMA check when already migrated. */
 export async function ensureTrackingColumns(db) {
-  for (const col of [
-    "notified_delivered_at TEXT",
-    "tracking_carrier TEXT",
-    "tracking_status TEXT",
-    "tracking_updated_at TEXT",
-    "tracking_checked_at TEXT",
-    "tracking_notified_status TEXT",
-  ]) {
+  let existing = null;
+  try {
+    const { rows } = await db.execute("PRAGMA table_info(items)");
+    if (Array.isArray(rows) && rows.length) {
+      existing = new Set(rows.map((r) => String(r.name || "").toLowerCase()));
+    }
+  } catch {}
+  for (const [name, type] of TRACKING_COLUMNS) {
+    if (existing && existing.has(name)) continue;
     try {
-      await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
+      await db.execute(`ALTER TABLE items ADD COLUMN ${name} ${type}`);
     } catch {}
   }
 }
@@ -77,18 +87,27 @@ export async function checkDeliveredShipments(
   let checked = 0;
   let changedCount = 0;
   let deliveredCount = 0;
+  let budgetExhausted = false;
   const updates = [];
   const checkedAt = new Date(nowMs).toISOString();
+  const budgetedFetch = async (...args) => {
+    if (!hasBudget()) {
+      budgetExhausted = true;
+      throw new Error("subrequest_budget_exhausted");
+    }
+    return fetchImpl(...args);
+  };
 
   for (const [mvd, group] of byMvd.entries()) {
-    if (!hasBudget()) break;
-    checked += 1;
+    if (budgetExhausted) break;
     let status;
     try {
-      status = await checkTrackingStatus(mvd, { fetchImpl });
+      status = await checkTrackingStatus(mvd, { fetchImpl: budgetedFetch });
     } catch {
       status = null;
     }
+    if (budgetExhausted) break;
+    checked += 1;
     for (const order of group) {
       updates.push({
         sql: "UPDATE items SET tracking_checked_at = ? WHERE id = ?",
@@ -135,6 +154,7 @@ export async function checkDeliveredShipments(
     ];
     if (group[0].link) lines.push(`🔗 ${escTg(group[0].link)}`);
 
+    if (!hasBudget()) break;
     const res = await sendTelegram(env, "sendMessage", {
       chat_id: chatId,
       text: lines.join("\n"),

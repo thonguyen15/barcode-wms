@@ -314,12 +314,8 @@
       } else {
         diffDays = Math.ceil(Math.abs(new Date() - new Date(it.created_at)) / 86400000);
       }
-      const isStale = diffDays > 15 && (it.status === 'CREATED');
-
       document.getElementById("box").innerHTML = `
     <div class="card" style="margin-top:0">
-      ${isStale ? `<div style="background:#fee2e2; color:#b91c1c; padding:12px; border-radius:12px; margin-bottom:16px; font-weight:700; font-size:14px">⚠️ Hàng đã lưu kho ${diffDays} ngày (Quá hạn)</div>` : ""}
-      
       <div class="row" style="margin-bottom:20px">
         ${isStaff ? `
           ${it.status === 'CREATED' ? `<button onclick="setStatus('SOLD')" style="background:#f3e8ff; color:#6b21a8">💰 Đánh dấu Đã Bán (Sold)</button>` : ''}
@@ -413,7 +409,7 @@
             content = changes.is_posted ? "Đã đánh dấu <b>Đăng bán</b>" : "Đã <b>Hủy đăng bán</b>";
           } else {
             icon = "✏️";
-            content = `Sửa thông tin: ` + JSON.stringify(changes);
+            content = `Sửa thông tin: ` + esc(JSON.stringify(changes));
           }
         }
         else if (h.type === "created") { icon = "🆕"; content = `Sản phẩm được tạo mới`; }

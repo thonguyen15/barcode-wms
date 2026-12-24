@@ -1,9 +1,10 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg, formatTokyoTime as fmtTimeLocal } from "./format_utils.mjs";
 import { getTgActorName, nowISO, resolveAdminId } from "./items_common.mjs";
-
+import { syncOrderToNotion } from "./notion_sync.mjs";
 import { answerCallbackQuery, sendTelegramMessage, tgApi } from "./telegram.mjs";
 import { syncTelegramButtons } from "./telegram_callbacks.mjs";
+import { resyncWarehouseItemsByMvd } from "./tg_sync.mjs";
 
 export async function handleRequestReturnTg(env, cb, itemId2) {
   const userId = String(cb.from.id);
@@ -96,6 +97,8 @@ export async function handleRequestReturnTg(env, cb, itemId2) {
     console.error("Telegram request return failed:", err);
   }
 
+  await syncTelegramButtons(env, itemId2);
+  await syncOrderToNotion(env, itemId2);
   await answerCallbackQuery(env, cb.id, "✅ Đã gửi yêu cầu Return tới admin!", true);
 }
 
@@ -208,12 +211,13 @@ export async function handleReturnDone(env, cb, reqId) {
   });
 
   await syncTelegramButtons(env, item.id);
+  await syncOrderToNotion(env, item.id);
   await answerCallbackQuery(env, cb.id, "✅ Đã xác nhận hoàn tất Return!");
 }
 
 export async function handleApproveDelete(env, cb, reqId) {
   const { rows: reqRows } = await getDb(env).execute({
-    sql: "SELECT dr.*, i.package_id, i.name, i.tg_chat_id as item_tg_chat, i.tg_msg_id as item_tg_msg FROM delete_requests dr JOIN items i ON dr.item_id = i.id WHERE dr.id = ?",
+    sql: "SELECT dr.*, i.package_id, i.name, i.mvd, i.is_order, i.tg_chat_id as item_tg_chat, i.tg_msg_id as item_tg_msg FROM delete_requests dr JOIN items i ON dr.item_id = i.id WHERE dr.id = ?",
     args: [reqId],
   });
   const reqData = reqRows[0];
@@ -235,6 +239,10 @@ export async function handleApproveDelete(env, cb, reqId) {
     },
     { sql: "UPDATE delete_requests SET status='APPROVED', resolved_at=? WHERE id=?", args: [t, reqId] },
   ]);
+  await syncOrderToNotion(env, reqData.item_id);
+  if (Number(reqData.is_order || 0) === 1 && reqData.mvd) {
+    await resyncWarehouseItemsByMvd(env, reqData.mvd);
+  }
 
   const notifyMsg =
     `🔔 <b>HỆ THỐNG: ĐÃ XÓA SẢN PHẨM</b>\n\n` +

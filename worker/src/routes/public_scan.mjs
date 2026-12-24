@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { nowISO } from "../item_utils.mjs";
+import { syncOrderToNotion } from "../notion_sync.mjs";
 import { resyncWarehouseItemMvdMatch, syncTelegramButtons } from "../tg_sync.mjs";
 
 const PUBLIC_FIELDS = ["name", "serial_raw", "serial_clean", "condition", "mvd", "note", "battery", "coverage"];
@@ -98,6 +99,7 @@ publicRoutes.post("/public/item", async (c) => {
         await resyncWarehouseItemMvdMatch(c.env, item.id, actor);
       }
       await syncTelegramButtons(c.env, item.id);
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, item.id));
     }
     return c.json({ ok: true });
   } catch (err) {

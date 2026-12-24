@@ -136,16 +136,29 @@ export function createAlertDispatcher({
         return { filtered: true, reason: batCheck.reason };
       }
     }
+    if (excludeKeywords.length > 0) {
+      const exclCheck = matchesDescriptionFilter({
+        name: item.name,
+        description: fullDesc,
+        excludeKeywords,
+        aliasesText,
+        defectsText,
+        titleAbbreviations,
+      });
+      if (!exclCheck.matched) {
+        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: exclCheck.reason });
+        return { filtered: true, reason: exclCheck.reason };
+      }
+    }
     if (conflict) {
       log({ level: "info", msg: "alert_conflict_bypass", watchId, itemId: item.id, reason: conflict.reason });
     } else {
-      if (includeKeywords.length > 0 || excludeKeywords.length > 0) {
+      if (includeKeywords.length > 0) {
         const check = matchesDescriptionFilter({
           name: item.name,
           description: fullDesc,
           price: item.price,
           includeKeywords,
-          excludeKeywords,
           aliasesText,
           defectsText,
           titleAbbreviations,

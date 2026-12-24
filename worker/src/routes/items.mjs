@@ -264,6 +264,18 @@ itemRoutes.post("/items/batch-posted", requireAuth, async (c) => {
       await batch(c.env, updates.slice(i, i + CHUNK_SIZE));
     }
 
+    const syncIds = [...updatedIds].slice(0, 15);
+    if (syncIds.length) {
+      c.executionCtx.waitUntil(
+        (async () => {
+          for (const itemId of syncIds) {
+            await syncTelegramButtons(c.env, itemId);
+            await syncOrderToNotion(c.env, itemId);
+          }
+        })(),
+      );
+    }
+
     return c.json({ ok: true, count: totalUpdated, notFound, alreadyPosted });
   } catch (err) {
     return c.json({ error: err.message }, 500);
@@ -310,6 +322,7 @@ itemRoutes.post("/items/:id", requireAuth, async (c) => {
       await resyncWarehouseItemMvdMatch(c.env, id, c.get("user") || "web");
     }
     await syncTelegramButtons(c.env, id);
+    c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
   }
   return c.json({ ok: true });
 });

@@ -71,7 +71,19 @@ export function createPoller({
     const s = getState(watch);
     requestTimes.push(ts);
     const runAtIso = new Date(ts).toISOString();
-    const condition = JSON.parse(watch.paramsJson);
+    let condition;
+    try {
+      condition = JSON.parse(watch.paramsJson);
+    } catch (err) {
+      s.pausedUntil = ts + BACKOFF_CAP_MS;
+      await store.updateWatchRun(watch.id, {
+        intervalSec: Math.round(s.intervalMs / 1000),
+        lastRunAt: runAtIso,
+        lastError: `Invalid paramsJson: ${String(err.message).slice(0, 160)}`,
+      });
+      log({ level: "error", msg: "invalid_watch_params", watchId: watch.id, err: err.message });
+      return;
+    }
     let result;
     try {
       result = await searchMercari(condition);

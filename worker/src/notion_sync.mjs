@@ -148,23 +148,58 @@ async function upsertNotionPage(cfg, properties, targetPageId, { fetchImpl = fet
   return { ok: true, action: "created", pageId: String(created.data.id || "") };
 }
 
-async function prefetchUrlPageMap(token, databaseId, schema, { fetchImpl = fetch } = {}) {
+function nextMonthFirstDay(ym) {
+  const m = String(ym || "").match(/^(\d{4})-(\d{2})$/);
+  if (!m) return "";
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  return mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, "0")}-01`;
+}
+
+async function prefetchUrlPageMap(token, databaseId, schema, { month = "", maxPages = 5, fetchImpl = fetch } = {}) {
   const urlProp = findNotionProperty(schema?.properties, ["url", "link", "linksp"], ["url", "rich_text"]);
   const map = new Map();
   if (!urlProp) return map;
-  const res = await notionRequest(token, `/databases/${encodeURIComponent(databaseId)}/query`, {
-    method: "POST",
-    body: { page_size: 100 },
-    fetchImpl,
-  });
-  if (!res.ok) return map;
-  for (const page of res.data?.results || []) {
-    const p = page.properties?.[urlProp.name];
-    const raw = p?.type === "url" ? p.url : (p?.rich_text || []).map((t) => t.plain_text || "").join("");
-    const code = extractProductCode(raw || "");
-    const norm = normalizeProductLink(raw || "");
-    if (code && page.id) map.set(code.toLowerCase(), page.id);
-    if (norm && page.id) map.set(norm.toLowerCase(), page.id);
+  const dateProp = /^\d{4}-\d{2}$/.test(month)
+    ? findNotionProperty(schema?.properties, ["date", "order_date", "orderdate", "ngaydat", "ngàyđặt"], ["date"])
+    : null;
+  const filter = dateProp
+    ? {
+        and: [
+          { property: dateProp.name, date: { on_or_after: `${month}-01` } },
+          { property: dateProp.name, date: { before: nextMonthFirstDay(month) } },
+        ],
+      }
+    : undefined;
+  let cursor = undefined;
+  for (let p = 0; p < maxPages; p++) {
+    const body = { page_size: 100 };
+    if (filter) body.filter = filter;
+    if (cursor) body.start_cursor = cursor;
+    const res = await notionRequest(token, `/databases/${encodeURIComponent(databaseId)}/query`, {
+      method: "POST",
+      body,
+      fetchImpl,
+    });
+    if (!res.ok) break;
+    for (const page of res.data?.results || []) {
+      const prop = page.properties?.[urlProp.name];
+      const raw = prop?.type === "url" ? prop.url : (prop?.rich_text || []).map((t) => t.plain_text || "").join("");
+      const code = extractProductCode(raw || "").toLowerCase();
+      const norm = normalizeProductLink(raw || "").toLowerCase();
+      if (code && page.id) {
+        const list = map.get(code) || [];
+        if (!list.includes(page.id)) list.push(page.id);
+        map.set(code, list);
+      }
+      if (norm && page.id) {
+        const list = map.get(norm) || [];
+        if (!list.includes(page.id)) list.push(page.id);
+        map.set(norm, list);
+      }
+    }
+    if (!res.data?.has_more || !res.data?.next_cursor) break;
+    cursor = res.data.next_cursor;
   }
   return map;
 }
@@ -284,7 +319,7 @@ export async function syncMonthOrdersToNotion(env, month, { offset = 0, limit = 
   const { rows } = await db.execute({ sql, args: month ? [`${month}%`] : [] });
   const batchRows = rows.slice(offset, offset + limit);
   const urlMap = batchRows.some((r) => !r.notion_page_id && r.link)
-    ? await prefetchUrlPageMap(cfg.token, cfg.databaseId, schema, { fetchImpl })
+    ? await prefetchUrlPageMap(cfg.token, cfg.databaseId, schema, { month, fetchImpl })
     : new Map();
 
   let created = 0;
@@ -310,10 +345,9 @@ export async function syncMonthOrdersToNotion(env, month, { offset = 0, limit = 
     const ownId = String(item.notion_page_id || "").trim();
     let targetPageId = ownId && !claimedPageIds.has(ownId) ? ownId : "";
     if (!targetPageId) {
-      const candidate = urlMap.get(code) || urlMap.get(norm) || "";
-      if (candidate && !claimedPageIds.has(candidate) && !otherClaimed.has(candidate)) {
-        targetPageId = candidate;
-      }
+      const candidates = [...(urlMap.get(code) || []), ...(urlMap.get(norm) || [])];
+      const available = candidates.find((cid) => cid && !claimedPageIds.has(cid) && !otherClaimed.has(cid));
+      if (available) targetPageId = available;
     }
     const res = await upsertNotionPage(cfg, properties, targetPageId, { fetchImpl });
     if (res.ok) {
