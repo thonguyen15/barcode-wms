@@ -174,7 +174,16 @@ async function loadWatches() {
         </div>
       </td>
       <td><label class="switch"><input type="checkbox" data-id="\${esc(w.id)}" \${w.enabled ? "checked" : ""}><span class="slider"></span></label></td>
-      <td>\${esc(w.intervalSec)}</td>
+      <td>
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
+          <input type="number" data-pmin="\${esc(w.id)}" value="\${w.pollMinSec || ""}" placeholder="Min" min="1" max="300" style="width:52px;padding:3px 5px;font-size:12px">
+          <span class="muted">–</span>
+          <input type="number" data-pmax="\${esc(w.id)}" value="\${w.pollMaxSec || ""}" placeholder="Max" min="1" max="600" style="width:52px;padding:3px 5px;font-size:12px">
+          <button type="button" class="ghost" data-save-poll="\${esc(w.id)}" style="padding:3px 7px;font-size:11px">Lưu</button>
+          <button type="button" class="ghost" data-fast-poll="\${esc(w.id)}" title="Đặt nhanh 1–4s ưu tiên" style="padding:3px 7px;font-size:11px;\${w.pollMinSec === 1 && w.pollMaxSec === 4 ? "background:#1e5638;color:#6ee7b7" : ""}">⚡1-4s</button>
+        </div>
+        <div class="muted" style="font-size:11px;margin-top:2px">\${w.pollMinSec && w.pollMaxSec ? \`Ưu tiên \${w.pollMinSec}–\${w.pollMaxSec}s\` : \`Chung (\${w.intervalSec}s)\`}</div>
+      </td>
       <td>\${esc(ago(w.lastRunAt))}</td>
       <td class="err">\${esc(w.lastError || "")}</td>
       <td><button class="danger" data-del="\${esc(w.id)}">Xóa</button></td>
@@ -368,7 +377,7 @@ function collectPriceTableFromDom() {
     if (keywords) rows.push({ id, label, keywords, baseGb, maxPrice });
   });
   return {
-    presetVersion: priceTableState.presetVersion || 3,
+    presetVersion: priceTableState.presetVersion || 4,
     modifiers: {
       gb128: Math.max(0, Number($("modGb128").value) || 0),
       gb256: Math.max(0, Number($("modGb256").value) || 0),

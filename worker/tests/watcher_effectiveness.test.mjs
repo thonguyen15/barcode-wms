@@ -55,8 +55,20 @@ test("computeWatcherEffectiveness buckets sent, filtered, bare filtered, seenOnl
   assert.equal(res.byWatch[0].filteredCount, 2);
 });
 
-test("WATCHER_PAGE_HTML contains effectiveness DOM hooks and valid inline JS", () => {
-  for (const id of ["effBox", "effMonth", "effAllBtn", "effRefreshBtn", "effMeta", "effCards", "effByWatchBody", "effTableBody"]) {
+test("WATCHER_PAGE_HTML contains effectiveness & pending-block DOM hooks and valid inline JS", () => {
+  for (const id of [
+    "effBox",
+    "effMonth",
+    "effAllBtn",
+    "effRefreshBtn",
+    "effMeta",
+    "effCards",
+    "effByWatchBody",
+    "effTableBody",
+    "pendingBlockBox",
+    "pendingBlockCount",
+    "pendingBlockBody",
+  ]) {
     assert.ok(WATCHER_PAGE_HTML.includes(`id="${id}"`), `Missing #${id}`);
   }
   const m = WATCHER_PAGE_HTML.match(/<script>([\s\S]*?)<\/script>/);

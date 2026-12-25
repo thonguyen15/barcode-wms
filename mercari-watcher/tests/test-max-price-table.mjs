@@ -138,17 +138,20 @@ test("parseMaxPriceTable upgrades legacy saved tables with Apple Watch presets w
   });
 
   const upgraded = parseMaxPriceTable(legacySaved);
-  assert.equal(upgraded.presetVersion, 3);
+  assert.equal(upgraded.presetVersion, 4);
   assert.equal(upgraded.rows.find((r) => r.keywords === "ipad 9")?.maxPrice, 25000);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-s9")?.maxPrice, 31000);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-s5")?.maxPrice, 299);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-se-1")?.maxPrice, 299);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-s6")?.maxPrice, 0);
   assert.equal(upgraded.rows.find((r) => r.id === "aw-ultra-3")?.maxPrice, 0);
+  assert.equal(upgraded.rows.find((r) => r.id === "mk-folio")?.maxPrice, 0);
+  assert.equal(upgraded.rows.find((r) => r.id === "mk-11-air-m3")?.maxPrice, 0);
+  assert.equal(upgraded.rows.find((r) => r.id === "mk-13-air-m3")?.maxPrice, 0);
 
   const afterUserDelete = parseMaxPriceTable(
     JSON.stringify({
-      presetVersion: 3,
+      presetVersion: 4,
       modifiers: upgraded.modifiers,
       rows: upgraded.rows.filter((r) => r.id !== "aw-s1"),
     }),
@@ -324,4 +327,78 @@ test("Apple A-numbers and JP J/A part numbers identify models, GB, Cellular, and
   });
   assert.equal(gluedPlusTitle.matched, false);
   assert.equal(gluedPlusTitle.row.id, "aw-se-3");
+});
+
+test("Magic Keyboard for iPad presets match without being hijacked by compatible iPad models or Cellular bonus", () => {
+  const table = buildSampleTable();
+  for (const r of table.rows) {
+    if (r.id === "mk-folio") r.maxPrice = 14000;
+    if (r.id === "mk-11") r.maxPrice = 16000;
+    if (r.id === "mk-11-air-m3") r.maxPrice = 24000;
+    if (r.id === "mk-11-m4") r.maxPrice = 28000;
+    if (r.id === "mk-129") r.maxPrice = 18000;
+    if (r.id === "mk-13-air-m3") r.maxPrice = 26000;
+    if (r.id === "mk-13") r.maxPrice = 32000;
+  }
+
+  const mk11WithCompatIpad = evaluateMaxPriceTable({
+    name: "Apple Magic Keyboard iPad Pro 11インチ 第4世代 M2 用",
+    description: "対応機種: iPad Air 第5世代 / iPad Pro 11インチ Wi-Fi + Cellularモデル対応",
+    price: 18500,
+    tableRaw: table,
+  });
+  assert.equal(mk11WithCompatIpad.matched, false);
+  assert.equal(mk11WithCompatIpad.row.id, "mk-11");
+  assert.equal(mk11WithCompatIpad.ceiling, 16000);
+
+  const mk11PassNoCel = evaluateMaxPriceTable({
+    name: "Apple Magic Keyboard iPad Pro 11インチ M2 用",
+    description: "Wi-Fi + Cellular対応モデル用",
+    price: 15500,
+    tableRaw: table,
+  });
+  assert.equal(mk11PassNoCel.matched, true);
+  assert.equal(mk11PassNoCel.row.id, "mk-11");
+  assert.equal(mk11PassNoCel.ceiling, 16000);
+  assert.equal(mk11PassNoCel.isCellular, false);
+
+  const mkFolio = evaluateMaxPriceTable({
+    name: "Magic Keyboard Folio iPad 第10世代 A16 用 MQDP3J/A",
+    price: 13500,
+    tableRaw: table,
+  });
+  assert.equal(mkFolio.matched, true);
+  assert.equal(mkFolio.row.id, "mk-folio");
+
+  const mkAir11M3 = evaluateMaxPriceTable({
+    name: "11インチiPad Air M3用 Magic Keyboard MDFV4J/A",
+    price: 25500,
+    tableRaw: table,
+  });
+  assert.equal(mkAir11M3.matched, false);
+  assert.equal(mkAir11M3.row.id, "mk-11-air-m3");
+
+  const mkAir13M3 = evaluateMaxPriceTable({
+    name: "Apple 13インチiPad Air M3用 Magic Keyboard",
+    price: 25000,
+    tableRaw: table,
+  });
+  assert.equal(mkAir13M3.matched, true);
+  assert.equal(mkAir13M3.row.id, "mk-13-air-m3");
+
+  const mkPro11M4 = evaluateMaxPriceTable({
+    name: "Apple Magic Keyboard iPad Pro 11インチ M4用",
+    price: 27000,
+    tableRaw: table,
+  });
+  assert.equal(mkPro11M4.matched, true);
+  assert.equal(mkPro11M4.row.id, "mk-11-m4");
+
+  const ipadBundle = evaluateMaxPriceTable({
+    name: "iPad Pro 11インチ M4 256GB + Magic Keyboard セット",
+    price: 105000,
+    tableRaw: table,
+  });
+  assert.equal(ipadBundle.matched, true);
+  assert.equal(ipadBundle.row.id, "ipad-pro-11-m4");
 });

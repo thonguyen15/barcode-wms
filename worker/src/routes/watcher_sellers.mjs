@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getDb } from "../db.mjs";
 import { normalizeSellerInput } from "../shipment_parsers.mjs";
+import { mercariItemUrl } from "../watcher_utils.mjs";
 import { parseMaxPriceTable } from "../../../mercari-watcher/src/max_price_table.mjs";
 
 export { normalizeSellerInput };
@@ -22,6 +23,19 @@ async function ensureSellerTables(db) {
         item_id TEXT,
         added_at TEXT NOT NULL,
         added_by TEXT
+      )`,
+      args: [],
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS mercari_pending_block_sellers (
+        seller_id TEXT PRIMARY KEY,
+        item_type TEXT NOT NULL,
+        item_count INTEGER NOT NULL DEFAULT 3,
+        sample_items_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        detected_at TEXT NOT NULL,
+        reviewed_at TEXT,
+        reviewed_by TEXT
       )`,
       args: [],
     },
@@ -68,6 +82,10 @@ watcherSellersRoutes.post("/watcher/sellers/blocked", async (c) => {
       args: [sellerId, now, c.get("user") || "admin"],
     },
     { sql: "DELETE FROM mercari_vip_sellers WHERE seller_id = ?", args: [sellerId] },
+    {
+      sql: "UPDATE mercari_pending_block_sellers SET status = 'approved', reviewed_at = ?, reviewed_by = ? WHERE seller_id = ?",
+      args: [now, c.get("user") || "admin", sellerId],
+    },
   ]);
   return c.json({ ok: true, sellerId });
 });
@@ -228,4 +246,76 @@ watcherSellersRoutes.delete("/watcher/reports/global-exclude", async (c) => {
   const nextExclude = globalExclude.filter((k) => k.toLowerCase() !== kw);
   await writeSetting(db, "global_exclude_keywords", nextExclude.join(", "), c.get("user") || "admin");
   return c.json({ ok: true, suggestions, globalExclude: nextExclude });
+});
+
+function parsePendingItems(raw) {
+  try {
+    const arr = JSON.parse(raw || "[]");
+    if (!Array.isArray(arr)) return [];
+    return arr.map((it) => ({
+      id: String(it?.id || ""),
+      name: String(it?.name || ""),
+      price: Number(it?.price || 0),
+      url: it?.id ? mercariItemUrl(it.id) : "",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function listPendingBlocks(db) {
+  const rs = await db.execute(
+    "SELECT seller_id, item_type, item_count, sample_items_json, detected_at FROM mercari_pending_block_sellers WHERE status = 'pending' ORDER BY detected_at DESC",
+  );
+  return rs.rows.map((r) => ({
+    sellerId: String(r.seller_id),
+    itemType: String(r.item_type || ""),
+    itemCount: Number(r.item_count || 0),
+    sampleItems: parsePendingItems(r.sample_items_json),
+    detectedAt: String(r.detected_at || ""),
+  }));
+}
+
+watcherSellersRoutes.get("/watcher/sellers/pending-block", async (c) => {
+  const db = getDb(c.env);
+  await ensureSellerTables(db);
+  return c.json({ rows: await listPendingBlocks(db) });
+});
+
+watcherSellersRoutes.post("/watcher/sellers/pending-block/approve", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const sellerId = normalizeSellerInput(body.sellerId);
+  if (!sellerId) return c.json({ error: "Seller ID không hợp lệ" }, 400);
+  const db = getDb(c.env);
+  await ensureSellerTables(db);
+  const now = new Date().toISOString();
+  const user = c.get("user") || "admin";
+  await db.batch([
+    {
+      sql: `INSERT INTO mercari_blocked_sellers (seller_id, item_id, blocked_at, blocked_by)
+            VALUES (?, NULL, ?, ?)
+            ON CONFLICT(seller_id) DO UPDATE SET blocked_at = excluded.blocked_at, blocked_by = excluded.blocked_by`,
+      args: [sellerId, now, user],
+    },
+    { sql: "DELETE FROM mercari_vip_sellers WHERE seller_id = ?", args: [sellerId] },
+    {
+      sql: "UPDATE mercari_pending_block_sellers SET status = 'approved', reviewed_at = ?, reviewed_by = ? WHERE seller_id = ?",
+      args: [now, user, sellerId],
+    },
+  ]);
+  return c.json({ ok: true, sellerId, rows: await listPendingBlocks(db) });
+});
+
+watcherSellersRoutes.post("/watcher/sellers/pending-block/dismiss", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const sellerId = normalizeSellerInput(body.sellerId);
+  if (!sellerId) return c.json({ error: "Seller ID không hợp lệ" }, 400);
+  const db = getDb(c.env);
+  await ensureSellerTables(db);
+  const now = new Date().toISOString();
+  await db.execute({
+    sql: "UPDATE mercari_pending_block_sellers SET status = 'dismissed', reviewed_at = ?, reviewed_by = ? WHERE seller_id = ?",
+    args: [now, c.get("user") || "admin", sellerId],
+  });
+  return c.json({ ok: true, sellerId, rows: await listPendingBlocks(db) });
 });

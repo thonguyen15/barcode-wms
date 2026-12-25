@@ -136,9 +136,7 @@ export function createVipPoller({
         log({ level: "warn", msg: "vip_alert_failed", err: err.message });
       }
     };
-    for (const item of head) {
-      await trySend([item]);
-    }
+    await Promise.all(head.map((item) => trySend([item])));
     if (tail.length) {
       await trySend(tail);
     }

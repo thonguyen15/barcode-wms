@@ -108,8 +108,8 @@ const SETTINGS_VALIDATORS = {
   countryCode: (v) => /^[A-Z]{2}$/.test(v),
   budgetPerMinute: (v) => isIntIn(v, 1, 600),
   freshWindowMin: (v) => isIntIn(v, 1, 120),
-  pollMinSec: (v) => isIntIn(v, 2, 300),
-  pollMaxSec: (v) => isIntIn(v, 2, 600),
+  pollMinSec: (v) => isIntIn(v, 1, 300),
+  pollMaxSec: (v) => isIntIn(v, 1, 600),
   quietHoursStart: (v) => isIntIn(v, 0, 23),
   quietHoursEnd: (v) => isIntIn(v, 0, 24),
   quietTimezone: (v) => {
@@ -244,15 +244,25 @@ watcherRoutes.get("/watcher/status", async (c) => {
   }
 });
 
+function parseOptionalPollSec(val, min, max) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
 function parseFilterJson(raw) {
   try {
     const obj = JSON.parse(raw || "{}");
+    const pollMinSec = parseOptionalPollSec(obj.pollMinSec, 1, 300);
+    const pollMaxSec = parseOptionalPollSec(obj.pollMaxSec, 1, 600);
     return {
       includeKeywords: typeof obj.include === "string" ? obj.include : "",
       excludeKeywords: typeof obj.exclude === "string" ? obj.exclude : "",
+      pollMinSec,
+      pollMaxSec: pollMinSec && pollMaxSec && pollMaxSec >= pollMinSec ? pollMaxSec : null,
     };
   } catch {
-    return { includeKeywords: "", excludeKeywords: "" };
+    return { includeKeywords: "", excludeKeywords: "", pollMinSec: null, pollMaxSec: null };
   }
 }
 
@@ -268,17 +278,21 @@ async function readWatchFilters(env) {
   return map;
 }
 
-async function saveWatchFilter(env, id, { includeKeywords, excludeKeywords }, user) {
+async function saveWatchFilter(env, id, { includeKeywords, excludeKeywords, pollMinSec = null, pollMaxSec = null }, user) {
   const key = `watch_filter:${id}`;
-  const value = JSON.stringify({
+  const payload = {
     include: String(includeKeywords ?? "").trim(),
     exclude: String(excludeKeywords ?? "").trim(),
-  });
+  };
+  if (pollMinSec !== null && pollMaxSec !== null) {
+    payload.pollMinSec = pollMinSec;
+    payload.pollMaxSec = pollMaxSec;
+  }
   await getDb(env).execute({
     sql: `INSERT INTO mercari_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
           updated_by = excluded.updated_by`,
-    args: [key, value, new Date().toISOString(), user || "admin"],
+    args: [key, JSON.stringify(payload), new Date().toISOString(), user || "admin"],
   });
 }
 
@@ -292,7 +306,7 @@ watcherRoutes.get("/watcher/watches", async (c) => {
   return c.json({
     rows: rows.map((row) => {
       const id = Number(row.id);
-      const f = filters.get(id) || { includeKeywords: "", excludeKeywords: "" };
+      const f = filters.get(id) || { includeKeywords: "", excludeKeywords: "", pollMinSec: null, pollMaxSec: null };
       return {
         id,
         name: row.name,
@@ -305,6 +319,8 @@ watcherRoutes.get("/watcher/watches", async (c) => {
         createdAt: row.created_at,
         includeKeywords: f.includeKeywords,
         excludeKeywords: f.excludeKeywords,
+        pollMinSec: f.pollMinSec,
+        pollMaxSec: f.pollMaxSec,
       };
     }),
   });
@@ -359,7 +375,7 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const sets = [];
   const args = [];
-  const allowed = ["enabled", "intervalSec", "name", "includeKeywords", "excludeKeywords"];
+  const allowed = ["enabled", "intervalSec", "name", "includeKeywords", "excludeKeywords", "pollMinSec", "pollMaxSec"];
   for (const key of Object.keys(body)) {
     if (!allowed.includes(key)) {
       return c.json({ error: `Trường không hợp lệ: ${key}` }, 400);
@@ -380,7 +396,8 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
     sets.push("name = ?");
     args.push(body.name);
   }
-  const hasFilterUpdate = typeof body.includeKeywords === "string" || typeof body.excludeKeywords === "string";
+  const hasPollUpdate = "pollMinSec" in body || "pollMaxSec" in body;
+  const hasFilterUpdate = typeof body.includeKeywords === "string" || typeof body.excludeKeywords === "string" || hasPollUpdate;
   if (!sets.length && !hasFilterUpdate) return c.json({ error: "Không có trường nào để cập nhật" }, 400);
   if (sets.length) {
     args.push(id);
@@ -392,13 +409,31 @@ watcherRoutes.patch("/watcher/watches/:id", async (c) => {
   }
   if (hasFilterUpdate) {
     const existing = await readWatchFilters(c.env);
-    const cur = existing.get(Number(id)) || { includeKeywords: "", excludeKeywords: "" };
+    const cur = existing.get(Number(id)) || { includeKeywords: "", excludeKeywords: "", pollMinSec: null, pollMaxSec: null };
+    let nextMin = cur.pollMinSec;
+    let nextMax = cur.pollMaxSec;
+    if (hasPollUpdate) {
+      const clearMin = body.pollMinSec === null || body.pollMinSec === "";
+      const clearMax = body.pollMaxSec === null || body.pollMaxSec === "";
+      if (clearMin && clearMax) {
+        nextMin = null;
+        nextMax = null;
+      } else {
+        nextMin = clearMin ? cur.pollMinSec : parseOptionalPollSec(body.pollMinSec, 1, 300);
+        nextMax = clearMax ? cur.pollMaxSec : parseOptionalPollSec(body.pollMaxSec, 1, 600);
+        if (!nextMin || !nextMax || nextMin > nextMax) {
+          return c.json({ error: "pollMinSec / pollMaxSec phải là số nguyên (1–300 / 1–600) và Min ≤ Max" }, 400);
+        }
+      }
+    }
     await saveWatchFilter(
       c.env,
       id,
       {
         includeKeywords: typeof body.includeKeywords === "string" ? body.includeKeywords : cur.includeKeywords,
         excludeKeywords: typeof body.excludeKeywords === "string" ? body.excludeKeywords : cur.excludeKeywords,
+        pollMinSec: nextMin,
+        pollMaxSec: nextMax,
       },
       c.get("user"),
     );

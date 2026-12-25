@@ -60,6 +60,16 @@ export function createStore(client) {
       added_at TEXT NOT NULL,
       added_by TEXT
     )`);
+    await client.execute(`CREATE TABLE IF NOT EXISTS mercari_pending_block_sellers (
+      seller_id TEXT PRIMARY KEY,
+      item_type TEXT NOT NULL,
+      item_count INTEGER NOT NULL DEFAULT 3,
+      sample_items_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      detected_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      reviewed_by TEXT
+    )`);
   }
 
   async function listWatches() {
@@ -100,18 +110,64 @@ export function createStore(client) {
     );
   }
 
-  async function filterSeenIds(itemIds) {
-    const seen = new Set();
+  async function getSeenItems(itemIds) {
+    const seen = new Map();
     for (let i = 0; i < itemIds.length; i += 50) {
       const chunk = itemIds.slice(i, i + 50);
       const placeholders = chunk.map(() => "?").join(", ");
       const rs = await client.execute({
-        sql: `SELECT item_id FROM mercari_seen_items WHERE item_id IN (${placeholders})`,
+        sql: `SELECT item_id, watch_id, price, created_unix, first_seen_at FROM mercari_seen_items WHERE item_id IN (${placeholders})`,
         args: chunk,
       });
-      for (const row of rs.rows) seen.add(String(row.item_id));
+      for (const row of rs.rows) {
+        seen.set(String(row.item_id), {
+          itemId: String(row.item_id),
+          watchId: Number(row.watch_id),
+          price: Number(row.price || 0),
+          createdUnix: Number(row.created_unix || 0),
+          firstSeenAt: String(row.first_seen_at || ""),
+        });
+      }
     }
     return seen;
+  }
+
+  async function filterSeenIds(itemIds) {
+    return new Set((await getSeenItems(itemIds)).keys());
+  }
+
+  async function updateSeenPrice(itemId, price) {
+    await client.execute({
+      sql: "UPDATE mercari_seen_items SET price = ? WHERE item_id = ?",
+      args: [String(price), String(itemId)],
+    });
+  }
+
+  async function getAlertHistoryByIds(itemIds) {
+    const map = new Map();
+    for (let i = 0; i < itemIds.length; i += 50) {
+      const chunk = itemIds.slice(i, i + 50);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rs = await client.execute({
+        sql: `SELECT item_id, price, mode FROM mercari_alerts WHERE item_id IN (${placeholders}) ORDER BY id ASC`,
+        args: chunk,
+      });
+      for (const row of rs.rows) {
+        const id = String(row.item_id);
+        const mode = String(row.mode || "");
+        const isFiltered = mode === "filtered" || mode.startsWith("filtered:");
+        const cur = map.get(id) || { hasSent: false, hasFiltered: false, lastFilteredPrice: 0 };
+        if (isFiltered) {
+          cur.hasFiltered = true;
+          const p = Number(row.price || 0);
+          if (p > 0) cur.lastFilteredPrice = p;
+        } else {
+          cur.hasSent = true;
+        }
+        map.set(id, cur);
+      }
+    }
+    return map;
   }
 
   async function insertSeenMany(rows) {
@@ -284,6 +340,41 @@ export function createStore(client) {
     return rs.rows.map((r) => String(r.seller_id));
   }
 
+  async function upsertPendingBlockSeller({ sellerId, itemType, itemCount, sampleItems, nowIso = new Date().toISOString() }) {
+    const cleanId = String(sellerId || "").trim();
+    if (!cleanId) return { queued: false };
+    const existing = await client.execute({
+      sql: "SELECT status, reviewed_at FROM mercari_pending_block_sellers WHERE seller_id = ?",
+      args: [cleanId],
+    });
+    if (existing.rows.length) {
+      const status = String(existing.rows[0].status || "");
+      const reviewedAt = String(existing.rows[0].reviewed_at || "");
+      if (status === "approved") return { queued: false, reason: "already_approved" };
+      if (status === "dismissed" && reviewedAt) {
+        const elapsed = Date.parse(nowIso) - Date.parse(reviewedAt);
+        if (Number.isFinite(elapsed) && elapsed < 24 * 60 * 60 * 1000) {
+          return { queued: false, reason: "recently_dismissed" };
+        }
+      }
+    }
+    await client.execute({
+      sql: `INSERT INTO mercari_pending_block_sellers
+            (seller_id, item_type, item_count, sample_items_json, status, detected_at, reviewed_at, reviewed_by)
+            VALUES (?, ?, ?, ?, 'pending', ?, NULL, NULL)
+            ON CONFLICT(seller_id) DO UPDATE SET
+              item_type = excluded.item_type,
+              item_count = excluded.item_count,
+              sample_items_json = excluded.sample_items_json,
+              status = 'pending',
+              detected_at = excluded.detected_at,
+              reviewed_at = NULL,
+              reviewed_by = NULL`,
+      args: [cleanId, String(itemType || ""), Number(itemCount || 3), JSON.stringify(sampleItems || []), nowIso],
+    });
+    return { queued: true };
+  }
+
   async function markInventoryInStockByCodes(codes, { actor = "profile-checker", nowIso = new Date().toISOString() } = {}) {
     const unique = [...new Set((codes || []).map((c) => String(c || "").trim().toUpperCase()).filter(Boolean))];
     if (!unique.length) return { matched: [], updated: [], alreadyInStock: [] };
@@ -346,9 +437,12 @@ export function createStore(client) {
     createWatch,
     disableWatch,
     updateWatchRun,
+    getSeenItems,
     filterSeenIds,
     insertSeenMany,
+    updateSeenPrice,
     deleteSeen,
+    getAlertHistoryByIds,
     countSeenToday,
     pruneSeen,
     getSetting,
@@ -368,6 +462,7 @@ export function createStore(client) {
     addVipSeller,
     removeVipSeller,
     listVipSellers,
+    upsertPendingBlockSeller,
     markInventoryInStockByCodes,
   };
 }

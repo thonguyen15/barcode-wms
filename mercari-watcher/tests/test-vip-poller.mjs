@@ -356,3 +356,51 @@ test("vip poller makes zero API calls while paused and resumes immediately on un
   await vipPoller.tick();
   assert.equal(calls, 1);
 });
+
+test("vip poller dispatches up to 5 head items in parallel without head-of-line blocking", async () => {
+  const store = makeFakeStore();
+  const fakeNow = 1_800_000_000_000;
+  const created = Math.floor(fakeNow / 1000) - 5;
+  const vipSet = new Set(["467120204"]);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const finished = [];
+  const tailBatches = [];
+
+  const vipPoller = createVipPoller({
+    store,
+    searchMercari: async () => ({
+      items: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+        id: `m${n}`,
+        sellerId: "467120204",
+        name: `VIP ${n}`,
+        price: "15000",
+        created,
+      })),
+      numFound: 7,
+    }),
+    getVipSellers: () => vipSet,
+    alert: async (_watch, items) => {
+      if (items.length > 1) {
+        tailBatches.push(items.map((it) => it.id));
+        return { ok: true, mode: "plain" };
+      }
+      const id = items[0].id;
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, id === "m1" ? 80 : 5));
+      inFlight -= 1;
+      finished.push(id);
+      return { ok: true, mode: "photo" };
+    },
+    now: () => fakeNow,
+  });
+  vipPoller.markBaselined(["467120204"]);
+
+  await vipPoller.tick();
+
+  assert.equal(maxInFlight, 5);
+  assert.equal(finished[finished.length - 1], "m1");
+  assert.deepEqual(tailBatches, [["m6", "m7"]]);
+  assert.equal(store.alertRows.length, 7);
+});

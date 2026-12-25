@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { createTursoClient, createStore } from "./store.mjs";
 import { searchMercari, parseMercariSearchUrl, fetchItemDetail, fetchItemStatus } from "./mercari.mjs";
 import { createPoller } from "./poller.mjs";
+import { createSellerSpamTracker } from "./seller_spam_detector.mjs";
 import { createVipPoller } from "./vip_poller.mjs";
 import { createProfileChecker } from "./profile_checker.mjs";
 import { startTestFilterLoop } from "./test_filter_worker.mjs";
@@ -83,6 +84,46 @@ const { handleVipGroupMessage, handleCallback, handleAdminSellerCommands } = cre
 
 const isInQuietHours = createQuietHoursChecker(settings.get);
 const isWatcherPaused = () => settings.get("watcher_paused") === "1";
+const sellerSpamTracker = createSellerSpamTracker();
+
+function getWatchPollRange(watchId) {
+  const raw = settings.get(`watch_filter:${watchId}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const min = Number(parsed?.pollMinSec);
+    const max = Number(parsed?.pollMaxSec);
+    if (min >= 1 && max >= min) return { pollMinSec: min, pollMaxSec: max };
+  } catch {}
+  return null;
+}
+
+async function handlePollItems(watch, items, ts) {
+  const flagged = sellerSpamTracker.recordItems(items, {
+    watchName: watch.name,
+    nowMs: ts,
+    blockedSellers,
+    vipSellers,
+  });
+  for (const entry of flagged) {
+    const res = await store.upsertPendingBlockSeller({
+      sellerId: entry.sellerId,
+      itemType: entry.itemType,
+      itemCount: entry.itemCount,
+      sampleItems: entry.items,
+      nowIso: new Date(ts).toISOString(),
+    });
+    if (res.queued) {
+      log({
+        level: "info",
+        msg: "pending_block_seller_queued",
+        sellerId: entry.sellerId,
+        itemType: entry.itemType,
+        itemCount: entry.itemCount,
+      });
+    }
+  }
+}
 
 const poller = createPoller({
   store,
@@ -95,6 +136,8 @@ const poller = createPoller({
   getTelegramLastError: () => telegramLastError,
   getPollMinSec: () => Number(settings.get("poll_min_sec")) || 5,
   getPollMaxSec: () => Number(settings.get("poll_max_sec")) || 15,
+  getWatchPollRange,
+  onPollItems: handlePollItems,
   isQuietHour: isInQuietHours,
   isPaused: isWatcherPaused,
 });

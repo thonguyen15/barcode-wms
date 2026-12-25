@@ -3,6 +3,8 @@ import { extractItemInfo, normalizeJapaneseProductText, shortenTitle } from "./d
 
 const CELLULAR_RE = /(?:セルラー|cellular|sim\s*フリー|sim\s*free|\blte\b|wi-?fi\s*\+\s*cellular)/i;
 const WIFI_ONLY_RE = /wi-?fiモデル|wifiモデル|wi-?fiのみ|gpsモデル/i;
+const MAGIC_KEYBOARD_RE = /(?:magic\s*keyboard|マジックキーボード|\bmk\b)/i;
+const IPAD_BUNDLE_RE = /(?:セット|本体付き|本体と|ipad本体|キーボード付き|とmagic|とマジック)/i;
 
 const MODEL_VALID_STORAGE_GB = {
   "ipad-8": [32, 128],
@@ -39,7 +41,7 @@ export const DEFAULT_MODIFIERS = {
   cellular: 4000,
 };
 
-export const CURRENT_PRESET_VERSION = 3;
+export const CURRENT_PRESET_VERSION = 4;
 const BLOCK_CEILING_THRESHOLD = 300;
 
 export const DEFAULT_APPLE_WATCH_ROWS = [
@@ -60,6 +62,16 @@ export const DEFAULT_APPLE_WATCH_ROWS = [
   { id: "aw-ultra-1", label: "Apple Watch Ultra 1", keywords: "aw ultra1 | aw ultra | apple watch ultra", baseGb: 0, maxPrice: 0 },
   { id: "aw-ultra-2", label: "Apple Watch Ultra 2", keywords: "aw ultra2 | apple watch ultra2", baseGb: 0, maxPrice: 0 },
   { id: "aw-ultra-3", label: "Apple Watch Ultra 3", keywords: "aw ultra3 | apple watch ultra3", baseGb: 0, maxPrice: 0 },
+];
+
+export const DEFAULT_MAGIC_KEYBOARD_ROWS = [
+  { id: "mk-folio", label: "Magic Keyboard Folio (iPad 10 / A16)", keywords: "mk folio | magic keyboard folio | mk フォリオ | mk ipad 10 | mk a16 | magic keyboard 10", baseGb: 0, maxPrice: 0 },
+  { id: "mk-11", label: "Magic Keyboard 11\" (Pro 1-4 / Air 4-5 / Air M2)", keywords: "mk 11 | magic keyboard 11 | mk air 4 | mk air 5 | mk air 11 m2", baseGb: 0, maxPrice: 0 },
+  { id: "mk-11-air-m3", label: "Magic Keyboard 11\" iPad Air (M3/M4)", keywords: "mk 11 air m3 | mk air 11 m3 | mk air 11 m4 | magic keyboard air 11 m3 | magic keyboard air 11 m4", baseGb: 0, maxPrice: 0 },
+  { id: "mk-11-m4", label: "Magic Keyboard 11\" iPad Pro (M4/M5)", keywords: "mk 11 m4 | magic keyboard 11 m4 | mk pro 11 m4 | mk 11 m5 | mk pro 11 m5", baseGb: 0, maxPrice: 0 },
+  { id: "mk-129", label: "Magic Keyboard 12.9\" (Pro 3-6 / Air 13\" M2)", keywords: "mk 12.9 | magic keyboard 12.9 | mk air 13 m2", baseGb: 0, maxPrice: 0 },
+  { id: "mk-13-air-m3", label: "Magic Keyboard 13\" iPad Air (M3/M4)", keywords: "mk 13 air | mk air 13 | mk air 13 m3 | mk air 13 m4 | magic keyboard air 13", baseGb: 0, maxPrice: 0 },
+  { id: "mk-13", label: "Magic Keyboard 13\" iPad Pro (M4/M5)", keywords: "mk 13 | magic keyboard 13 | mk 13 m4 | mk pro 13 m4 | mk 13 m5 | mk pro 13 m5", baseGb: 0, maxPrice: 0 },
 ];
 
 export const DEFAULT_IPAD_ROWS = [
@@ -88,10 +100,7 @@ export const DEFAULT_IPAD_ROWS = [
   { id: "ipad-pro-11-m5", label: "iPad Pro 11\" M5 (OLED)", keywords: "ipad pro 11 m5", baseGb: 256, maxPrice: 0 },
   { id: "ipad-pro-13-m5", label: "iPad Pro 13\" M5 (OLED)", keywords: "ipad pro 13 m5", baseGb: 256, maxPrice: 0 },
   ...DEFAULT_APPLE_WATCH_ROWS,
-  { id: "mk-11", label: "Magic Keyboard 11\"", keywords: "mk 11 | magic keyboard 11", baseGb: 0, maxPrice: 0 },
-  { id: "mk-11-m4", label: "Magic Keyboard 11\" M4", keywords: "mk 11 m4 | magic keyboard 11 m4", baseGb: 0, maxPrice: 0 },
-  { id: "mk-129", label: "Magic Keyboard 12.9\"", keywords: "mk 12.9 | magic keyboard 12.9", baseGb: 0, maxPrice: 0 },
-  { id: "mk-13", label: "Magic Keyboard 13\"", keywords: "mk 13 | magic keyboard 13", baseGb: 0, maxPrice: 0 },
+  ...DEFAULT_MAGIC_KEYBOARD_ROWS,
   { id: "mba-m1", label: "MacBook Air M1", keywords: "mba m1 | macbook air m1", baseGb: 256, maxPrice: 0 },
   { id: "mba-m2", label: "MacBook Air M2", keywords: "mba m2 | macbook air m2", baseGb: 256, maxPrice: 0 },
   { id: "mbp-m1", label: "MacBook Pro M1", keywords: "mbp m1 | macbook pro m1", baseGb: 256, maxPrice: 0 },
@@ -101,9 +110,9 @@ function firstKeyword(keywords) {
   return String(keywords || "").split("|")[0].trim().toLowerCase().replace(/\b(se|ultra)\s+(\d)\b/g, "$1$2");
 }
 
-function mergeAppleWatchPresets(rows) {
-  const presetByFirstKw = new Map(DEFAULT_APPLE_WATCH_ROWS.map((p) => [firstKeyword(p.keywords), p]));
-  const presetById = new Map(DEFAULT_APPLE_WATCH_ROWS.map((p) => [p.id, p]));
+function mergePresetGroup(rows, presetRows) {
+  const presetByFirstKw = new Map(presetRows.map((p) => [firstKeyword(p.keywords), p]));
+  const presetById = new Map(presetRows.map((p) => [p.id, p]));
   const matchedSaved = new Map();
   const kept = [];
   let insertAt = -1;
@@ -118,7 +127,7 @@ function mergeAppleWatchPresets(rows) {
     }
   }
 
-  const mergedAw = DEFAULT_APPLE_WATCH_ROWS.map((preset) => {
+  const merged = presetRows.map((preset) => {
     const saved = matchedSaved.get(preset.id);
     if (!saved) return { ...preset };
     return {
@@ -127,8 +136,8 @@ function mergeAppleWatchPresets(rows) {
     };
   });
 
-  if (insertAt === -1) return [...kept, ...mergedAw];
-  return [...kept.slice(0, insertAt), ...mergedAw, ...kept.slice(insertAt)];
+  if (insertAt === -1) return [...kept, ...merged];
+  return [...kept.slice(0, insertAt), ...merged, ...kept.slice(insertAt)];
 }
 
 /** Parse raw JSON into a normalized Max Price Table object with defaults. */
@@ -160,8 +169,11 @@ export function parseMaxPriceTable(raw) {
     }))
     .filter((r) => r.keywords);
   const savedVersion = Number(parsed?.presetVersion) || 0;
-  if (hasSavedRows && savedVersion < CURRENT_PRESET_VERSION) {
-    rows = mergeAppleWatchPresets(rows);
+  if (hasSavedRows && savedVersion < 3) {
+    rows = mergePresetGroup(rows, DEFAULT_APPLE_WATCH_ROWS);
+  }
+  if (hasSavedRows && savedVersion < 4) {
+    rows = mergePresetGroup(rows, DEFAULT_MAGIC_KEYBOARD_ROWS);
   }
   return { presetVersion: CURRENT_PRESET_VERSION, modifiers, rows };
 }
@@ -217,6 +229,19 @@ function buildPaddedText(text, { aliasesText, titleAbbreviations }) {
   return ` ${unglued} ${glued} `;
 }
 
+function isMagicKeyboardRow(row) {
+  if (!row) return false;
+  return String(row.id || "").startsWith("mk-") || MAGIC_KEYBOARD_RE.test(String(row.keywords || ""));
+}
+
+function isMagicKeyboardListing(name) {
+  const nfkc = String(name || "").normalize("NFKC");
+  if (!MAGIC_KEYBOARD_RE.test(nfkc)) return false;
+  if (IPAD_BUNDLE_RE.test(nfkc)) return false;
+  if (detectAllStorageGbs(nfkc).length > 0) return false;
+  return true;
+}
+
 /** Detect inconsistent product info (invalid storage for model, or title vs description mismatch). */
 export function detectProductInfoConflict({
   name = "",
@@ -226,12 +251,14 @@ export function detectProductInfoConflict({
   titleAbbreviations,
 } = {}) {
   const table = parseMaxPriceTable(tableRaw);
+  const mkListing = isMagicKeyboardListing(name);
+  const candidateRows = mkListing ? table.rows.filter(isMagicKeyboardRow) : table.rows;
   const titlePadded = buildPaddedText(name, { aliasesText, titleAbbreviations });
   const descPadded = buildPaddedText(description, { aliasesText, titleAbbreviations });
   const combinedPadded = `${titlePadded}${descPadded}`;
 
-  const titleHit = findBestMatchingHit(table.rows, titlePadded, { aliasesText, titleAbbreviations });
-  const descHit = description ? findBestMatchingHit(table.rows, descPadded, { aliasesText, titleAbbreviations }) : null;
+  const titleHit = findBestMatchingHit(candidateRows, titlePadded, { aliasesText, titleAbbreviations });
+  const descHit = description ? findBestMatchingHit(candidateRows, descPadded, { aliasesText, titleAbbreviations }) : null;
   const titleRow = titleHit ? titleHit.row : null;
   const descRow = descHit ? descHit.row : null;
   const descConfirmsTitle = Boolean(
@@ -245,9 +272,23 @@ export function detectProductInfoConflict({
     };
   }
 
+  const codeInfo = detectAppleModelCode(`${name}\n${description}`);
+  if (mkListing) {
+    const bestMkRow = resolveBestRow(candidateRows, titlePadded, combinedPadded, { aliasesText, titleAbbreviations });
+    if (bestMkRow && codeInfo && String(codeInfo.rowId || "").startsWith("mk-") && bestMkRow.id !== codeInfo.rowId) {
+      const codeRow = candidateRows.find((r) => r.id === codeInfo.rowId);
+      if (codeRow) {
+        return {
+          reason: `conflict:model_code:${bestMkRow.id}_vs_${codeInfo.code}`,
+          detail: `Tên ghi ${bestMkRow.label || bestMkRow.id} nhưng mã ${codeInfo.code} là ${codeInfo.label}`,
+        };
+      }
+    }
+    return null;
+  }
+
   const titleGbs = detectAllStorageGbs(name);
   const descGbs = detectAllStorageGbs(description);
-  const codeInfo = detectAppleModelCode(`${name}\n${description}`);
   const allGbs = [...new Set([...titleGbs, ...descGbs, ...(codeInfo?.gb ? [codeInfo.gb] : [])])];
   if (allGbs.length > 1) {
     return {
@@ -256,9 +297,9 @@ export function detectProductInfoConflict({
     };
   }
 
-  const bestRow = resolveBestRow(table.rows, titlePadded, combinedPadded, { aliasesText, titleAbbreviations });
+  const bestRow = resolveBestRow(candidateRows, titlePadded, combinedPadded, { aliasesText, titleAbbreviations });
   if (bestRow && codeInfo && bestRow.id !== codeInfo.rowId) {
-    const codeRow = table.rows.find((r) => r.id === codeInfo.rowId);
+    const codeRow = candidateRows.find((r) => r.id === codeInfo.rowId);
     const isCodeRefinement =
       bestRow.id === "aw-ultra-1" && (codeInfo.rowId === "aw-ultra-2" || codeInfo.rowId === "aw-ultra-3");
     if (codeRow && !isCodeRefinement) {
@@ -268,7 +309,7 @@ export function detectProductInfoConflict({
       };
     }
   }
-  const effectiveRow = bestRow || (codeInfo ? table.rows.find((r) => r.id === codeInfo.rowId) : null);
+  const effectiveRow = bestRow || (codeInfo ? candidateRows.find((r) => r.id === codeInfo.rowId) : null);
   const validGbs = validStorageForRow(effectiveRow);
   if (validGbs && allGbs.length === 1 && !validGbs.includes(allGbs[0])) {
     return {
@@ -371,14 +412,16 @@ export function evaluateMaxPriceTable({
   });
   if (conflict) return { matched: true, reason: conflict.reason, conflict };
 
+  const mkListing = isMagicKeyboardListing(name);
+  const candidateRows = mkListing ? table.rows.filter(isMagicKeyboardRow) : table.rows;
   const titlePadded = buildPaddedText(name, { aliasesText, titleAbbreviations });
   const padded = buildPaddedText(`${name}\n${description}`, { aliasesText, titleAbbreviations });
   const combinedRaw = `${name}\n${description}`;
   const codeInfo = detectAppleModelCode(combinedRaw);
 
-  let bestRow = resolveBestRow(table.rows, titlePadded, padded, { aliasesText, titleAbbreviations });
+  let bestRow = resolveBestRow(candidateRows, titlePadded, padded, { aliasesText, titleAbbreviations });
   if (codeInfo) {
-    const codeRow = table.rows.find((r) => r.id === codeInfo.rowId) || null;
+    const codeRow = candidateRows.find((r) => r.id === codeInfo.rowId) || null;
     if (!bestRow || (bestRow.id === "aw-ultra-1" && (codeInfo.rowId === "aw-ultra-2" || codeInfo.rowId === "aw-ultra-3"))) {
       bestRow = codeRow;
     }
@@ -392,7 +435,9 @@ export function evaluateMaxPriceTable({
     return { matched: true, reason: `missing_storage:${bestRow.id}`, row: bestRow, modelCode: codeInfo };
   }
   const explicitConn = detectConnectivity(combinedRaw);
-  const isCel = explicitConn === "cellular" || (explicitConn === null && Boolean(codeInfo?.cellular));
+  const isCel = isMagicKeyboardRow(bestRow)
+    ? false
+    : explicitConn === "cellular" || (explicitConn === null && Boolean(codeInfo?.cellular));
   const ceiling =
     bestRow.maxPrice < BLOCK_CEILING_THRESHOLD
       ? bestRow.maxPrice

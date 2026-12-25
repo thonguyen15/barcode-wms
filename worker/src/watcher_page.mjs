@@ -1,6 +1,7 @@
 import { WATCHER_ALERTS_SCRIPT } from "./watcher_alerts_script.mjs";
 import { WATCHER_PAGE_SCRIPT } from "./watcher_page_script.mjs";
 import { WATCHER_EFFECTIVENESS_SCRIPT } from "./watcher_effectiveness_script.mjs";
+import { WATCHER_PENDING_BLOCK_SCRIPT } from "./watcher_pending_block_script.mjs";
 
 /** Serve the watcher admin page HTML. */
 export const WATCHER_PAGE_HTML = `<!doctype html>
@@ -215,7 +216,7 @@ tr:last-child td { border-bottom: none; }
   </section>
   <section class="card">
     <table>
-      <thead><tr><th>ID</th><th>Tên</th><th>Từ khóa / giá</th><th>Bật</th><th>Interval (s)</th><th>Lần chạy cuối</th><th>Lỗi cuối</th><th></th></tr></thead>
+      <thead><tr><th>ID</th><th>Tên</th><th>Từ khóa / giá</th><th>Bật</th><th>Tốc độ quét (s)</th><th>Lần chạy cuối</th><th>Lỗi cuối</th><th></th></tr></thead>
       <tbody id="watchesBody"></tbody>
     </table>
   </section>
@@ -265,6 +266,16 @@ tr:last-child td { border-bottom: none; }
         </div>
       </div>
     </details>
+    <details class="seller-box" id="pendingBlockBox" style="margin-bottom:14px">
+      <summary style="color:#ff9aae"><span>🛡️ Duyệt Chặn Người Bán Spam ≥3 bài cùng loại/15p (Chờ duyệt: <span id="pendingBlockCount">0</span>)</span></summary>
+      <div class="seller-inner">
+        <p class="muted" style="margin:0 0 10px;font-size:12px">Khi 1 người bán đăng cùng 1 loại sản phẩm từ 3 bài trở lên trong 15 phút (trừ VIP/đã Block), hệ thống tự đưa vào đây chờ bạn duyệt.</p>
+        <table>
+          <thead><tr><th>Seller ID</th><th>Loại SP</th><th>Các bài đã đăng</th><th>Phát hiện</th><th></th></tr></thead>
+          <tbody id="pendingBlockBody"></tbody>
+        </table>
+      </div>
+    </details>
     <input type="text" id="sellerSearch" placeholder="Tìm theo Seller ID..." style="width:280px;margin-bottom:14px">
     <div class="two-col">
       <details class="seller-box" id="blockedBox">
@@ -300,7 +311,7 @@ tr:last-child td { border-bottom: none; }
   <section class="card" id="alertsCard"></section>
 </main>
 <div id="toast"></div>
-<script>${WATCHER_ALERTS_SCRIPT}\n${WATCHER_PAGE_SCRIPT}\n${WATCHER_EFFECTIVENESS_SCRIPT}</script>
+<script>${WATCHER_ALERTS_SCRIPT}\n${WATCHER_PAGE_SCRIPT}\n${WATCHER_EFFECTIVENESS_SCRIPT}\n${WATCHER_PENDING_BLOCK_SCRIPT}</script>
 </body>
 </html>
 `;

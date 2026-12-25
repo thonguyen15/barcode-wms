@@ -54,7 +54,12 @@ export function formatAlert(item, watchName, { defectsText, isVip = false, title
 
   const topParts = [];
   if (isVip || item.isVip) topParts.push("⭐VIP");
-  topParts.push(`<b>${price}</b>`);
+  if (item.priceDrop && Number(item.priceDrop.oldPrice) > 0) {
+    const oldFmt = `¥${Number(item.priceDrop.oldPrice).toLocaleString("ja-JP")}`;
+    topParts.push(`📉 -${Number(item.priceDrop.dropPercent || 0)}% (${oldFmt}→<b>${price}</b>)`);
+  } else {
+    topParts.push(`<b>${price}</b>`);
+  }
   if (info.batteryPercent !== null) {
     topParts.push(`🔋${info.batteryUnder ? "<" : ""}${info.batteryPercent}%`);
   }
