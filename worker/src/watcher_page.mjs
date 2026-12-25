@@ -1,5 +1,6 @@
 import { WATCHER_ALERTS_SCRIPT } from "./watcher_alerts_script.mjs";
 import { WATCHER_PAGE_SCRIPT } from "./watcher_page_script.mjs";
+import { WATCHER_EFFECTIVENESS_SCRIPT } from "./watcher_effectiveness_script.mjs";
 
 /** Serve the watcher admin page HTML. */
 export const WATCHER_PAGE_HTML = `<!doctype html>
@@ -95,6 +96,42 @@ tr:last-child td { border-bottom: none; }
       <button type="submit" id="testFilterBtn">🔍 Test lọc</button>
     </form>
     <div id="testFilterResult" style="margin-top:12px"></div>
+  </section>
+
+  <h2>📊 Hiệu quả Watcher (Đối chiếu đơn đã mua vs Telegram)</h2>
+  <section class="card">
+    <details class="seller-box" id="effBox" open>
+      <summary style="color:#6ee7b7"><span>📊 Thống kê đối chiếu Item ID đã mua trên Lịch với Log Telegram</span></summary>
+      <div class="seller-inner">
+        <div class="inline" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <label style="flex-direction:row;align-items:center;gap:6px">Tháng
+            <input type="month" id="effMonth" style="width:165px">
+          </label>
+          <button type="button" class="ghost" id="effAllBtn">Tất cả</button>
+          <button type="button" class="ghost" id="effRefreshBtn">🔄 Làm mới</button>
+          <span id="effMeta" class="muted" style="font-size:12px"></span>
+        </div>
+        <div id="effCards"></div>
+        <div style="margin-bottom:14px;overflow-x:auto">
+          <table>
+            <thead><tr><th>Watch</th><th>Đã gửi &amp; mua</th><th>Bị lọc chặn</th><th>Lời ước tính (từ Telegram)</th></tr></thead>
+            <tbody id="effByWatchBody"></tbody>
+          </table>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button type="button" class="ghost" data-eff-tab="sent">✅ Trùng Telegram (<span id="effCountSent">0</span>)</button>
+          <button type="button" class="ghost" data-eff-tab="filtered">⚠️ Bị lọc chặn (<span id="effCountFiltered">0</span>)</button>
+          <button type="button" class="ghost" data-eff-tab="seenOnly">👀 Chỉ seen (<span id="effCountSeen">0</span>)</button>
+          <button type="button" class="ghost" data-eff-tab="missed">❌ Chưa bắt được (<span id="effCountMissed">0</span>)</button>
+        </div>
+        <div style="max-height:360px;overflow:auto;border:1px solid #232a36;border-radius:6px">
+          <table>
+            <thead><tr><th>Ngày mua</th><th>Item ID</th><th>Tên sản phẩm</th><th>Giá mua</th><th>Lời ước tính</th><th>Nguồn / Lý do</th></tr></thead>
+            <tbody id="effTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </details>
   </section>
 
   <h2>Cấu hình</h2>
@@ -263,7 +300,7 @@ tr:last-child td { border-bottom: none; }
   <section class="card" id="alertsCard"></section>
 </main>
 <div id="toast"></div>
-<script>${WATCHER_ALERTS_SCRIPT}\n${WATCHER_PAGE_SCRIPT}</script>
+<script>${WATCHER_ALERTS_SCRIPT}\n${WATCHER_PAGE_SCRIPT}\n${WATCHER_EFFECTIVENESS_SCRIPT}</script>
 </body>
 </html>
 `;
