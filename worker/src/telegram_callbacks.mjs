@@ -116,7 +116,7 @@ async function handleMeru(env, cb, itemId, ctx) {
     await answerCallbackQuery(env, cb.id, `ℹ️ ${result.error || "Không thể cập nhật"}`, result.httpStatus !== 400);
     return;
   }
-  runInBackground(ctx, syncOrderToNotion(env, result.targetItemId));
+  runInBackground(ctx, syncOrderToNotion(env, result.notionItemId || result.targetItemId));
   await Promise.all([
     syncTelegramButtons(env, result.targetItemId),
     answerCallbackQuery(env, cb.id, result.message, Boolean(result.alert)),

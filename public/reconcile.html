@@ -2107,6 +2107,26 @@
         const ok = confirm(`Bạn có muốn sát nhập gói hàng:\n"${arrived.name}"\nvào đơn mua hàng trên lịch:\n"${order.name}"?`);
         if (!ok) return;
 
+        const prevOrders = ordersList.map(o => ({ ...o }));
+        const prevUnmerged = unmergedArrivedList.map(a => ({ ...a }));
+        const prevPending = pendingOrdersList.map(p => ({ ...p }));
+        const optProfit = (Number(order.sold_price || 0) * 0.9) - Number(order.buy_price || 0) - Number(order.ship_fee || 0);
+        const applyMerged = (o) => ({
+          ...o,
+          name: arrived.name || o.name,
+          serial_clean: arrived.serial_clean || o.serial_clean,
+          mvd: o.mvd || arrived.mvd,
+          status: "CHECKED",
+          merged_from_id: arrived.id,
+          profit: optProfit,
+        });
+        ordersList = ordersList.map(o => o.id === Number(orderId) ? applyMerged(o) : o);
+        pendingOrdersList = pendingOrdersList.filter(p => p.id !== Number(orderId));
+        unmergedArrivedList = unmergedArrivedList.filter(a => a.id !== parseInt(arrivedItemId));
+        lastReconcileSig = "";
+        renderCalendar();
+        renderArrivedList();
+
         const r = await fetch("/api/orders/merge", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2116,13 +2136,18 @@
         const j = await r.json();
         if (r.ok) {
           showToast("✅ Sát nhập đơn hàng thành công!");
-          loadMonthData();
           return true;
         } else {
+          ordersList = prevOrders;
+          unmergedArrivedList = prevUnmerged;
+          pendingOrdersList = prevPending;
+          renderCalendar();
+          renderArrivedList();
           showToast("❌ " + (j.error || "Gặp lỗi khi sát nhập"), true);
           return false;
         }
       } catch (e) {
+        loadMonthData();
         showToast("❌ Lỗi kết nối server", true);
         console.error(e);
         return false;
@@ -2156,6 +2181,14 @@
         if (newNote.trim() === "") newNote = "no";
       }
 
+      const prevOrders = ordersList.map(o => ({ ...o }));
+      const prevUnmerged = unmergedArrivedList.map(a => ({ ...a }));
+      ordersList = ordersList.map(o => o.id === Number(itemId) ? { ...o, note: newNote } : o);
+      unmergedArrivedList = unmergedArrivedList.map(a => a.id === Number(itemId) ? { ...a, note: newNote } : a);
+      lastReconcileSig = "";
+      renderCalendar();
+      renderArrivedList();
+
       try {
         const r = await fetch(`/api/items/${itemId}`, {
           method: "POST",
@@ -2165,11 +2198,18 @@
         const j = await r.json();
         if (r.ok) {
           showToast("✅ Đã cập nhật trạng thái khiếu nại!");
-          loadMonthData();
         } else {
+          ordersList = prevOrders;
+          unmergedArrivedList = prevUnmerged;
+          renderCalendar();
+          renderArrivedList();
           showToast("❌ " + (j.error || "Gặp lỗi khi cập nhật"), true);
         }
       } catch (e) {
+        ordersList = prevOrders;
+        unmergedArrivedList = prevUnmerged;
+        renderCalendar();
+        renderArrivedList();
         showToast("❌ Lỗi kết nối", true);
         console.error(e);
       }
@@ -2639,30 +2679,47 @@
       try {
         let r;
         if (orderId) {
-          // Update existing order
+          const idNum = parseInt(orderId);
+          const prevOrders = ordersList.map(o => ({ ...o }));
+          const prevPending = pendingOrdersList.map(p => ({ ...p }));
+          const optProfit = payload.sold_price * 0.9 - payload.buy_price - payload.ship_fee;
+          const patchOrder = (o) => ({ ...o, ...payload, profit: optProfit });
+          ordersList = ordersList.map(o => o.id === idNum ? patchOrder(o) : o);
+          pendingOrdersList = pendingOrdersList.map(p => p.id === idNum ? patchOrder(p) : p);
+          lastReconcileSig = "";
+          closeOrderModal();
+          renderCalendar();
           r = await fetch(`/api/orders/${orderId}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
           });
-        } else {
-          // Create new order via UI
-          r = await fetch("/api/orders", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-          });
+          const j = await r.json();
+          if (r.ok) {
+            showToast("✅ Đã lưu thay đổi!");
+          } else {
+            ordersList = prevOrders;
+            pendingOrdersList = prevPending;
+            renderCalendar();
+            showToast("❌ " + (j.error || "Gặp lỗi khi lưu"), true);
+          }
+          return;
         }
-
+        r = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
         const j = await r.json();
         if (r.ok) {
-          showToast(orderId ? "✅ Đã lưu thay đổi!" : "✅ Đã tạo đơn mua mới!");
+          showToast("✅ Đã tạo đơn mua mới!");
           closeOrderModal();
           loadMonthData();
         } else {
           showToast("❌ " + (j.error || "Gặp lỗi khi lưu"), true);
         }
       } catch (e) {
+        loadMonthData();
         showToast("❌ Lỗi kết nối server", true);
         console.error(e);
       }
@@ -2675,6 +2732,15 @@
       const ok = confirm("Bạn có chắc chắn muốn xóa đơn mua hàng này?");
       if (!ok) return;
 
+      const idNum = parseInt(orderId);
+      const prevOrders = ordersList.map(o => ({ ...o }));
+      const prevPending = pendingOrdersList.map(p => ({ ...p }));
+      ordersList = ordersList.filter(o => o.id !== idNum);
+      pendingOrdersList = pendingOrdersList.filter(p => p.id !== idNum);
+      lastReconcileSig = "";
+      closeOrderModal();
+      renderCalendar();
+
       try {
         const r = await fetch(`/api/orders/${orderId}`, {
           method: "DELETE"
@@ -2682,12 +2748,16 @@
         const j = await r.json();
         if (r.ok) {
           showToast("✅ Đã xóa đơn mua!");
-          closeOrderModal();
-          loadMonthData();
         } else {
+          ordersList = prevOrders;
+          pendingOrdersList = prevPending;
+          renderCalendar();
           showToast("❌ " + (j.error || "Không thể xóa đơn"), true);
         }
       } catch (e) {
+        ordersList = prevOrders;
+        pendingOrdersList = prevPending;
+        renderCalendar();
         showToast("❌ Lỗi kết nối", true);
         console.error(e);
       }

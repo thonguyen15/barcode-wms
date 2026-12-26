@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getDb } from "../db.mjs";
+import { ensureOnce, getDb } from "../db.mjs";
 import { normalizeSellerInput } from "../shipment_parsers.mjs";
 import { mercariItemUrl } from "../watcher_utils.mjs";
 import { parseMaxPriceTable } from "../../../mercari-watcher/src/max_price_table.mjs";
@@ -7,39 +7,41 @@ import { parseMaxPriceTable } from "../../../mercari-watcher/src/max_price_table
 export { normalizeSellerInput };
 
 async function ensureSellerTables(db) {
-  await db.batch([
-    {
-      sql: `CREATE TABLE IF NOT EXISTS mercari_blocked_sellers (
-        seller_id TEXT PRIMARY KEY,
-        item_id TEXT,
-        blocked_at TEXT NOT NULL,
-        blocked_by TEXT
-      )`,
-      args: [],
-    },
-    {
-      sql: `CREATE TABLE IF NOT EXISTS mercari_vip_sellers (
-        seller_id TEXT PRIMARY KEY,
-        item_id TEXT,
-        added_at TEXT NOT NULL,
-        added_by TEXT
-      )`,
-      args: [],
-    },
-    {
-      sql: `CREATE TABLE IF NOT EXISTS mercari_pending_block_sellers (
-        seller_id TEXT PRIMARY KEY,
-        item_type TEXT NOT NULL,
-        item_count INTEGER NOT NULL DEFAULT 3,
-        sample_items_json TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        detected_at TEXT NOT NULL,
-        reviewed_at TEXT,
-        reviewed_by TEXT
-      )`,
-      args: [],
-    },
-  ]);
+  await ensureOnce(db, "seller_tables", () =>
+    db.batch([
+      {
+        sql: `CREATE TABLE IF NOT EXISTS mercari_blocked_sellers (
+          seller_id TEXT PRIMARY KEY,
+          item_id TEXT,
+          blocked_at TEXT NOT NULL,
+          blocked_by TEXT
+        )`,
+        args: [],
+      },
+      {
+        sql: `CREATE TABLE IF NOT EXISTS mercari_vip_sellers (
+          seller_id TEXT PRIMARY KEY,
+          item_id TEXT,
+          added_at TEXT NOT NULL,
+          added_by TEXT
+        )`,
+        args: [],
+      },
+      {
+        sql: `CREATE TABLE IF NOT EXISTS mercari_pending_block_sellers (
+          seller_id TEXT PRIMARY KEY,
+          item_type TEXT NOT NULL,
+          item_count INTEGER NOT NULL DEFAULT 3,
+          sample_items_json TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          detected_at TEXT NOT NULL,
+          reviewed_at TEXT,
+          reviewed_by TEXT
+        )`,
+        args: [],
+      },
+    ]),
+  );
 }
 
 export const watcherSellersRoutes = new Hono();

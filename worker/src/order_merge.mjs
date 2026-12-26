@@ -1,22 +1,34 @@
-import { getDb } from "./db.mjs";
+import { ensureOnce, getDb } from "./db.mjs";
 import { detectCategory, nowISO } from "./items_common.mjs";
 import { isMvdMatch } from "./order_utils.mjs";
 
 export const UNMERGEABLE_STATUSES = new Set(["CREATED", "WAIT", "CHECKED"]);
 
-/** Ensure merge-backup columns exist on the items table. */
+const MERGE_COLUMNS = [
+  ["original_order_name", "TEXT"],
+  ["original_order_category", "TEXT"],
+  ["original_order_package_id", "TEXT"],
+  ["original_order_mvd", "TEXT"],
+  ["original_order_note", "TEXT"],
+];
+
+/** Ensure merge-backup columns exist on the items table once per isolate. */
 export async function ensureOrderMergeColumns(db) {
-  for (const col of [
-    "original_order_name TEXT",
-    "original_order_category TEXT",
-    "original_order_package_id TEXT",
-    "original_order_mvd TEXT",
-    "original_order_note TEXT",
-  ]) {
+  await ensureOnce(db, "order_merge_cols", async () => {
+    let existing = null;
     try {
-      await db.execute(`ALTER TABLE items ADD COLUMN ${col}`);
+      const { rows } = await db.execute("PRAGMA table_info(items)");
+      if (Array.isArray(rows) && rows.length) {
+        existing = new Set(rows.map((r) => String(r.name || "").toLowerCase()));
+      }
     } catch {}
-  }
+    for (const [name, type] of MERGE_COLUMNS) {
+      if (existing && existing.has(name)) continue;
+      try {
+        await db.execute(`ALTER TABLE items ADD COLUMN ${name} ${type}`);
+      } catch {}
+    }
+  });
 }
 
 /** Normalize a category string so aliases like aw/apple_watch compare equal. */
@@ -159,7 +171,7 @@ export async function executeOrderMerge(env, db, order, arrived, actor, { status
 }
 
 /** Atomically unmerge a merged calendar order and restore both order and warehouse item to their original data. */
-export async function executeOrderUnmerge(db, order, physicalItem, actor) {
+export async function executeOrderUnmerge(db, order, physicalItem, actor, { physicalStatusOverride = null } = {}) {
   await ensureOrderMergeColumns(db);
   const t = nowISO();
   const profit = (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -169,7 +181,8 @@ export async function executeOrderUnmerge(db, order, physicalItem, actor) {
       physicalItem.package_id === order.original_order_package_id,
   );
   const restoredStatus =
-    physicalItem && UNMERGEABLE_STATUSES.has(physicalItem.status) ? physicalItem.status : "CREATED";
+    physicalStatusOverride ||
+    (physicalItem && UNMERGEABLE_STATUSES.has(physicalItem.status) ? physicalItem.status : "CREATED");
   const restoredPosted = Math.max(Number(order.is_posted || 0), Number(physicalItem?.is_posted || 0));
   const restoredTgChat = order.tg_chat_id || physicalItem?.tg_chat_id || null;
   const restoredTgMsg = order.tg_msg_id || physicalItem?.tg_msg_id || null;
@@ -289,6 +302,29 @@ export async function toggleCheckAndAutoMerge(env, itemId, actor) {
 
   const updatedAt = nowISO();
   if (item.status === "CHECKED") {
+    if (Number(item.is_order || 0) === 1 && item.merged_from_id) {
+      const { rows: physRows } = await db.execute({
+        sql: "SELECT * FROM items WHERE id = ?",
+        args: [item.merged_from_id],
+      });
+      const physicalItem = physRows[0] || null;
+      const unmerged = await executeOrderUnmerge(db, item, physicalItem, actor, {
+        physicalStatusOverride: "WAIT",
+      });
+      return {
+        ok: true,
+        status: "WAIT",
+        targetItemId: unmerged.physicalItemId || item.id,
+        notionItemId: unmerged.unmergedOrderId,
+        merged: false,
+        unmerged: true,
+        unmergedOrderId: unmerged.unmergedOrderId,
+        restoredItemId: unmerged.physicalItemId,
+        conflict: false,
+        alert: false,
+        message: "↩️ Đã hủy khớp & chuyển lại WAIT",
+      };
+    }
     await db.batch([
       { sql: "UPDATE items SET status = 'WAIT', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
       {

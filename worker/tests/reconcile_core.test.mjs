@@ -10,6 +10,7 @@ import {
   resolveTrackingHref,
 } from "../src/order_utils.mjs";
 import { buildItemQuery } from "../src/item_utils.mjs";
+import { toggleCheckAndAutoMerge } from "../src/order_merge.mjs";
 import {
   allocateBuyPrices,
   classifyProductCategory,
@@ -178,4 +179,85 @@ test("isMvdMatch preserves 4-digit and tracking URL matching and buildItemQuery 
   );
   assert.equal(resolveTrackingHref("2322"), "");
   assert.ok(resolveTrackingHref("725567234770").includes("725567234770"));
+});
+
+test("toggleCheckAndAutoMerge unmerges merged CHECKED order back to original Calendar name/MVD and restores physical item to WAIT", async () => {
+  const batches = [];
+  const mergedOrder = {
+    id: 10,
+    is_order: 1,
+    is_deleted: 0,
+    status: "CHECKED",
+    merged_from_id: 20,
+    package_id: "PKG-PHYS",
+    token: "TOK-PHYS",
+    name: "Web Warehouse Name",
+    mvd: "623526515931",
+    category: "ipad",
+    original_order_name: "Calendar Original Order Name",
+    original_order_category: "iPad",
+    original_order_package_id: "ORD-10",
+    original_order_mvd: "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?no01=623526515931",
+    original_order_note: "no",
+    buy_price: 20000,
+    sold_price: 30000,
+    ship_fee: 780,
+    is_posted: 1,
+    tg_chat_id: "-1001",
+    tg_msg_id: "999",
+  };
+  const physicalItem = {
+    id: 20,
+    is_order: 0,
+    is_deleted: 1,
+    status: "WAIT",
+    package_id: "ORD-10",
+    token: "TOK-ORD",
+    name: "Web Warehouse Name",
+    mvd: "623526515931",
+    is_posted: 0,
+  };
+  const mockDb = {
+    async execute(q) {
+      const sql = typeof q === "string" ? q : q.sql;
+      if (sql.includes("PRAGMA table_info")) {
+        return {
+          rows: [
+            { name: "original_order_name" },
+            { name: "original_order_category" },
+            { name: "original_order_package_id" },
+            { name: "original_order_mvd" },
+            { name: "original_order_note" },
+          ],
+        };
+      }
+      const id = Number(q.args?.[0]);
+      if (id === 10) return { rows: [mergedOrder] };
+      if (id === 20) return { rows: [physicalItem] };
+      return { rows: [] };
+    },
+    async batch(stmts) {
+      batches.push(stmts);
+    },
+  };
+
+  const res = await toggleCheckAndAutoMerge({ __DB_CLIENT: mockDb }, 10, "tho");
+  assert.equal(res.ok, true);
+  assert.equal(res.status, "WAIT");
+  assert.equal(res.unmerged, true);
+  assert.equal(res.targetItemId, 20);
+  assert.equal(res.notionItemId, 10);
+
+  const flat = batches.flat();
+  const restoreOrderStmt = flat.find((s) => s.sql.includes("status = 'ORDERED'") && s.args.includes(10));
+  assert.ok(restoreOrderStmt, "Expected Calendar order to be restored to ORDERED");
+  assert.ok(restoreOrderStmt.sql.includes("original_order_name"));
+  assert.ok(restoreOrderStmt.args.includes("https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?no01=623526515931"));
+  assert.ok(restoreOrderStmt.args.includes("ORD-10"));
+
+  const restorePhysStmt = flat.find((s) => s.sql.includes("is_deleted = 0") && s.args.includes(20));
+  assert.ok(restorePhysStmt, "Expected physical warehouse item to be restored");
+  assert.ok(restorePhysStmt.args.includes("WAIT"));
+  assert.ok(restorePhysStmt.args.includes("-1001"));
+  assert.ok(restorePhysStmt.args.includes("999"));
 });

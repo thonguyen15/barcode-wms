@@ -1,4 +1,4 @@
-import { getDb } from "./db.mjs";
+import { ensureOnce, getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
 import { extractTrackingCode, normalizeProductLink, resolveTrackingHref } from "./order_utils.mjs";
 import {
@@ -61,21 +61,23 @@ function formatShortProductLink(rawLink) {
   return `<a href="${escTg(href)}">${escTg(label)}</a>`;
 }
 
-/** Ensure tracking columns exist on the items table using 1 PRAGMA check when already migrated. */
+/** Ensure tracking columns exist on the items table once per isolate using 1 PRAGMA check. */
 export async function ensureTrackingColumns(db) {
-  let existing = null;
-  try {
-    const { rows } = await db.execute("PRAGMA table_info(items)");
-    if (Array.isArray(rows) && rows.length) {
-      existing = new Set(rows.map((r) => String(r.name || "").toLowerCase()));
-    }
-  } catch {}
-  for (const [name, type] of TRACKING_COLUMNS) {
-    if (existing && existing.has(name)) continue;
+  await ensureOnce(db, "tracking_cols", async () => {
+    let existing = null;
     try {
-      await db.execute(`ALTER TABLE items ADD COLUMN ${name} ${type}`);
+      const { rows } = await db.execute("PRAGMA table_info(items)");
+      if (Array.isArray(rows) && rows.length) {
+        existing = new Set(rows.map((r) => String(r.name || "").toLowerCase()));
+      }
     } catch {}
-  }
+    for (const [name, type] of TRACKING_COLUMNS) {
+      if (existing && existing.has(name)) continue;
+      try {
+        await db.execute(`ALTER TABLE items ADD COLUMN ${name} ${type}`);
+      } catch {}
+    }
+  });
 }
 
 /** Check active orders across Yamato, JP Post, and Sagawa; persist status and alert Telegram only on abnormal or delivered states. */

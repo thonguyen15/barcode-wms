@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getDb } from "../db.mjs";
+import { ensureOnce, getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import {
   extractProductCode,
@@ -19,49 +19,51 @@ import { syncOrdersByCodeToNotion, syncOrderToNotion } from "../notion_sync.mjs"
 import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 async function ensureReconcileTables(db) {
-  await db.batch([
-    {
-      sql: `CREATE TABLE IF NOT EXISTS purchase_orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        mercari_item_id TEXT UNIQUE NOT NULL,
-        title TEXT,
-        total_buy_price REAL NOT NULL DEFAULT 0,
-        mvd TEXT,
-        ship_fee REAL DEFAULT 0,
-        order_date TEXT,
-        item_count INTEGER NOT NULL DEFAULT 1,
-        status TEXT NOT NULL DEFAULT 'ORDERED',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      args: [],
-    },
-    {
-      sql: `CREATE TABLE IF NOT EXISTS purchase_order_items (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        order_id INTEGER NOT NULL,
-        mercari_item_id TEXT NOT NULL,
-        mvd TEXT,
-        name TEXT NOT NULL,
-        category TEXT NOT NULL,
-        model_key TEXT,
-        buy_price REAL NOT NULL DEFAULT 0,
-        expected_sell_price REAL NOT NULL DEFAULT 0,
-        reconcile_status TEXT NOT NULL DEFAULT 'PENDING',
-        matched_wms_item_id INTEGER,
-        matched_package_id TEXT,
-        serial_clean TEXT,
-        match_note TEXT,
-        sold_price REAL DEFAULT 0,
-        sold_at TEXT,
-        profit REAL DEFAULT 0,
-        notion_synced_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      args: [],
-    },
-  ]);
+  await ensureOnce(db, "reconcile_tables", () =>
+    db.batch([
+      {
+        sql: `CREATE TABLE IF NOT EXISTS purchase_orders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          mercari_item_id TEXT UNIQUE NOT NULL,
+          title TEXT,
+          total_buy_price REAL NOT NULL DEFAULT 0,
+          mvd TEXT,
+          ship_fee REAL DEFAULT 0,
+          order_date TEXT,
+          item_count INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'ORDERED',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+        args: [],
+      },
+      {
+        sql: `CREATE TABLE IF NOT EXISTS purchase_order_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          order_id INTEGER NOT NULL,
+          mercari_item_id TEXT NOT NULL,
+          mvd TEXT,
+          name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          model_key TEXT,
+          buy_price REAL NOT NULL DEFAULT 0,
+          expected_sell_price REAL NOT NULL DEFAULT 0,
+          reconcile_status TEXT NOT NULL DEFAULT 'PENDING',
+          matched_wms_item_id INTEGER,
+          matched_package_id TEXT,
+          serial_clean TEXT,
+          match_note TEXT,
+          sold_price REAL DEFAULT 0,
+          sold_at TEXT,
+          profit REAL DEFAULT 0,
+          notion_synced_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+        args: [],
+      },
+    ]),
+  );
 }
 
 async function insertCalendarOrderRow(env, db, { name, buyPrice, expectedSellPrice, link, orderDate, category, mvd, now }) {

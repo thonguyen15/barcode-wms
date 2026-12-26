@@ -107,7 +107,7 @@ itemRoutes.get("/items", requireAuth, async (c) => {
   const [listResult, summaryResult] = await batch(c.env, [
     {
       sql: `SELECT id, package_id, name, serial_clean, mvd, status, inventory_status, is_posted, last_inventory_at, created_at, updated_at, category
-        FROM items WHERE ${clause} ORDER BY datetime(updated_at) DESC LIMIT 1000`,
+        FROM items WHERE ${clause} ORDER BY updated_at DESC LIMIT 1000`,
       args: params,
     },
     {
@@ -426,13 +426,15 @@ itemRoutes.post("/items/:id/meru-logged", requireAuth, async (c) => {
   if (!result.ok) return c.json({ error: result.error }, result.httpStatus || 400);
 
   c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.targetItemId));
-  c.executionCtx.waitUntil(syncOrderToNotion(c.env, result.targetItemId));
+  c.executionCtx.waitUntil(syncOrderToNotion(c.env, result.notionItemId || result.targetItemId));
   return c.json({
     ok: true,
     status: result.status,
     merged: result.merged,
+    unmerged: Boolean(result.unmerged),
     merged_order_id: result.mergedOrderId || null,
     merged_order_name: result.mergedOrderName || null,
+    restored_item_id: result.restoredItemId || null,
     conflict: result.conflict,
     message: result.message,
   });

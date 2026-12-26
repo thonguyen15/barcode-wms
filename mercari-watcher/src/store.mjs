@@ -79,6 +79,7 @@ export function createStore(client) {
       "CREATE INDEX IF NOT EXISTS idx_mercari_seen_first_seen ON mercari_seen_items(first_seen_at)",
       "CREATE INDEX IF NOT EXISTS idx_items_order_del_date ON items(is_order, is_deleted, order_date)",
       "CREATE INDEX IF NOT EXISTS idx_items_del_status ON items(is_deleted, status)",
+      "CREATE INDEX IF NOT EXISTS idx_items_del_updated ON items(is_deleted, updated_at DESC)",
       "CREATE INDEX IF NOT EXISTS idx_items_mvd ON items(mvd)",
     ];
     for (const sql of indexes) {

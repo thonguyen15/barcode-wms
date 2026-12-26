@@ -210,8 +210,15 @@
     }
     function fmtTime(s) { if (!s) return "-"; try { return new Date(s).toLocaleString(); } catch (e) { return s; } }
     async function logout() { await fetch("/api/logout", { method: "POST" }); location.href = "/login.html"; }
+    let cachedMe = null;
+    let mePromise = null;
+    async function getMe() {
+      if (cachedMe) return cachedMe;
+      if (!mePromise) mePromise = fetch("/api/me").then(r => r.json()).then(j => { cachedMe = j; return j; });
+      return mePromise;
+    }
     async function checkAdmin() {
-      const r = await fetch("/api/me"); const j = await r.json();
+      const j = await getMe();
       if (j.role === 'admin') {
         const navRec = document.getElementById("navReconcile"); if (navRec) navRec.style.display = "inline-block";
         if (j.user === 'tho') {
@@ -225,27 +232,63 @@
     const params = new URLSearchParams(location.search);
     const id = params.get("id");
     let currentItem = null;
+    let cachedQrDataUrl = "";
+    let cachedLabelKey = "";
+    let cachedLabelPng = "";
 
     async function setStatus(to_status) {
-      await fetch(`/api/items/${encodeURIComponent(id)}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to_status }) });
-      loadAll();
+      if (!currentItem) return;
+      const prev = { ...currentItem };
+      lastItemSig = "";
+      await renderItemCard({ ...currentItem, status: to_status });
+      const r = await fetch(`/api/items/${encodeURIComponent(id)}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to_status }) });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        await renderItemCard(prev);
+        alert(j.error || "Không thể cập nhật trạng thái");
+        return;
+      }
+      loadHistory();
     }
     async function setInventory(inventory_status) {
-      await fetch(`/api/items/${encodeURIComponent(id)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ inventory_status }) });
-      loadAll();
+      if (!currentItem) return;
+      const prev = { ...currentItem };
+      lastItemSig = "";
+      await renderItemCard({ ...currentItem, inventory_status });
+      const r = await fetch(`/api/items/${encodeURIComponent(id)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ inventory_status }) });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        await renderItemCard(prev);
+        alert(j.error || "Không thể cập nhật tồn kho");
+        return;
+      }
+      loadHistory();
     }
     async function togglePosted() {
       if (!currentItem) return;
+      const prev = { ...currentItem };
       const next = currentItem.is_posted ? 0 : 1;
+      lastItemSig = "";
+      await renderItemCard({ ...currentItem, is_posted: next });
       const r = await fetch(`/api/items/${encodeURIComponent(id)}/posted`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_posted: next })
       });
-      if (r.ok) loadAll();
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        await renderItemCard(prev);
+        alert(j.error || "Không thể cập nhật trạng thái đăng bán");
+        return;
+      }
+      loadHistory();
     }
     async function toggleCheck() {
       if (!currentItem) return;
+      const prev = { ...currentItem };
+      const optimisticStatus = currentItem.status === "CHECKED" ? "WAIT" : "CHECKED";
+      lastItemSig = "";
+      await renderItemCard({ ...currentItem, status: optimisticStatus });
       const r = await fetch(`/api/items/${encodeURIComponent(id)}/meru-logged`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -253,6 +296,7 @@
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
+        await renderItemCard(prev);
         alert(j.error || "Không thể đổi trạng thái");
         return;
       }
@@ -263,7 +307,12 @@
         location.replace(`/item.html?id=${encodeURIComponent(j.merged_order_id)}`);
         return;
       }
-      loadAll();
+      if (j.unmerged && j.restored_item_id && String(j.restored_item_id) !== String(id)) {
+        location.replace(`/item.html?id=${encodeURIComponent(j.restored_item_id)}`);
+        return;
+      }
+      if (j.status) await renderItemCard({ ...currentItem, status: j.status });
+      loadHistory();
     }
     async function delItem() {
       if (!confirm("Xoá sản phẩm này?")) return;
@@ -271,7 +320,6 @@
       location.href = "/list.html";
     }
 
-    let cachedMe = null;
     let lastItemSig = "";
     let lastHistorySig = "";
     let itemPolling = false;
@@ -288,10 +336,13 @@
       const sig = JSON.stringify(json.item);
       if (silent && sig === lastItemSig) return;
       lastItemSig = sig;
+      await renderItemCard(json.item, json.qrDataUrl);
+    }
 
-      const it = json.item; currentItem = it;
-      if (!cachedMe) cachedMe = await (await fetch("/api/me")).json();
-      const me = cachedMe;
+    async function renderItemCard(it, qrDataUrl) {
+      currentItem = it;
+      if (qrDataUrl) cachedQrDataUrl = qrDataUrl;
+      const me = await getMe();
       const isAdmin = me.role === "admin";
       const isStaff = me.role === "admin" || me.role === "staff";
       const isEntry = me.role === "entry";
@@ -380,14 +431,20 @@
     </div>
   `;
 
-      const png = await makeLabelPng({ mvd: extractTrackingNumber(it.mvd), serial: it.serial_clean || it.serial_raw, name: it.name, qrDataUrl: json.qrDataUrl });
-      document.getElementById("photoBox").innerHTML = `
+      const labelKey = `${it.mvd || ""}|${it.serial_clean || it.serial_raw || ""}|${it.name || ""}|${cachedQrDataUrl}`;
+      if (cachedQrDataUrl) {
+        if (labelKey !== cachedLabelKey || !cachedLabelPng) {
+          cachedLabelPng = await makeLabelPng({ mvd: extractTrackingNumber(it.mvd), serial: it.serial_clean || it.serial_raw, name: it.name, qrDataUrl: cachedQrDataUrl });
+          cachedLabelKey = labelKey;
+        }
+        document.getElementById("photoBox").innerHTML = `
     <div style="background:var(--bg); padding:20px; border-radius:16px; text-align:center">
       <div class="detail-label" style="margin-bottom:12px">Bản xem trước Tem In</div>
-      <img src="${png}" style="max-width:320px; width:100%; border-radius:4px; box-shadow:var(--shadow-lg)"/>
+      <img src="${cachedLabelPng}" style="max-width:320px; width:100%; border-radius:4px; box-shadow:var(--shadow-lg)"/>
       <div style="font-size:12px; color:var(--muted); margin-top:8px">Mã QR chứa Token bảo mật để truy cập nhanh</div>
     </div>
   `;
+      }
     }
 
     async function loadHistory({ silent = false } = {}) {
