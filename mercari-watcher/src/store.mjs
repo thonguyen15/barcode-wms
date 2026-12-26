@@ -1,6 +1,9 @@
 import { createClient } from "@libsql/client";
+import { markInventoryInStockByCodes as runInventorySync } from "./inventory_sync.mjs";
+import { createSeenCache } from "./seen_cache.mjs";
 
 export function createStore(client) {
+  const seenCache = createSeenCache();
   async function init() {
     await client.execute(`CREATE TABLE IF NOT EXISTS mercari_watches (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,6 +73,19 @@ export function createStore(client) {
       reviewed_at TEXT,
       reviewed_by TEXT
     )`);
+    const indexes = [
+      "CREATE INDEX IF NOT EXISTS idx_mercari_alerts_item_id ON mercari_alerts(item_id)",
+      "CREATE INDEX IF NOT EXISTS idx_mercari_alerts_sent_at ON mercari_alerts(sent_at)",
+      "CREATE INDEX IF NOT EXISTS idx_mercari_seen_first_seen ON mercari_seen_items(first_seen_at)",
+      "CREATE INDEX IF NOT EXISTS idx_items_order_del_date ON items(is_order, is_deleted, order_date)",
+      "CREATE INDEX IF NOT EXISTS idx_items_del_status ON items(is_deleted, status)",
+      "CREATE INDEX IF NOT EXISTS idx_items_mvd ON items(mvd)",
+    ];
+    for (const sql of indexes) {
+      try {
+        await client.execute(sql);
+      } catch {}
+    }
   }
 
   async function listWatches() {
@@ -112,21 +128,30 @@ export function createStore(client) {
 
   async function getSeenItems(itemIds) {
     const seen = new Map();
-    for (let i = 0; i < itemIds.length; i += 50) {
-      const chunk = itemIds.slice(i, i + 50);
+    const missing = [];
+    for (const rawId of itemIds || []) {
+      const id = String(rawId);
+      const cached = seenCache.get(id);
+      if (cached) seen.set(id, cached);
+      else missing.push(id);
+    }
+    for (let i = 0; i < missing.length; i += 50) {
+      const chunk = missing.slice(i, i + 50);
       const placeholders = chunk.map(() => "?").join(", ");
       const rs = await client.execute({
         sql: `SELECT item_id, watch_id, price, created_unix, first_seen_at FROM mercari_seen_items WHERE item_id IN (${placeholders})`,
         args: chunk,
       });
       for (const row of rs.rows) {
-        seen.set(String(row.item_id), {
+        const entry = {
           itemId: String(row.item_id),
           watchId: Number(row.watch_id),
           price: Number(row.price || 0),
           createdUnix: Number(row.created_unix || 0),
           firstSeenAt: String(row.first_seen_at || ""),
-        });
+        };
+        seenCache.set(entry.itemId, entry);
+        seen.set(entry.itemId, entry);
       }
     }
     return seen;
@@ -137,6 +162,7 @@ export function createStore(client) {
   }
 
   async function updateSeenPrice(itemId, price) {
+    seenCache.updatePrice(itemId, price);
     await client.execute({
       sql: "UPDATE mercari_seen_items SET price = ? WHERE item_id = ?",
       args: [String(price), String(itemId)],
@@ -182,11 +208,23 @@ export function createStore(client) {
          ON CONFLICT(item_id) DO NOTHING`,
         args,
       );
+      for (const r of chunk) {
+        if (!seenCache.get(r.itemId)) {
+          seenCache.set(r.itemId, {
+            itemId: String(r.itemId),
+            watchId: Number(r.watchId),
+            price: Number(r.price || 0),
+            createdUnix: Number(r.createdUnix || 0),
+            firstSeenAt: String(r.firstSeenAt || ""),
+          });
+        }
+      }
     }
   }
 
   async function deleteSeen(itemIds) {
     if (!itemIds.length) return;
+    seenCache.removeMany(itemIds);
     for (let i = 0; i < itemIds.length; i += 50) {
       const chunk = itemIds.slice(i, i + 50);
       const placeholders = chunk.map(() => "?").join(", ");
@@ -207,6 +245,7 @@ export function createStore(client) {
   }
 
   async function pruneSeen(beforeIso) {
+    seenCache.pruneBefore(beforeIso);
     const rs = await client.execute({
       sql: "DELETE FROM mercari_seen_items WHERE first_seen_at < ?",
       args: [beforeIso],
@@ -375,59 +414,8 @@ export function createStore(client) {
     return { queued: true };
   }
 
-  async function markInventoryInStockByCodes(codes, { actor = "profile-checker", nowIso = new Date().toISOString() } = {}) {
-    const unique = [...new Set((codes || []).map((c) => String(c || "").trim().toUpperCase()).filter(Boolean))];
-    if (!unique.length) return { matched: [], updated: [], alreadyInStock: [] };
-    const matchedMap = new Map();
-    try {
-      for (let i = 0; i < unique.length; i += 40) {
-        const chunk = unique.slice(i, i + 40);
-        const placeholders = chunk.map(() => "?").join(", ");
-        const rs = await client.execute({
-          sql: `SELECT id, package_id, name, serial_clean, inventory_status
-                FROM items
-                WHERE is_deleted = 0
-                  AND (COALESCE(is_order, 0) = 0 OR COALESCE(status, '') != 'ORDERED')
-                  AND (UPPER(COALESCE(serial_clean, '')) IN (${placeholders})
-                       OR UPPER(COALESCE(package_id, '')) IN (${placeholders}))`,
-          args: [...chunk, ...chunk],
-        });
-        for (const r of rs.rows) {
-          matchedMap.set(Number(r.id), {
-            id: Number(r.id),
-            packageId: String(r.package_id || ""),
-            name: String(r.name || ""),
-            serialClean: String(r.serial_clean || ""),
-            inventoryStatus: String(r.inventory_status || "UNKNOWN").toUpperCase(),
-          });
-        }
-      }
-    } catch {
-      return { matched: [], updated: [], alreadyInStock: [] };
-    }
-    const matched = [...matchedMap.values()];
-    const updated = [];
-    const alreadyInStock = [];
-    for (const row of matched) {
-      if (row.inventoryStatus === "UNKNOWN") {
-        await client.execute({
-          sql: `UPDATE items
-                SET inventory_status = 'IN_STOCK', last_inventory_at = ?, last_inventory_by = ?, updated_at = ?
-                WHERE id = ? AND UPPER(COALESCE(inventory_status, 'UNKNOWN')) = 'UNKNOWN'`,
-          args: [nowIso, actor, nowIso, row.id],
-        });
-        try {
-          await client.execute({
-            sql: "INSERT INTO inventory_logs (item_id, action, actor, created_at) VALUES (?, 'IN_STOCK', ?, ?)",
-            args: [row.id, actor, nowIso],
-          });
-        } catch {}
-        updated.push(row);
-      } else if (row.inventoryStatus === "IN_STOCK") {
-        alreadyInStock.push(row);
-      }
-    }
-    return { matched, updated, alreadyInStock };
+  async function markInventoryInStockByCodes(codes, opts = {}) {
+    return runInventorySync(client, codes, opts);
   }
 
   return {

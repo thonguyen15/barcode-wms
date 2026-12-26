@@ -409,7 +409,7 @@
     async function checkInventoryToday() {
       if (MODE === "INVENTORY") renderInvTable({ silent: true });
     }
-    setInterval(checkInventoryToday, 5000);
+    setInterval(() => { if (!document.hidden) checkInventoryToday(); }, 30000);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) checkInventoryToday();
     });

@@ -76,7 +76,7 @@ const ENV_SOURCES = {
   reported_keyword_suggestions: [],
 };
 
-export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 10000 }) {
+export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 60000 }) {
   let cache = {};
   const changeHandlers = new Map();
 

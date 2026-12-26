@@ -451,7 +451,7 @@ async function main() {
     runProfileCheck: () => profileChecker.runNow(),
     log,
   });
-  const sellerSyncTimer = setInterval(syncSellersFromStore, 10000);
+  const sellerSyncTimer = setInterval(syncSellersFromStore, 60000);
   if (typeof sellerSyncTimer.unref === "function") sellerSyncTimer.unref();
   pruneLoop();
   log({ level: "info", msg: "started", healthPort });

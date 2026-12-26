@@ -106,7 +106,7 @@ function initWatchSpeedAndPendingBlocks() {
     });
   }
   loadPendingBlocks();
-  setInterval(loadPendingBlocks, 30000);
+  setInterval(() => { if (!document.hidden) loadPendingBlocks(); }, 60000);
 }
 initWatchSpeedAndPendingBlocks();
 `;

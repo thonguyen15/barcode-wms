@@ -2749,7 +2749,7 @@
       }
     });
 
-    setInterval(() => loadMonthData({ silent: true }), 5000);
+    setInterval(() => { if (!document.hidden) loadMonthData({ silent: true }); }, 30000);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) loadMonthData({ silent: true });
     });

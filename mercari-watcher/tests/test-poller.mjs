@@ -351,3 +351,64 @@ test("per-watch custom pollMinSec/pollMaxSec overrides global interval and prior
   const awSnap = JSON.parse(store.statusRows.snapshot).watches.find((w) => w.id === 2);
   assert.equal(awSnap.intervalMs, 2500);
 });
+
+test("seen-only price drop updates seen price once and idle ticks avoid hammering listWatches or snapshot", async () => {
+  const seenMeta = new Map([["m_seen_only", { itemId: "m_seen_only", price: 30000 }]]);
+  let alertHistCalls = 0;
+  let listWatchCalls = 0;
+  let snapshotWrites = 0;
+  const base = fakeStore();
+  const store = {
+    ...base,
+    async listWatches() {
+      listWatchCalls += 1;
+      return base.watches;
+    },
+    async setStatus(k, v) {
+      snapshotWrites += 1;
+      base.statusRows[k] = v;
+    },
+    async getSeenItems(ids) {
+      const m = new Map();
+      for (const id of ids) if (seenMeta.has(id)) m.set(id, seenMeta.get(id));
+      return m;
+    },
+    async updateSeenPrice(id, price) {
+      seenMeta.set(String(id), { itemId: String(id), price: Number(price) });
+    },
+    async getAlertHistoryByIds() {
+      alertHistCalls += 1;
+      return new Map();
+    },
+  };
+  let ts = 10_000_000;
+  const oldCreated = ts / 1000 - 3600;
+  const poller = createPoller({
+    store,
+    searchMercari: async () => ({
+      items: [{ id: "m_seen_only", name: "Baseline iPad", price: "25000", created: oldCreated, thumbnails: [] }],
+      numFound: 1,
+    }),
+    alert: async () => ({ ok: true, mode: "photo" }),
+    alertError: async () => {},
+    now: () => ts,
+    random: () => 0,
+  });
+
+  await poller.tick();
+  assert.equal(alertHistCalls, 1);
+  assert.equal(seenMeta.get("m_seen_only").price, 25000);
+  assert.equal(listWatchCalls, 1);
+  assert.equal(snapshotWrites, 1);
+
+  for (let i = 0; i < 6; i += 1) {
+    ts += 500;
+    await poller.tick();
+  }
+  assert.equal(listWatchCalls, 1);
+  assert.equal(snapshotWrites, 1);
+
+  ts += 10_000;
+  await poller.tick();
+  assert.equal(alertHistCalls, 1);
+});

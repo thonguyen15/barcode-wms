@@ -6,6 +6,9 @@ const MAX_ALERT_ITEMS = 5;
 const QUIET_RECHECK_MS = 60 * 1000;
 const PRICE_DROP_MIN_RATIO = 0.1;
 const LOOP_TICK_MS = 500;
+const WATCH_CACHE_TTL_MS = 15 * 1000;
+const SNAPSHOT_MIN_INTERVAL_MS = 5 * 1000;
+const SNAPSHOT_IDLE_INTERVAL_MS = 30 * 1000;
 
 export function createPoller({
   store,
@@ -33,6 +36,10 @@ export function createPoller({
   }
   const state = new Map();
   const requestTimes = [];
+  let cachedWatches = null;
+  let lastWatchesAt = 0;
+  let lastSnapshotAt = 0;
+  let lastSnapshotPaused = null;
   function currentDayKey() {
     return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(now()));
   }
@@ -163,6 +170,8 @@ export function createPoller({
             ...c.item,
             priceDrop: { oldPrice: c.oldPrice, newPrice: c.newPrice, dropPercent: c.dropPercent },
           });
+        } else if (typeof store.updateSeenPrice === "function") {
+          await store.updateSeenPrice(c.item.id, c.newPrice);
         }
       }
     }
@@ -248,8 +257,12 @@ export function createPoller({
         await store.deleteSeen(failedIds);
       }
     }
+    const nextIntervalSec = Math.round(s.intervalMs / 1000);
+    watch.intervalSec = nextIntervalSec;
+    watch.lastRunAt = runAtIso;
+    watch.lastError = null;
     await store.updateWatchRun(watch.id, {
-      intervalSec: Math.round(s.intervalMs / 1000),
+      intervalSec: nextIntervalSec,
       lastRunAt: runAtIso,
       lastError: null,
     });
@@ -261,12 +274,19 @@ export function createPoller({
     return requestTimes.length;
   }
 
-  async function writeSnapshot() {
-    const ts = now();
-    const watches = await store.listWatches();
+  async function getWatches(ts) {
+    if (!cachedWatches || ts - lastWatchesAt >= WATCH_CACHE_TTL_MS) {
+      cachedWatches = await store.listWatches();
+      lastWatchesAt = ts;
+    }
+    return cachedWatches;
+  }
+
+  async function writeSnapshot(watches, ts) {
+    const paused = Boolean(isPaused());
     const snapshot = {
       updatedAt: new Date().toISOString(),
-      paused: Boolean(isPaused()),
+      paused,
       alertedToday: alertedTodayCount,
       budgetUsedLastMinute: budgetUsedLastMinute(ts),
       telegramLastError: getTelegramLastError(),
@@ -286,6 +306,8 @@ export function createPoller({
         };
       }),
     };
+    lastSnapshotAt = ts;
+    lastSnapshotPaused = paused;
     await store.setStatus("snapshot", JSON.stringify(snapshot));
     return snapshot;
   }
@@ -293,11 +315,15 @@ export function createPoller({
   async function tick() {
     rollDailyCounter();
     const ts = now();
-    if (isPaused()) {
-      await writeSnapshot();
+    const paused = Boolean(isPaused());
+    const pauseChanged = lastSnapshotPaused !== null && paused !== lastSnapshotPaused;
+    if (paused) {
+      if (lastSnapshotAt === 0 || pauseChanged || ts - lastSnapshotAt >= SNAPSHOT_IDLE_INTERVAL_MS) {
+        await writeSnapshot(await getWatches(ts), ts);
+      }
       return;
     }
-    const watches = await store.listWatches();
+    const watches = await getWatches(ts);
     const quiet = isQuietHour(ts);
     const priorityOf = (w) => {
       const custom = typeof getWatchPollRange === "function" ? getWatchPollRange(w.id) : null;
@@ -306,6 +332,7 @@ export function createPoller({
     const dueWatches = watches
       .filter((watch) => watch.enabled)
       .sort((a, b) => priorityOf(a) - priorityOf(b) || getState(a).lastPollAt - getState(b).lastPollAt);
+    let didPoll = false;
     for (const watch of dueWatches) {
       const s = getState(watch);
       if (ts < s.pausedUntil) continue;
@@ -319,10 +346,18 @@ export function createPoller({
         continue;
       }
       s.lastPollAt = ts;
+      didPoll = true;
       await pollWatch(watch, ts);
       s.nextRunAt = now() + s.intervalMs;
     }
-    await writeSnapshot();
+    const shouldWriteSnapshot =
+      lastSnapshotAt === 0 ||
+      pauseChanged ||
+      (didPoll && ts - lastSnapshotAt >= SNAPSHOT_MIN_INTERVAL_MS) ||
+      ts - lastSnapshotAt >= SNAPSHOT_IDLE_INTERVAL_MS;
+    if (shouldWriteSnapshot) {
+      await writeSnapshot(watches, now());
+    }
   }
 
   async function loop() {

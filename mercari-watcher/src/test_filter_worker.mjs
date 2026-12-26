@@ -14,7 +14,7 @@ import {
   parseMaxPriceTable,
 } from "./max_price_table.mjs";
 
-const POLL_MS = 1500;
+const POLL_MS = 4000;
 const REQ_PREFIX = "test_filter_req:";
 const RES_PREFIX = "test_filter_res:";
 const PROFILE_REQ_PREFIX = "profile_check_req:";
@@ -240,7 +240,8 @@ export function startTestFilterLoop(deps) {
     if (running) return;
     running = true;
     try {
-      const pending = await store.listStatusByPrefix(REQ_PREFIX);
+      const allStatus = await store.listStatusByPrefix("");
+      const pending = allStatus.filter((r) => r.key.startsWith(REQ_PREFIX));
       for (const row of pending) {
         const reqId = row.key.slice(REQ_PREFIX.length);
         await store.deleteStatus(row.key);
@@ -260,7 +261,7 @@ export function startTestFilterLoop(deps) {
         log({ level: "info", msg: "test_filter_processed", reqId, itemId: req.itemId, passed: result.passed });
       }
       if (typeof deps.runProfileCheck === "function") {
-        const profPending = await store.listStatusByPrefix(PROFILE_REQ_PREFIX);
+        const profPending = allStatus.filter((r) => r.key.startsWith(PROFILE_REQ_PREFIX));
         for (const row of profPending) {
           const reqId = row.key.slice(PROFILE_REQ_PREFIX.length);
           await store.deleteStatus(row.key);

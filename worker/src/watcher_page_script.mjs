@@ -489,7 +489,7 @@ async function refreshAll() {
   } catch (err) {
     toast(\`Lỗi: \${err.message}\`);
   }
-  setInterval(loadStatus, 5000);
-  setInterval(loadAlerts, 5000);
+  setInterval(() => { if (!document.hidden) loadStatus(); }, 15000);
+  setInterval(() => { if (!document.hidden) loadAlerts(); }, 15000);
 })();
 `;

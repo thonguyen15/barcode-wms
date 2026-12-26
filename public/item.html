@@ -436,7 +436,7 @@
       }
     }
     loadAll();
-    setInterval(() => loadAll({ silent: true }), 5000);
+    setInterval(() => { if (!document.hidden) loadAll({ silent: true }); }, 30000);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) loadAll({ silent: true });
     });

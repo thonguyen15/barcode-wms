@@ -1,6 +1,6 @@
 import { getDb } from "./db.mjs";
 import { escapeTelegramHtml as escTg } from "./format_utils.mjs";
-import { extractTrackingCode } from "./order_utils.mjs";
+import { extractTrackingCode, normalizeProductLink, resolveTrackingHref } from "./order_utils.mjs";
 import {
   checkTrackingStatus,
   classifyShippingStage,
@@ -32,6 +32,34 @@ export {
   parseYamatoHtml,
   shouldNotifyShippingStage,
 } from "./shipment_parsers.mjs";
+
+function formatShortProductLink(rawLink) {
+  const norm = normalizeProductLink(rawLink || "");
+  if (!norm) return "";
+  if (!/^https?:\/\//i.test(norm)) return escTg(norm);
+  let href = norm;
+  let label = norm.replace(/^https?:\/\/(www\.)?/i, "");
+  const mercariItem = norm.match(/^https?:\/\/jp\.mercari\.com\/item\/(m\d+)/i);
+  const mercariShop = norm.match(/^https?:\/\/jp\.mercari\.com\/shops\/product\/([A-Za-z0-9_-]+)/i);
+  const yahooItem = norm.match(/^https?:\/\/paypayfleamarket\.yahoo\.co\.jp\/item\/(z\d+)/i);
+  if (mercariItem) {
+    const id = mercariItem[1].toLowerCase();
+    href = `https://jp.mercari.com/item/${id}`;
+    label = `Mercari · ${id}`;
+  } else if (mercariShop) {
+    const id = mercariShop[1];
+    href = `https://jp.mercari.com/shops/product/${id}`;
+    label = `Mercari Shops · ${id}`;
+  } else if (yahooItem) {
+    const id = yahooItem[1].toLowerCase();
+    href = `https://paypayfleamarket.yahoo.co.jp/item/${id}`;
+    label = `Yahoo Furima · ${id}`;
+  } else {
+    const noQuery = label.split("?")[0];
+    label = noQuery.length > 42 ? `${noQuery.slice(0, 26)}…${noQuery.slice(-12)}` : noQuery;
+  }
+  return `<a href="${escTg(href)}">${escTg(label)}</a>`;
+}
 
 /** Ensure tracking columns exist on the items table using 1 PRAGMA check when already migrated. */
 export async function ensureTrackingColumns(db) {
@@ -142,17 +170,20 @@ export async function checkDeliveredShipments(
     const transition = prevDisplay && prevDisplay !== status.statusText
       ? `${escTg(prevDisplay)} → <b>${escTg(status.statusText)}</b>`
       : `<b>${escTg(status.statusText)}</b>`;
-    const header = status.delivered
-      ? `📦 <b>HÀNG ĐÃ GIAO TỚI (${escTg(status.carrier)})</b>`
-      : `${stage.icon} <b>CẢNH BÁO VẬN CHUYỂN — ${escTg(stage.label)} (${escTg(status.carrier)})</b>`;
+    const dateSuffix = status.latestDate ? ` (${escTg(status.latestDate)})` : "";
+    const statusIcon = status.delivered ? "📦" : stage.icon;
     const mvdCode = extractTrackingCode(mvd) || mvd;
+    const mvdHref = resolveTrackingHref(mvd, status.carrier);
+    const mvdHtml = mvdHref
+      ? `<a href="${escTg(mvdHref)}">${escTg(mvdCode)}</a>`
+      : `<code>${escTg(mvdCode)}</code>`;
     const lines = [
-      header,
-      `🏷 Tên: <b>${escTg(titleList)}</b>`,
-      `🚚 MVD: <code>${escTg(mvdCode)}</code>`,
-      `🔄 Trạng thái: ${transition}${status.latestDate ? ` (${escTg(status.latestDate)})` : ""}`,
+      `${statusIcon} ${transition}${dateSuffix}`,
+      `🏷 <b>${escTg(titleList)}</b>`,
+      `🚚 MVD: ${mvdHtml}`,
     ];
-    if (group[0].link) lines.push(`🔗 ${escTg(group[0].link)}`);
+    const shortLink = formatShortProductLink(group[0].link);
+    if (shortLink) lines.push(`🔗 ${shortLink}`);
 
     if (!hasBudget()) break;
     const res = await sendTelegram(env, "sendMessage", {

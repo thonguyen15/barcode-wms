@@ -150,7 +150,7 @@ test("checkDeliveredShipments silently saves normal transit states and alerts Te
       package_id: "PKG1",
       name: "Aw S10",
       mvd: "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?type=1&no01=623524697902",
-      link: "https://jp.mercari.com/item/m1",
+      link: "https://jp.mercari.com/item/m36215641421?utm_medium=share&source_location=share&utm_source=ios",
       tracking_carrier: null,
       tracking_status: null,
       tracking_notified_status: null,
@@ -222,7 +222,11 @@ test("checkDeliveredShipments silently saves normal transit states and alerts Te
   assert.equal(r4.changed, 1);
   assert.equal(r4.delivered, 1);
   assert.equal(sent.length, 2);
-  assert.ok(sent[1].text.includes("HÀNG ĐÃ GIAO TỚI"));
+  assert.ok(sent[1].text.startsWith("📦 配達中止 → <b>配達完了</b> (12/18 15:00)"));
+  assert.ok(sent[1].text.includes("🏷 <b>Aw S10</b>"));
+  assert.ok(sent[1].text.includes(`🚚 MVD: <a href="https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?type=1&amp;no01=623524697902">623524697902</a>`));
+  assert.ok(sent[1].text.includes(`🔗 <a href="https://jp.mercari.com/item/m36215641421">Mercari · m36215641421</a>`));
+  assert.equal(sent[1].text.includes("utm_medium"), false);
 });
 
 test("parseEcoMercariHtml and checkTrackingStatus support Eco Mercari Bin (SBS / saqura-web.com)", async () => {

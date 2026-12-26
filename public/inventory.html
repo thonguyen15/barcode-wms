@@ -217,7 +217,7 @@ async function checkSerial(e) {
 }
 
 load();
-setInterval(() => load({ silent: true }), 5000);
+setInterval(() => { if (!document.hidden) load({ silent: true }); }, 30000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) load({ silent: true });
 });
