@@ -78,7 +78,7 @@ export function createTelegram(token, { fetchImpl = fetch } = {}) {
 }
 
 /** Prefetch a thumbnail image into memory for direct multipart upload to Telegram. */
-export async function prefetchPhoto(url, { fetchImpl = fetch, timeoutMs = 800 } = {}) {
+export async function prefetchPhoto(url, { fetchImpl = fetch, timeoutMs = 300 } = {}) {
   const target = String(url || "").trim();
   if (!/^https?:\/\//i.test(target)) return null;
   try {

@@ -62,7 +62,7 @@ test("tick writes contract snapshot and alert rows only for sent alerts", async 
       sent.push(items.map((it) => it.id));
       return items[0].id === "102" ? { ok: true, mode: "plain" } : { ok: false, mode: "failed", description: "rejected" };
     },
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
     random: () => 0,
     getBudgetPerMinute: () => 36,
@@ -112,7 +112,7 @@ test("baseline run sends no alerts", async () => {
       alertCalls += 1;
       return { ok: true, mode: "plain" };
     },
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => 10_000_000,
   });
   await poller.tick();
@@ -134,7 +134,7 @@ test("budget change takes effect on next tick", async () => {
       return { items: [], numFound: 0 };
     },
     alert: async () => ({ ok: true, mode: "plain" }),
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
     getBudgetPerMinute: () => budget,
   });
@@ -162,7 +162,7 @@ test("paused poller skips all Mercari API calls and resumes immediately when unp
       return { items: [], numFound: 0 };
     },
     alert: async () => ({ ok: true, mode: "plain" }),
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
     isPaused: () => paused,
   });
@@ -207,7 +207,7 @@ test("head items run in parallel up to 5 at once so slow items do not block fast
       completedOrder.push(id);
       return id === "1" ? { ok: true, mode: "filtered", reason: "over_max_table" } : { ok: true, mode: "photo" };
     },
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => baseTs,
   });
 
@@ -276,7 +276,7 @@ test("previously filtered item dropping >=10% within watch price range re-trigge
       alertHistory.set(items[0].id, { hasSent: true, hasFiltered: true, lastFilteredPrice: 30000 });
       return { ok: true, mode: "photo" };
     },
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
     random: () => 0,
   });
@@ -337,7 +337,7 @@ test("per-watch custom pollMinSec/pollMaxSec overrides global interval and prior
       return { items: [], numFound: 0 };
     },
     alert: async () => ({ ok: true, mode: "plain" }),
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
     random: () => 0.5,
     getBudgetPerMinute: () => 1,
@@ -390,7 +390,7 @@ test("seen-only price drop updates seen price once and idle ticks avoid hammerin
       numFound: 1,
     }),
     alert: async () => ({ ok: true, mode: "photo" }),
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
     random: () => 0,
   });
@@ -411,4 +411,82 @@ test("seen-only price drop updates seen price once and idle ticks avoid hammerin
   ts += 10_000;
   await poller.tick();
   assert.equal(alertHistCalls, 1);
+});
+
+test("due watches poll concurrently and alert starts before slow insertSeenMany completes", async () => {
+  const base = fakeStore();
+  base.watches = [
+    { ...base.watches[0], id: 1, name: "mk", paramsJson: JSON.stringify({ keyword: "mk" }) },
+    { ...base.watches[0], id: 2, name: "aw", paramsJson: JSON.stringify({ keyword: "aw" }) },
+  ];
+  const events = [];
+  const store = {
+    ...base,
+    async insertSeenMany(rows) {
+      events.push("insertSeen_start");
+      await new Promise((r) => setTimeout(r, 60));
+      for (const r of rows) base.seen.add(String(r.itemId));
+      events.push("insertSeen_end");
+    },
+  };
+  const baseTs = 10_000_000;
+  let searchInFlight = 0;
+  let maxSearchInFlight = 0;
+  const poller = createPoller({
+    store,
+    searchMercari: async (cond) => {
+      searchInFlight += 1;
+      if (searchInFlight > maxSearchInFlight) maxSearchInFlight = searchInFlight;
+      await new Promise((r) => setTimeout(r, 25));
+      searchInFlight -= 1;
+      return cond.keyword === "aw"
+        ? { items: [freshItem(901, baseTs / 1000 - 5)], numFound: 1 }
+        : { items: [], numFound: 0 };
+    },
+    alert: async () => {
+      events.push("alert_start");
+      return { ok: true, mode: "photo" };
+    },
+    alertError: async () => {},
+    now: () => baseTs,
+  });
+
+  await poller.tick();
+  assert.equal(maxSearchInFlight, 2);
+  assert.ok(events.indexOf("alert_start") < events.indexOf("insertSeen_end"), `expected alert before insertSeen finished: ${events.join(",")}`);
+});
+
+test("concurrent overlapping watches dedupe alerts and waitAlerts false never blocks or re-enters inFlight", async () => {
+  const base = fakeStore();
+  base.watches = [
+    { ...base.watches[0], id: 1, name: "ipad", paramsJson: JSON.stringify({ keyword: "ipad" }) },
+    { ...base.watches[0], id: 2, name: "ipad-pro", paramsJson: JSON.stringify({ keyword: "ipad-pro" }) },
+  ];
+  let ts = 10_000_000;
+  let searchCalls = 0;
+  let releaseSlow;
+  const slowGate = new Promise((r) => { releaseSlow = r; });
+  const alerted = [];
+  const poller = createPoller({
+    store: base,
+    searchMercari: async (cond) => {
+      searchCalls += 1;
+      if (cond.keyword === "ipad-pro") await slowGate;
+      return { items: [freshItem(902, ts / 1000 - 5)], numFound: 1 };
+    },
+    alert: async (_w, items) => {
+      alerted.push(...items.map((it) => it.id));
+      return { ok: true, mode: "photo" };
+    },
+    alertError: async () => {},
+    now: () => ts,
+  });
+
+  await poller.tick({ waitAlerts: false });
+  ts += 500;
+  await poller.tick({ waitAlerts: false });
+  assert.equal(searchCalls, 2);
+  releaseSlow();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(alerted, ["902"]);
 });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateMaxPriceTable, parseMaxPriceTable } from "../src/max_price_table.mjs";
+import { evaluateMaxPriceTable, evaluateMaxPriceTableEarly, parseMaxPriceTable } from "../src/max_price_table.mjs";
 
 function buildSampleTable() {
   const table = parseMaxPriceTable("");
@@ -401,4 +401,53 @@ test("Magic Keyboard for iPad presets match without being hijacked by compatible
   });
   assert.equal(ipadBundle.matched, true);
   assert.equal(ipadBundle.row.id, "ipad-pro-11-m4");
+});
+
+test("evaluateMaxPriceTableEarly blocks obvious over-ceiling items while conservatively passing borderline or refinable titles", () => {
+  const table = buildSampleTable();
+  for (const r of table.rows) {
+    if (r.id === "aw-ultra-1") r.maxPrice = 50000;
+    if (r.id === "aw-ultra-2") r.maxPrice = 85000;
+    if (r.id === "aw-ultra-3") r.maxPrice = 95000;
+    if (r.id === "mk-11") r.maxPrice = 16000;
+    if (r.id === "mk-11-air-m3") r.maxPrice = 24000;
+    if (r.id === "mk-11-m4") r.maxPrice = 28000;
+  }
+
+  const blockedAw = evaluateMaxPriceTableEarly({ name: "Apple Watch Series 4 44mm GPS", price: 12000, tableRaw: table });
+  assert.equal(blockedAw.matched, false);
+  assert.equal(blockedAw.ceiling, 299);
+
+  const overIpadExact = evaluateMaxPriceTableEarly({ name: "iPad 第9世代 64GB Wi-Fiモデル", price: 25000, tableRaw: table });
+  assert.equal(overIpadExact.matched, false);
+  assert.equal(overIpadExact.ceiling, 24000);
+
+  const borderlineIpadCel = evaluateMaxPriceTableEarly({ name: "iPad 第9世代 64GB", price: 27000, tableRaw: table });
+  assert.equal(borderlineIpadCel.matched, true);
+  assert.equal(borderlineIpadCel.ceiling, 28000);
+
+  const overIpadNoGb = evaluateMaxPriceTableEarly({ name: "iPad Air 第5世代 美品", price: 56000, tableRaw: table });
+  assert.equal(overIpadNoGb.matched, false);
+  assert.equal(overIpadNoGb.ceiling, 46000 + 5000 + 4000);
+
+  const borderlineIpadNoGb = evaluateMaxPriceTableEarly({ name: "iPad Air 第5世代 美品", price: 52000, tableRaw: table });
+  assert.equal(borderlineIpadNoGb.matched, true);
+
+  const ambiguousUltra = evaluateMaxPriceTableEarly({ name: "Apple Watch Ultra 49mm", price: 82000, tableRaw: table });
+  assert.equal(ambiguousUltra.matched, true);
+
+  const overAllUltra = evaluateMaxPriceTableEarly({ name: "Apple Watch Ultra 49mm", price: 105000, tableRaw: table });
+  assert.equal(overAllUltra.matched, false);
+  assert.equal(overAllUltra.ceiling, 99000);
+
+  const ambiguousMk = evaluateMaxPriceTableEarly({ name: "Magic Keyboard 11インチ", price: 25000, tableRaw: table });
+  assert.equal(ambiguousMk.matched, true);
+
+  const overAllMk = evaluateMaxPriceTableEarly({ name: "Magic Keyboard 11インチ", price: 32000, tableRaw: table });
+  assert.equal(overAllMk.matched, false);
+  assert.equal(overAllMk.ceiling, 28000);
+
+  const titleConflict = evaluateMaxPriceTableEarly({ name: "iPad 第9世代 128GB Wi-Fiモデル", price: 50000, tableRaw: table });
+  assert.equal(titleConflict.matched, true);
+  assert.equal(titleConflict.reason, "title_conflict");
 });

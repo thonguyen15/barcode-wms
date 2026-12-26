@@ -26,7 +26,7 @@ test("seeds missing keys from env and defaults, never overwrites existing rows",
   assert.equal(store.rows.alert_chat_id, "123");
   assert.equal(store.rows.country_code, "JP");
   assert.equal(store.rows.admin_user_ids, undefined);
-  assert.equal(store.rows.budget_per_minute, "36");
+  assert.equal(store.rows.budget_per_minute, "120");
   assert.equal(store.rows.fresh_window_min, "15");
   assert.equal(store.rows.min_battery_percent, "80");
 });
@@ -36,7 +36,20 @@ test("get falls back to env then default when key absent", async () => {
   await settings.load();
   assert.equal(settings.get("telegram_bot_token"), "tok");
   assert.equal(settings.get("country_code"), "VN");
-  assert.equal(settings.get("budget_per_minute"), "36");
+  assert.equal(settings.get("budget_per_minute"), "120");
+});
+
+test("one-time migration bumps legacy budget_per_minute < 120 to 120 without overwriting later edits", async () => {
+  const store = fakeStore({ budget_per_minute: "36" });
+  const settings = createSettings({ store, env: {} });
+  await settings.load();
+  assert.equal(settings.get("budget_per_minute"), "120");
+  assert.equal(store.rows.migrated_budget_120, "1");
+
+  await store.setSetting("budget_per_minute", "60");
+  const reloaded = createSettings({ store, env: {} });
+  await reloaded.load();
+  assert.equal(reloaded.get("budget_per_minute"), "60");
 });
 
 test("hot reload applies chat id, admin ids, budget and token changes", async () => {

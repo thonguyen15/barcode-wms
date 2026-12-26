@@ -33,7 +33,7 @@ const DEFAULTS = {
   profile_check_hour: "9",
   profile_check_timezone: "Asia/Ho_Chi_Minh",
   country_code: "VN",
-  budget_per_minute: "36",
+  budget_per_minute: "120",
   fresh_window_min: "15",
   poll_min_sec: "5",
   poll_max_sec: "15",
@@ -76,7 +76,7 @@ const ENV_SOURCES = {
   reported_keyword_suggestions: [],
 };
 
-export function createSettings({ store, env = process.env, log = () => {}, refreshMs = 60000 }) {
+export function createSettings({ store, env = process.env, log = () => { }, refreshMs = 60000 }) {
   let cache = {};
   const changeHandlers = new Map();
 
@@ -99,7 +99,15 @@ export function createSettings({ store, env = process.env, log = () => {}, refre
   }
 
   async function load() {
-    await seedMissing(await store.getAllSettings());
+    const initial = await store.getAllSettings();
+    await seedMissing(initial);
+    if (!("migrated_budget_120" in initial)) {
+      const curBudget = Number(initial.budget_per_minute);
+      if (Number.isFinite(curBudget) && curBudget > 0 && curBudget < 120) {
+        await store.setSetting("budget_per_minute", "120", "budget-120-migration");
+      }
+      await store.setSetting("migrated_budget_120", "1", "budget-120-migration");
+    }
     cache = await store.getAllSettings();
   }
 

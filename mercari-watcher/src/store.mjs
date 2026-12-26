@@ -85,7 +85,7 @@ export function createStore(client) {
     for (const sql of indexes) {
       try {
         await client.execute(sql);
-      } catch {}
+      } catch { }
     }
   }
 
@@ -199,6 +199,17 @@ export function createStore(client) {
 
   async function insertSeenMany(rows) {
     if (!rows.length) return;
+    for (const r of rows) {
+      if (!seenCache.get(r.itemId)) {
+        seenCache.set(r.itemId, {
+          itemId: String(r.itemId),
+          watchId: Number(r.watchId),
+          price: Number(r.price || 0),
+          createdUnix: Number(r.createdUnix || 0),
+          firstSeenAt: String(r.firstSeenAt || ""),
+        });
+      }
+    }
     for (let i = 0; i < rows.length; i += 50) {
       const chunk = rows.slice(i, i + 50);
       const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
@@ -209,17 +220,6 @@ export function createStore(client) {
          ON CONFLICT(item_id) DO NOTHING`,
         args,
       );
-      for (const r of chunk) {
-        if (!seenCache.get(r.itemId)) {
-          seenCache.set(r.itemId, {
-            itemId: String(r.itemId),
-            watchId: Number(r.watchId),
-            price: Number(r.price || 0),
-            createdUnix: Number(r.createdUnix || 0),
-            firstSeenAt: String(r.firstSeenAt || ""),
-          });
-        }
-      }
     }
   }
 

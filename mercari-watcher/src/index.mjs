@@ -94,7 +94,7 @@ function getWatchPollRange(watchId) {
     const min = Number(parsed?.pollMinSec);
     const max = Number(parsed?.pollMaxSec);
     if (min >= 1 && max >= min) return { pollMinSec: min, pollMaxSec: max };
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -131,7 +131,7 @@ const poller = createPoller({
   alert,
   alertError,
   log,
-  getBudgetPerMinute: () => Number(settings.get("budget_per_minute")) || 36,
+  getBudgetPerMinute: () => Number(settings.get("budget_per_minute")) || 120,
   getFreshWindowMin: () => Number(settings.get("fresh_window_min")) || 15,
   getTelegramLastError: () => telegramLastError,
   getPollMinSec: () => Number(settings.get("poll_min_sec")) || 5,
@@ -202,7 +202,7 @@ async function syncSellersFromStore() {
 
 async function pollTelegramLoop(gen) {
   let offset = 0;
-  for (;;) {
+  for (; ;) {
     if (gen !== pollGen) return;
     if (!telegram) {
       await new Promise((r) => setTimeout(r, 5000));
@@ -459,7 +459,7 @@ async function main() {
 
 /** Periodically prune old seen items and alerts from the store. */
 export async function pruneLoop({ store: watchStore = store, logger = log, intervalMs = 24 * 60 * 60 * 1000 } = {}) {
-  for (;;) {
+  for (; ;) {
     try {
       const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
       const removed = await watchStore.pruneSeen(cutoff);

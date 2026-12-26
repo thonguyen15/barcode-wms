@@ -9,6 +9,7 @@ const LOOP_TICK_MS = 500;
 const WATCH_CACHE_TTL_MS = 15 * 1000;
 const SNAPSHOT_MIN_INTERVAL_MS = 5 * 1000;
 const SNAPSHOT_IDLE_INTERVAL_MS = 30 * 1000;
+const CLAIMED_MAX = 2000;
 
 export function createPoller({
   store,
@@ -18,7 +19,7 @@ export function createPoller({
   log = () => { },
   now = () => Date.now(),
   random = Math.random,
-  getBudgetPerMinute = () => 36,
+  getBudgetPerMinute = () => 120,
   getFreshWindowMin = () => 15,
   getTelegramLastError = () => null,
   getPollMinSec = () => 5,
@@ -36,10 +37,21 @@ export function createPoller({
   }
   const state = new Map();
   const requestTimes = [];
+  const claimedItemIds = new Set();
   let cachedWatches = null;
   let lastWatchesAt = 0;
   let lastSnapshotAt = 0;
   let lastSnapshotPaused = null;
+
+  function claimItemId(id) {
+    const key = String(id);
+    if (claimedItemIds.has(key)) return false;
+    claimedItemIds.add(key);
+    if (claimedItemIds.size > CLAIMED_MAX) {
+      claimedItemIds.delete(claimedItemIds.values().next().value);
+    }
+    return true;
+  }
   function currentDayKey() {
     return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(now()));
   }
@@ -62,6 +74,7 @@ export function createPoller({
         intervalMs: watch.intervalSec * 1000,
         nextRunAt: 0,
         lastPollAt: 0,
+        inFlight: false,
         consecutiveEmpty: 0,
         pausedUntil: 0,
         lastErrorAlertAt: 0,
@@ -79,19 +92,20 @@ export function createPoller({
     return requestTimes.length < getBudgetPerMinute();
   }
 
-  async function pollWatch(watch, ts) {
+  async function pollWatch(watch, ts, { waitAlerts = true } = {}) {
     const s = getState(watch);
-    requestTimes.push(ts);
     const runAtIso = new Date(ts).toISOString();
     let condition;
     try {
       condition = JSON.parse(watch.paramsJson);
     } catch (err) {
       s.pausedUntil = ts + BACKOFF_CAP_MS;
+      watch.lastRunAt = runAtIso;
+      watch.lastError = `Invalid paramsJson: ${String(err.message).slice(0, 160)}`;
       await store.updateWatchRun(watch.id, {
         intervalSec: Math.round(s.intervalMs / 1000),
         lastRunAt: runAtIso,
-        lastError: `Invalid paramsJson: ${String(err.message).slice(0, 160)}`,
+        lastError: watch.lastError,
       });
       log({ level: "error", msg: "invalid_watch_params", watchId: watch.id, err: err.message });
       return;
@@ -102,10 +116,12 @@ export function createPoller({
     } catch (err) {
       s.intervalMs = Math.min(Math.max(s.intervalMs * 2, baseInterval(watch.id)), BACKOFF_CAP_MS);
       s.consecutiveEmpty = 0;
+      watch.lastRunAt = runAtIso;
+      watch.lastError = err.message.slice(0, 200);
       await store.updateWatchRun(watch.id, {
         intervalSec: Math.round(s.intervalMs / 1000),
         lastRunAt: runAtIso,
-        lastError: err.message.slice(0, 200),
+        lastError: watch.lastError,
       });
       log({ level: "warn", msg: "poll_error", watchId: watch.id, err: err.message, intervalMs: s.intervalMs });
       const transient = !err.status || err.status === 403 || err.status === 429 || err.status >= 500;
@@ -119,23 +135,33 @@ export function createPoller({
     s.lastNumFound = result.numFound;
     s.baselineDone = true;
     const isBaseline = watch.lastRunAt === null;
+    const nextIntervalSec = Math.round(s.intervalMs / 1000);
+    watch.intervalSec = nextIntervalSec;
+    watch.lastRunAt = runAtIso;
+    watch.lastError = null;
     const freshWindowStart = Math.floor((ts - getFreshWindowMin() * 60000) / 1000);
     const pageIds = result.items.map((it) => String(it.id));
     const seenMap =
       typeof store.getSeenItems === "function"
         ? await store.getSeenItems(pageIds)
         : new Map([...(await store.filterSeenIds(pageIds))].map((id) => [id, { itemId: id, price: 0 }]));
-    const newRows = result.items.filter((it) => !seenMap.has(String(it.id)));
-    await store.insertSeenMany(
-      newRows.map((it) => ({
-        itemId: it.id,
-        watchId: watch.id,
-        name: it.name,
-        price: it.price,
-        createdUnix: Number(it.created),
-        firstSeenAt: runAtIso,
-      })),
-    );
+    const newRows = result.items.filter((it) => !seenMap.has(String(it.id)) && claimItemId(it.id));
+    const insertSeenPromise = newRows.length
+      ? Promise.resolve(
+          store.insertSeenMany(
+            newRows.map((it) => ({
+              itemId: it.id,
+              watchId: watch.id,
+              name: it.name,
+              price: it.price,
+              createdUnix: Number(it.created),
+              firstSeenAt: runAtIso,
+            })),
+          ),
+        ).catch((err) => {
+          log({ level: "warn", msg: "insert_seen_error", watchId: watch.id, err: err.message });
+        })
+      : Promise.resolve();
     const freshNew = isBaseline ? [] : newRows.filter((it) => Number(it.created) >= freshWindowStart);
     const priceDropCandidates = [];
     if (!isBaseline && typeof store.getAlertHistoryByIds === "function") {
@@ -161,6 +187,7 @@ export function createPoller({
       }
     }
     const priceDropItems = [];
+    const seenPriceUpdates = [];
     if (priceDropCandidates.length) {
       const histMap = await store.getAlertHistoryByIds(priceDropCandidates.map((c) => String(c.item.id)));
       for (const c of priceDropCandidates) {
@@ -171,18 +198,11 @@ export function createPoller({
             priceDrop: { oldPrice: c.oldPrice, newPrice: c.newPrice, dropPercent: c.dropPercent },
           });
         } else if (typeof store.updateSeenPrice === "function") {
-          await store.updateSeenPrice(c.item.id, c.newPrice);
+          seenPriceUpdates.push(store.updateSeenPrice(c.item.id, c.newPrice));
         }
       }
     }
     const fresh = [...freshNew, ...priceDropItems];
-    if (!isBaseline && typeof onPollItems === "function" && result.items.length) {
-      try {
-        await onPollItems(watch, result.items, ts);
-      } catch (err) {
-        log({ level: "warn", msg: "on_poll_items_error", watchId: watch.id, err: err.message });
-      }
-    }
     if (result.items.length === 0) {
       s.consecutiveEmpty += 1;
       if (s.consecutiveEmpty >= EMPTY_PAUSE_THRESHOLD) {
@@ -206,66 +226,91 @@ export function createPoller({
       fresh: fresh.length,
       baseline: isBaseline,
     });
-    if (fresh.length) {
-      const head = fresh.slice(0, MAX_ALERT_ITEMS);
-      const tail = fresh.slice(MAX_ALERT_ITEMS);
+
+    const postProcess = (async () => {
+      const bgTasks = [
+        insertSeenPromise,
+        ...seenPriceUpdates,
+        !isBaseline && typeof onPollItems === "function" && result.items.length
+          ? Promise.resolve(onPollItems(watch, result.items, ts)).catch((err) => {
+              log({ level: "warn", msg: "on_poll_items_error", watchId: watch.id, err: err.message });
+            })
+          : Promise.resolve(),
+        Promise.resolve(
+          store.updateWatchRun(watch.id, {
+            intervalSec: nextIntervalSec,
+            lastRunAt: runAtIso,
+            lastError: null,
+          }),
+        ).catch((err) => {
+          log({ level: "warn", msg: "update_watch_run_error", watchId: watch.id, err: err.message });
+        }),
+      ];
       const failedIds = [];
-      const recordSent = async (items, res) => {
-        const sentAt = new Date().toISOString();
-        const storedMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
-        for (const item of items) {
-          await store.insertAlert({
-            watchId: watch.id,
-            itemId: item.id,
-            name: item.name,
-            price: item.price,
-            createdUnix: Number(item.created),
-            sentAt,
-            mode: storedMode,
-          });
-        }
-      };
-      const trySend = async (items) => {
-        try {
-          const res = await alert(watch, items);
-          if (res && res.ok) {
-            if (res.mode !== "filtered") {
-              alertedTodayCount += items.length;
-            }
-            await recordSent(items, res);
-            if (typeof store.updateSeenPrice === "function") {
-              for (const item of items) {
-                if (item.priceDrop) {
-                  await store.updateSeenPrice(item.id, item.priceDrop.newPrice);
+      if (fresh.length) {
+        const head = fresh.slice(0, MAX_ALERT_ITEMS);
+        const tail = fresh.slice(MAX_ALERT_ITEMS);
+        const recordSent = async (items, res) => {
+          const sentAt = new Date().toISOString();
+          const storedMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
+          for (const item of items) {
+            await store.insertAlert({
+              watchId: watch.id,
+              itemId: item.id,
+              name: item.name,
+              price: item.price,
+              createdUnix: Number(item.created),
+              sentAt,
+              mode: storedMode,
+            });
+          }
+        };
+        const trySend = async (items) => {
+          try {
+            const res = await alert(watch, items);
+            if (res && res.ok) {
+              if (res.mode !== "filtered") {
+                alertedTodayCount += items.length;
+              }
+              await recordSent(items, res);
+              if (typeof store.updateSeenPrice === "function") {
+                for (const item of items) {
+                  if (item.priceDrop) {
+                    await store.updateSeenPrice(item.id, item.priceDrop.newPrice);
+                  }
                 }
               }
+            } else {
+              failedIds.push(...items.filter((it) => !it.priceDrop).map((it) => it.id));
+              log({ level: "warn", msg: "alert_failed", watchId: watch.id, count: items.length, mode: res?.mode, description: res?.description });
             }
-          } else {
+          } catch (err) {
             failedIds.push(...items.filter((it) => !it.priceDrop).map((it) => it.id));
-            log({ level: "warn", msg: "alert_failed", watchId: watch.id, count: items.length, mode: res?.mode, description: res?.description });
+            log({ level: "warn", msg: "alert_failed", watchId: watch.id, count: items.length, err: err.message });
           }
-        } catch (err) {
-          failedIds.push(...items.filter((it) => !it.priceDrop).map((it) => it.id));
-          log({ level: "warn", msg: "alert_failed", watchId: watch.id, count: items.length, err: err.message });
-        }
-      };
-      await Promise.all(head.map((item) => trySend([item])));
-      if (tail.length) {
-        await trySend(tail);
+        };
+        const alertWork = (async () => {
+          await Promise.all(head.map((item) => trySend([item])));
+          if (tail.length) {
+            await trySend(tail);
+          }
+        })();
+        bgTasks.push(alertWork);
       }
+      await Promise.all(bgTasks);
       if (failedIds.length) {
         await store.deleteSeen(failedIds);
+        for (const id of failedIds) claimedItemIds.delete(String(id));
       }
+    })();
+
+    if (waitAlerts) {
+      await postProcess;
+    } else {
+      postProcess.catch((err) => {
+        log({ level: "warn", msg: "post_process_error", watchId: watch.id, err: err.message });
+      });
     }
-    const nextIntervalSec = Math.round(s.intervalMs / 1000);
-    watch.intervalSec = nextIntervalSec;
-    watch.lastRunAt = runAtIso;
-    watch.lastError = null;
-    await store.updateWatchRun(watch.id, {
-      intervalSec: nextIntervalSec,
-      lastRunAt: runAtIso,
-      lastError: null,
-    });
   }
 
   function budgetUsedLastMinute(ts) {
@@ -312,7 +357,7 @@ export function createPoller({
     return snapshot;
   }
 
-  async function tick() {
+  async function tick({ waitAlerts = true } = {}) {
     rollDailyCounter();
     const ts = now();
     const paused = Boolean(isPaused());
@@ -332,9 +377,10 @@ export function createPoller({
     const dueWatches = watches
       .filter((watch) => watch.enabled)
       .sort((a, b) => priorityOf(a) - priorityOf(b) || getState(a).lastPollAt - getState(b).lastPollAt);
-    let didPoll = false;
+    const toRun = [];
     for (const watch of dueWatches) {
       const s = getState(watch);
+      if (s.inFlight) continue;
       if (ts < s.pausedUntil) continue;
       if (ts < s.nextRunAt) continue;
       if (quiet) {
@@ -345,10 +391,31 @@ export function createPoller({
         s.nextRunAt = ts + 1000;
         continue;
       }
+      requestTimes.push(ts);
+      s.inFlight = true;
       s.lastPollAt = ts;
-      didPoll = true;
-      await pollWatch(watch, ts);
-      s.nextRunAt = now() + s.intervalMs;
+      toRun.push(watch);
+    }
+    const didPoll = toRun.length > 0;
+    if (didPoll) {
+      const runPromise = Promise.all(
+        toRun.map(async (watch) => {
+          const s = getState(watch);
+          try {
+            await pollWatch(watch, ts, { waitAlerts });
+          } finally {
+            s.inFlight = false;
+            s.nextRunAt = now() + s.intervalMs;
+          }
+        }),
+      );
+      if (waitAlerts) {
+        await runPromise;
+      } else {
+        runPromise.catch((err) => {
+          log({ level: "error", msg: "watch_batch_error", err: err.message });
+        });
+      }
     }
     const shouldWriteSnapshot =
       lastSnapshotAt === 0 ||
@@ -363,7 +430,7 @@ export function createPoller({
   async function loop() {
     for (; ;) {
       try {
-        await tick();
+        await tick({ waitAlerts: false });
       } catch (err) {
         log({ level: "error", msg: "tick_error", err: err.message });
       }

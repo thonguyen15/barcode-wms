@@ -22,7 +22,7 @@ const SETTINGS_DEFAULTS = {
   profile_check_hour: "9",
   profile_check_timezone: "Asia/Ho_Chi_Minh",
   country_code: "VN",
-  budget_per_minute: "36",
+  budget_per_minute: "120",
   fresh_window_min: "15",
   poll_min_sec: "5",
   poll_max_sec: "15",

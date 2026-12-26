@@ -1,6 +1,11 @@
 import { matchesDescriptionFilter, parseMinBattery, shortenTitle } from "./description_filter.mjs";
 import { summarizeDescription as defaultSummarizeDescription } from "./groq_summarizer.mjs";
-import { detectProductInfoConflict, evaluateMaxPriceTable, parseMaxPriceTable } from "./max_price_table.mjs";
+import {
+  detectProductInfoConflict,
+  evaluateMaxPriceTable,
+  evaluateMaxPriceTableEarly,
+  parseMaxPriceTable,
+} from "./max_price_table.mjs";
 import { prefetchPhoto as defaultPrefetchPhoto, sendAlertMessage, updateAlertMessage } from "./telegram.mjs";
 import { formatAlert, itemDeepLink, blockSellerKeyboard, escapeHtml } from "./commands.mjs";
 
@@ -98,6 +103,19 @@ export function createAlertDispatcher({
     }
     let description = item.description || "";
     let attributes = Array.isArray(item.attributes) ? item.attributes : [];
+    if (!description && applyPriceTable && maxPriceTableRaw) {
+      const earlyPriceCheck = evaluateMaxPriceTableEarly({
+        name: item.name,
+        price: item.price,
+        tableRaw: maxPriceTableRaw,
+        aliasesText,
+        titleAbbreviations,
+      });
+      if (!earlyPriceCheck.matched) {
+        log({ level: "info", msg: "alert_filtered_out", watchId, itemId: item.id, reason: earlyPriceCheck.reason, early: true });
+        return { filtered: true, reason: earlyPriceCheck.reason };
+      }
+    }
     const thumbUrl = Array.isArray(item.thumbnails) && item.thumbnails.length ? item.thumbnails[0] : "";
     const photoPromise =
       prefetchThumbnail && thumbUrl
@@ -213,7 +231,7 @@ export function createAlertDispatcher({
           excludeKeywords,
           minBattery,
           applyPriceTable,
-          maxPriceTableRaw,
+          maxPriceTableRaw: parsedTable || maxPriceTableRaw,
           aliasesText,
           defectsText,
           titleAbbreviations,
