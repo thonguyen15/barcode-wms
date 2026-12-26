@@ -26,17 +26,22 @@ const ITEM_CALLBACK_ACTIONS = new Set([
   "request_delete_tg",
 ]);
 
-async function resolveActiveItemId(env, itemId) {
+function runInBackground(ctx, promise) {
+  const safe = Promise.resolve(promise).catch((err) => console.error("Background callback task error:", err));
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(safe);
+}
+
+async function resolveActiveItem(env, itemId) {
   const numId = Number(itemId);
-  if (!Number.isFinite(numId)) return itemId;
+  if (!Number.isFinite(numId)) return { itemId: String(itemId), item: null };
   const db = getDb(env);
-  const { rows } = await db.execute({ sql: "SELECT id, is_deleted FROM items WHERE id = ?", args: [numId] });
-  if (rows[0] && Number(rows[0].is_deleted) === 0) return String(rows[0].id);
+  const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ?", args: [numId] });
+  if (rows[0] && Number(rows[0].is_deleted) === 0) return { itemId: String(rows[0].id), item: rows[0] };
   const { rows: merged } = await db.execute({
-    sql: "SELECT id FROM items WHERE merged_from_id = ? AND is_deleted = 0 LIMIT 1",
+    sql: "SELECT * FROM items WHERE merged_from_id = ? AND is_deleted = 0 LIMIT 1",
     args: [numId],
   });
-  return merged[0] ? String(merged[0].id) : String(itemId);
+  return merged[0] ? { itemId: String(merged[0].id), item: merged[0] } : { itemId: String(itemId), item: null };
 }
 
 /** Check whether a callback user may run an action under the per-role permission rules. */
@@ -54,35 +59,30 @@ function isActionAllowed(env, action, userId) {
   return false;
 }
 
-/** Heal tg_chat_id/tg_msg_id on the item when the clicked message differs. */
-async function selfHealReferences(env, cb, itemId) {
-  try {
-    const { rows } = await getDb(env).execute({
-      sql: "SELECT id, tg_chat_id, tg_msg_id FROM items WHERE id = ? AND is_deleted = 0",
-      args: [Number(itemId)],
-    });
-    const dbItem = rows[0];
-    if (!dbItem) return;
-    const currentChatId = String(cb.message.chat.id);
-    const currentMsgId = String(cb.message.message_id);
-    if (dbItem.tg_chat_id !== currentChatId || dbItem.tg_msg_id !== currentMsgId) {
-      console.log(
-        `[SELF-HEALING] Updating TG references for item ${dbItem.id}: chat_id ${dbItem.tg_chat_id} -> ${currentChatId}, msg_id ${dbItem.tg_msg_id} -> ${currentMsgId}`,
-      );
-      await getDb(env).execute({
-        sql: "UPDATE items SET tg_chat_id = ?, tg_msg_id = ? WHERE id = ?",
-        args: [currentChatId, currentMsgId, dbItem.id],
-      });
-    }
-  } catch (err) {
-    console.error("[SELF-HEALING] Error healing TG references:", err);
-  }
+/** Heal tg_chat_id/tg_msg_id in background when the clicked message differs. */
+function scheduleSelfHealReferences(env, cb, item, ctx) {
+  if (!item || !cb?.message?.chat?.id || !cb?.message?.message_id) return item;
+  const currentChatId = String(cb.message.chat.id);
+  const currentMsgId = String(cb.message.message_id);
+  if (item.tg_chat_id === currentChatId && String(item.tg_msg_id || "") === currentMsgId) return item;
+  console.log(
+    `[SELF-HEALING] Updating TG references for item ${item.id}: chat_id ${item.tg_chat_id} -> ${currentChatId}, msg_id ${item.tg_msg_id} -> ${currentMsgId}`,
+  );
+  runInBackground(
+    ctx,
+    getDb(env).execute({
+      sql: "UPDATE items SET tg_chat_id = ?, tg_msg_id = ? WHERE id = ?",
+      args: [currentChatId, currentMsgId, item.id],
+    }),
+  );
+  return { ...item, tg_chat_id: currentChatId, tg_msg_id: currentMsgId };
 }
 
-async function handleCopyItem(env, cb, itemId) {
-  const { rows } = await getDb(env).execute({ sql: "SELECT * FROM items WHERE id = ?", args: [itemId] });
-  const item = rows[0];
-  if (!item) return;
+async function handleCopyItem(env, cb, item) {
+  if (!item) {
+    await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy sản phẩm", true);
+    return;
+  }
   const textToCopy =
     `Name: ${item.name || "-"}\n` +
     `Serial: ${item.serial_clean || "-"}\n` +
@@ -90,41 +90,44 @@ async function handleCopyItem(env, cb, itemId) {
     `Battery: ${item.battery || "-"}\n` +
     `Condition: ${item.condition || "-"}\n` +
     `Note: ${item.note || "-"}`;
-  await sendTelegramMessage(env, `📋 <b>Thông tin sản phẩm (Chạm để copy):</b>\n\n<code>${escTg(textToCopy)}</code>`, cb.message.chat.id);
-  await answerCallbackQuery(env, cb.id, "✅ Đã gửi thông tin copy!");
+  await Promise.all([
+    sendTelegramMessage(env, `📋 <b>Thông tin sản phẩm (Chạm để copy):</b>\n\n<code>${escTg(textToCopy)}</code>`, cb.message.chat.id),
+    answerCallbackQuery(env, cb.id, "✅ Đã gửi thông tin copy!"),
+  ]);
 }
 
-async function handleGetListing(env, cb, itemId) {
-  const { rows } = await getDb(env).execute({ sql: "SELECT * FROM items WHERE id = ?", args: [itemId] });
-  const item = rows[0];
+async function handleGetListing(env, cb, item) {
   if (!item) {
     await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy sản phẩm", true);
     return;
   }
   const titleRules = await loadTitleShortenRules(env);
   const listingText = formatMercariListingText(item, titleRules);
-  await sendTelegramMessage(env, `<code>${escTg(listingText)}</code>`, cb.message.chat.id);
-  await answerCallbackQuery(env, cb.id, "✅ Đã tạo nội dung đăng bán!");
+  await Promise.all([
+    sendTelegramMessage(env, `<code>${escTg(listingText)}</code>`, cb.message.chat.id),
+    answerCallbackQuery(env, cb.id, "✅ Đã tạo nội dung đăng bán!"),
+  ]);
 }
 
-async function handleMeru(env, cb, itemId) {
+async function handleMeru(env, cb, itemId, ctx) {
   const actor = getTgActorName(cb.from);
   const result = await toggleCheckAndAutoMerge(env, itemId, actor);
   if (!result.ok) {
-    if (result.httpStatus === 400) {
-      await answerCallbackQuery(env, cb.id, `ℹ️ ${result.error}`, false);
-    }
+    await answerCallbackQuery(env, cb.id, `ℹ️ ${result.error || "Không thể cập nhật"}`, result.httpStatus !== 400);
     return;
   }
-  await syncTelegramButtons(env, result.targetItemId);
-  await syncOrderToNotion(env, result.targetItemId);
-  await answerCallbackQuery(env, cb.id, result.message, Boolean(result.alert));
+  runInBackground(ctx, syncOrderToNotion(env, result.targetItemId));
+  await Promise.all([
+    syncTelegramButtons(env, result.targetItemId),
+    answerCallbackQuery(env, cb.id, result.message, Boolean(result.alert)),
+  ]);
 }
 
-async function handlePosted(env, cb, itemId) {
-  const { rows } = await getDb(env).execute({ sql: "SELECT id, package_id, is_posted, post_task_msg_id, post_task_chat_id FROM items WHERE id = ?", args: [itemId] });
-  const item = rows[0];
-  if (!item) return;
+async function handlePosted(env, cb, item, ctx) {
+  if (!item) {
+    await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy sản phẩm", true);
+    return;
+  }
   if (item.is_posted) {
     await answerCallbackQuery(env, cb.id, "ℹ️ Sản phẩm này đã được đăng bán rồi.", false);
     return;
@@ -133,28 +136,36 @@ async function handlePosted(env, cb, itemId) {
   const actor = getTgActorName(cb.from);
   const db = getDb(env);
   const statements = [
-    { sql: "UPDATE items SET is_posted = 1, updated_at = ? WHERE id = ?", args: [updated_at, itemId] },
+    { sql: "UPDATE items SET is_posted = 1, updated_at = ? WHERE id = ?", args: [updated_at, item.id] },
     {
       sql: "INSERT INTO edit_logs(item_id, actor, changes_json, created_at) VALUES(?,?,?,?)",
-      args: [itemId, actor, JSON.stringify({ is_posted: 1 }), updated_at],
+      args: [item.id, actor, JSON.stringify({ is_posted: 1 }), updated_at],
     },
   ];
-  if (item.post_task_msg_id && item.post_task_chat_id) {
-    await tgApi(env, "deleteMessage", { chat_id: item.post_task_chat_id, message_id: item.post_task_msg_id }).catch((e) =>
-      console.error("Delete unposted reminder failed:", e),
-    );
-    statements.push({ sql: "UPDATE items SET post_task_msg_id = NULL, post_task_chat_id = NULL WHERE id = ?", args: [itemId] });
+  const hasReminder = Boolean(item.post_task_msg_id && item.post_task_chat_id);
+  if (hasReminder) {
+    statements.push({ sql: "UPDATE items SET post_task_msg_id = NULL, post_task_chat_id = NULL WHERE id = ?", args: [item.id] });
   }
   await db.batch(statements);
-  await syncTelegramButtons(env, itemId);
-  await syncOrderToNotion(env, itemId);
-  await answerCallbackQuery(env, cb.id, "✅ Đã đăng bán thành công!", false);
+  if (hasReminder) {
+    runInBackground(
+      ctx,
+      tgApi(env, "deleteMessage", { chat_id: item.post_task_chat_id, message_id: item.post_task_msg_id }),
+    );
+  }
+  runInBackground(ctx, syncOrderToNotion(env, item.id));
+  const updatedItem = { ...item, is_posted: 1, updated_at, post_task_msg_id: null, post_task_chat_id: null };
+  await Promise.all([
+    syncTelegramButtons(env, item.id, { prefetchedItem: updatedItem }),
+    answerCallbackQuery(env, cb.id, "✅ Đã đăng bán thành công!", false),
+  ]);
 }
 
-async function handleEditJsonTg(env, cb, itemId) {
-  const { rows } = await getDb(env).execute({ sql: "SELECT * FROM items WHERE id = ?", args: [itemId] });
-  const item = rows[0];
-  if (!item) return;
+async function handleEditJsonTg(env, cb, item) {
+  if (!item) {
+    await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy sản phẩm", true);
+    return;
+  }
   const captionData = {
     mvd: item.mvd || "",
     name: item.name || "",
@@ -168,8 +179,10 @@ async function handleEditJsonTg(env, cb, itemId) {
     `✏️ <b>Sửa JSON sản phẩm (ID: ${item.id})</b>\n` +
     `Hãy copy đoạn JSON bên dưới, chỉnh sửa các giá trị và thực hiện <b>Reply (Phản hồi)</b> trực tiếp lại tin nhắn này:\n\n` +
     `<code>${escTg(JSON.stringify(captionData))}</code>`;
-  await sendTelegramMessage(env, textMsg, cb.message.chat.id);
-  await answerCallbackQuery(env, cb.id, "✅ Đã gửi mẫu JSON. Hãy reply để sửa!");
+  await Promise.all([
+    sendTelegramMessage(env, textMsg, cb.message.chat.id),
+    answerCallbackQuery(env, cb.id, "✅ Đã gửi mẫu JSON. Hãy reply để sửa!"),
+  ]);
 }
 
 /** Send a temporary message and delete it once the background task window allows. */
@@ -183,8 +196,8 @@ export function ephemeralMessage(env, chatId, text, ctx, deleteAfterMs) {
   ctx.waitUntil(task);
 }
 /** Dispatch one Telegram callback_query to its action handler. */
-export async function handleCallbackQuery(env, cb) {
-  const [action, rawItemId] = cb.data.split(":");
+export async function handleCallbackQuery(env, cb, ctx = null) {
+  const [action, rawItemId] = String(cb.data || "").split(":");
   try {
     const userId = String(cb.from.id);
     if (!isActionAllowed(env, action, userId)) {
@@ -192,29 +205,34 @@ export async function handleCallbackQuery(env, cb) {
       return;
     }
 
-    const itemId =
-      ITEM_CALLBACK_ACTIONS.has(action) && rawItemId && !isNaN(Number(rawItemId))
-        ? await resolveActiveItemId(env, rawItemId)
-        : rawItemId;
-
-    if (ITEM_CALLBACK_ACTIONS.has(action) && itemId && !isNaN(Number(itemId))) {
-      await selfHealReferences(env, cb, itemId);
+    let itemId = rawItemId;
+    let prefetchedItem = null;
+    if (ITEM_CALLBACK_ACTIONS.has(action) && rawItemId && !isNaN(Number(rawItemId))) {
+      const resolved = await resolveActiveItem(env, rawItemId);
+      itemId = resolved.itemId;
+      prefetchedItem = scheduleSelfHealReferences(env, cb, resolved.item, ctx);
     }
 
-    if (action === "copy_item") return await handleCopyItem(env, cb, itemId);
-    if (action === "get_listing") return await handleGetListing(env, cb, itemId);
-    if (action === "meru") return await handleMeru(env, cb, itemId);
-    if (action === "posted") return await handlePosted(env, cb, itemId);
-    if (action === "edit_json_tg") return await handleEditJsonTg(env, cb, itemId);
-    if (action === "request_return_tg") return await handleRequestReturnTg(env, cb, itemId);
-    if (action === "request_delete_tg") return await handleRequestDeleteTg(env, cb, itemId);
-    if (action === "return_done") return await handleReturnDone(env, cb, itemId);
-    if (action === "approve_delete") return await handleApproveDelete(env, cb, itemId);
-    if (action === "reject_delete") return await handleRejectDelete(env, cb, itemId);
+    if (action === "copy_item") return await handleCopyItem(env, cb, prefetchedItem);
+    if (action === "get_listing") return await handleGetListing(env, cb, prefetchedItem);
+    if (action === "meru") return await handleMeru(env, cb, itemId, ctx);
+    if (action === "posted") return await handlePosted(env, cb, prefetchedItem, ctx);
+    if (action === "edit_json_tg") return await handleEditJsonTg(env, cb, prefetchedItem);
+    if (action === "request_return_tg") return await handleRequestReturnTg(env, cb, itemId, ctx, prefetchedItem);
+    if (action === "request_delete_tg") return await handleRequestDeleteTg(env, cb, itemId, ctx, prefetchedItem);
+    if (action === "return_done") return await handleReturnDone(env, cb, itemId, ctx);
+    if (action === "approve_delete") return await handleApproveDelete(env, cb, itemId, ctx);
+    if (action === "reject_delete") return await handleRejectDelete(env, cb, itemId, ctx);
 
     await answerCallbackQuery(env, cb.id);
   } catch (err) {
     console.error("Telegram callback error:", err);
+    await answerCallbackQuery(
+      env,
+      cb.id,
+      `❌ Lỗi xử lý: ${String(err?.message || "Vui lòng thử lại").slice(0, 140)}`,
+      true,
+    ).catch(() => {});
   }
 }
 

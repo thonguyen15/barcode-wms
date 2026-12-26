@@ -222,7 +222,11 @@ async function pollTelegramLoop(gen) {
         offset = update.update_id + 1;
         const cb = update.callback_query;
         if (cb && cb.data && /^(?:block_seller|vip_seller|unvip_seller|report_item):/.test(cb.data)) {
-          await handleCallback(cb);
+          if (cb.data.startsWith("report_item:")) {
+            handleCallback(cb).catch((err) => log({ level: "warn", msg: "report_callback_error", err: err.message }));
+          } else {
+            await handleCallback(cb);
+          }
           continue;
         }
         const msg = update.message;

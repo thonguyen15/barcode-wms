@@ -25,7 +25,9 @@ export const orderRoutes = new Hono()
       sql += " ORDER BY order_date ASC, id ASC";
       const db = getDb(c.env);
       const { rows } = await db.execute({ sql, args });
-      return c.json({ rows });
+      return c.json({
+        rows: rows.map((r) => (r.link ? { ...r, link: normalizeProductLink(r.link) } : r)),
+      });
     } catch (e) {
       console.error("Get orders failed:", e);
       return c.json({ error: e.message || "Failed to get orders" }, 500);

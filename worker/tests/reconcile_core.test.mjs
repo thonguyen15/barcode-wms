@@ -116,9 +116,17 @@ test("detectShipFee applies default and custom per-category shipping fees", () =
   assert.equal(detectShipFee("Apple Watch S9", custom), 210);
 });
 
-test("normalizeProductLink converts bare m.../z... codes to Mercari/Yahoo Furima URLs and preserves full links", () => {
+test("normalizeProductLink converts bare m.../z... codes to Mercari/Yahoo Furima URLs and repairs misrouted z-links", () => {
   assert.equal(normalizeProductLink("m91350206197"), "https://jp.mercari.com/item/m91350206197");
   assert.equal(normalizeProductLink("Z747195702"), "https://paypayfleamarket.yahoo.co.jp/item/z747195702");
+  assert.equal(
+    normalizeProductLink("https://jp.mercari.com/item/z747195702"),
+    "https://paypayfleamarket.yahoo.co.jp/item/z747195702",
+  );
+  assert.equal(
+    normalizeProductLink("https://jp.mercari.com/item/Z747195702?utm_source=ios"),
+    "https://paypayfleamarket.yahoo.co.jp/item/z747195702",
+  );
   assert.equal(
     normalizeProductLink("https://jp.mercari.com/item/m12345?utm_source=ios"),
     "https://jp.mercari.com/item/m12345?utm_source=ios",

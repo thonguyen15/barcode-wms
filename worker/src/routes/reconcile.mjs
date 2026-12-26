@@ -98,13 +98,14 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
   const rawCode = String(body.item_code || body.mercari_item_id || link || body.code || "").trim();
   const mercariItemId = extractProductCode(rawCode) || rawCode;
   if (!mercariItemId) return c.json({ error: "Thiếu mã sản phẩm (item_code / link)" }, 400);
+  const resolvedLink = normalizeProductLink(link || mercariItemId);
 
   let singleName = String(body.name ?? "").trim();
   const rawBuy = body.buy_price;
   const hasBuy = rawBuy !== undefined && rawBuy !== null && String(rawBuy).trim() !== "";
   let singleBuy = hasBuy ? Number(rawBuy) : null;
-  if (!Array.isArray(body.items) && link && (!singleName || !hasBuy)) {
-    const meta = await fetchProductMetaFromLink(link);
+  if (!Array.isArray(body.items) && resolvedLink && (!singleName || !hasBuy)) {
+    const meta = await fetchProductMetaFromLink(resolvedLink);
     if (!singleName && meta.title) singleName = meta.title;
     if (!hasBuy && meta.price !== null) singleBuy = meta.price;
   }
@@ -195,7 +196,7 @@ reconcileRoutes.post("/reconcile/log-order", async (c) => {
   const orderId = Number(rs.lastInsertRowid);
 
   const createdItems = [];
-  const itemLink = link || `https://jp.mercari.com/item/${mercariItemId}`;
+  const itemLink = resolvedLink;
   for (const it of cleanItems) {
     const category = classifyProductCategory(it.name);
     const sig = detectModelSignature(it.name);

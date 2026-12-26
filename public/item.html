@@ -329,7 +329,8 @@
         ${isAdmin ? `<button onclick="delItem()" style="background:#fef2f2; color:#b91c1c; border:1px solid #fee2e2">Xoá cứng</button>` : ""}
         ${(() => {
           const raw = String(it.link || "").trim();
-          const url = /^https?:\/\//i.test(raw) ? raw : /^m\d{4,}$/i.test(raw) ? `https://jp.mercari.com/item/${raw.toLowerCase()}` : /^z\d{4,}$/i.test(raw) ? `https://paypayfleamarket.yahoo.co.jp/item/${raw.toLowerCase()}` : "";
+          const badMercariZ = raw.match(/^(?:https?:\/\/)?jp\.mercari\.com\/item\/(z\d{4,})(?:[/?#].*)?$/i);
+          const url = badMercariZ ? `https://paypayfleamarket.yahoo.co.jp/item/${badMercariZ[1].toLowerCase()}` : /^https?:\/\//i.test(raw) ? raw : /^m\d{4,}$/i.test(raw) ? `https://jp.mercari.com/item/${raw.toLowerCase()}` : /^z\d{4,}$/i.test(raw) ? `https://paypayfleamarket.yahoo.co.jp/item/${raw.toLowerCase()}` : "";
           return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:4px; padding:8px 14px; border-radius:10px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:700; text-decoration:none; font-size:13px">🛒 Link mua</a>` : "";
         })()}
       </div>
@@ -352,7 +353,8 @@
         <div class="detail-item"><div class="detail-label">Tiền lời</div><div class="detail-value" style="font-weight:700; color:${it.profit >= 0 ? '#16a34a' : '#ef4444'}">${formatMoney(it.profit)}</div></div>
         <div class="detail-item" style="grid-column: span 2"><div class="detail-label">Link sản phẩm</div><div class="detail-value">${(() => {
           const raw = String(it.link || "").trim();
-          const url = /^https?:\/\//i.test(raw) ? raw : /^m\d{4,}$/i.test(raw) ? `https://jp.mercari.com/item/${raw.toLowerCase()}` : /^z\d{4,}$/i.test(raw) ? `https://paypayfleamarket.yahoo.co.jp/item/${raw.toLowerCase()}` : "";
+          const badMercariZ = raw.match(/^(?:https?:\/\/)?jp\.mercari\.com\/item\/(z\d{4,})(?:[/?#].*)?$/i);
+          const url = badMercariZ ? `https://paypayfleamarket.yahoo.co.jp/item/${badMercariZ[1].toLowerCase()}` : /^https?:\/\//i.test(raw) ? raw : /^m\d{4,}$/i.test(raw) ? `https://jp.mercari.com/item/${raw.toLowerCase()}` : /^z\d{4,}$/i.test(raw) ? `https://paypayfleamarket.yahoo.co.jp/item/${raw.toLowerCase()}` : "";
           return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); word-break:break-all">${esc(url)}</a>` : (raw ? esc(raw) : '-');
         })()}</div></div>
       </div>

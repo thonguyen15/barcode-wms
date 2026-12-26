@@ -67,69 +67,81 @@ export function createTelegramHandlers({
       const targetItemId = parts[1] || "";
       if (!targetItemId) return;
       await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: "🚩 Đang dùng AI phân tích từ khóa..." });
-      let itemName = "";
-      let description = "";
-      let attributes = [];
-      if (typeof fetchItemStatus === "function") {
+      try {
+        let itemName = "";
+        let description = "";
+        let attributes = [];
+        const [stRes, allSettings] = await Promise.all([
+          typeof fetchItemStatus === "function"
+            ? fetchItemStatus(targetItemId).catch((err) => {
+                log({ level: "warn", msg: "report_fetch_failed", itemId: targetItemId, err: err.message });
+                return null;
+              })
+            : Promise.resolve(null),
+          store.getAllSettings().catch(() => ({})),
+        ]);
+        if (stRes?.ok) {
+          itemName = stRes.name || "";
+          description = stRes.description || "";
+          attributes = stRes.attributes || [];
+        }
+        if (!itemName && cb.message) {
+          itemName = String(cb.message.caption || cb.message.text || "").split("\n")[0].slice(0, 120);
+          description = String(cb.message.caption || cb.message.text || "");
+        }
+        const existingGlobal = parseListSetting(allSettings.global_exclude_keywords || settings.get("global_exclude_keywords") || "");
+        let pending = [];
         try {
-          const st = await fetchItemStatus(targetItemId);
-          if (st?.ok) {
-            itemName = st.name || "";
-            description = st.description || "";
-            attributes = st.attributes || [];
-          }
-        } catch (err) {
-          log({ level: "warn", msg: "report_fetch_failed", itemId: targetItemId, err: err.message });
+          const parsed = JSON.parse(allSettings.reported_keyword_suggestions || "[]");
+          if (Array.isArray(parsed)) pending = parsed;
+        } catch {}
+        const existingKeys = [
+          ...existingGlobal,
+          ...pending.map((p) => p?.keyword).filter(Boolean),
+        ];
+        const suggested = await suggestExcludeKeywords({
+          apiKey: settings.get("groq_api_key") || "",
+          geminiApiKey: process.env.GEMINI_API_KEY || "",
+          name: itemName,
+          description,
+          attributes,
+          existingKeywords: existingKeys,
+        });
+        const nowIso = new Date().toISOString();
+        const addedEntries = suggested.map((s, idx) => ({
+          id: `rep-${Date.now()}-${idx}`,
+          keyword: s.keyword,
+          reason: s.reason,
+          itemId: targetItemId,
+          itemName: itemName.slice(0, 120),
+          reportedAt: nowIso,
+        }));
+        if (addedEntries.length) {
+          const nextPending = [...addedEntries, ...pending].slice(0, 100);
+          await store.setSetting("reported_keyword_suggestions", JSON.stringify(nextPending), String(cbUserId));
+        }
+        if (cbChatId) {
+          const kwText = addedEntries.length
+            ? addedEntries.map((e) => `• <code>${escapeHtml(e.keyword)}</code> — ${escapeHtml(e.reason)}`).join("\n")
+            : "Không phát hiện thêm từ khóa mới (hoặc đã có trong danh sách lọc).";
+          await telegram.sendMessage({
+            chat_id: cbChatId,
+            text: `🚩 Đã report <code>${escapeHtml(targetItemId)}</code>\n🤖 AI đề xuất từ khóa lọc:\n${kwText}\n👉 Vào trang <b>/watcher.html</b> để duyệt áp dụng.`,
+            parse_mode: "HTML",
+            reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+          });
+        }
+        log({ level: "info", msg: "item_reported", itemId: targetItemId, suggested: addedEntries.map((e) => e.keyword), by: cbUserId });
+      } catch (err) {
+        log({ level: "warn", msg: "report_item_error", itemId: targetItemId, err: err.message });
+        if (cbChatId) {
+          await telegram.sendMessage({
+            chat_id: cbChatId,
+            text: `❌ Lỗi phân tích report <code>${escapeHtml(targetItemId)}</code>: ${escapeHtml(String(err.message || "Không xác định").slice(0, 140))}`,
+            parse_mode: "HTML",
+          }).catch(() => {});
         }
       }
-      if (!itemName && cb.message) {
-        itemName = String(cb.message.caption || cb.message.text || "").split("\n")[0].slice(0, 120);
-        description = String(cb.message.caption || cb.message.text || "");
-      }
-      const allSettings = await store.getAllSettings().catch(() => ({}));
-      const existingGlobal = parseListSetting(allSettings.global_exclude_keywords || settings.get("global_exclude_keywords") || "");
-      let pending = [];
-      try {
-        const parsed = JSON.parse(allSettings.reported_keyword_suggestions || "[]");
-        if (Array.isArray(parsed)) pending = parsed;
-      } catch {}
-      const existingKeys = [
-        ...existingGlobal,
-        ...pending.map((p) => p?.keyword).filter(Boolean),
-      ];
-      const suggested = await suggestExcludeKeywords({
-        apiKey: settings.get("groq_api_key") || "",
-        geminiApiKey: process.env.GEMINI_API_KEY || "",
-        name: itemName,
-        description,
-        attributes,
-        existingKeywords: existingKeys,
-      });
-      const nowIso = new Date().toISOString();
-      const addedEntries = suggested.map((s, idx) => ({
-        id: `rep-${Date.now()}-${idx}`,
-        keyword: s.keyword,
-        reason: s.reason,
-        itemId: targetItemId,
-        itemName: itemName.slice(0, 120),
-        reportedAt: nowIso,
-      }));
-      if (addedEntries.length) {
-        const nextPending = [...addedEntries, ...pending].slice(0, 100);
-        await store.setSetting("reported_keyword_suggestions", JSON.stringify(nextPending), String(cbUserId));
-      }
-      if (cbChatId) {
-        const kwText = addedEntries.length
-          ? addedEntries.map((e) => `• <code>${escapeHtml(e.keyword)}</code> — ${escapeHtml(e.reason)}`).join("\n")
-          : "Không phát hiện thêm từ khóa mới (hoặc đã có trong danh sách lọc).";
-        await telegram.sendMessage({
-          chat_id: cbChatId,
-          text: `🚩 Đã report <code>${escapeHtml(targetItemId)}</code>\n🤖 AI đề xuất từ khóa lọc:\n${kwText}\n👉 Vào trang <b>/watcher.html</b> để duyệt áp dụng.`,
-          parse_mode: "HTML",
-          reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-        });
-      }
-      log({ level: "info", msg: "item_reported", itemId: targetItemId, suggested: addedEntries.map((e) => e.keyword), by: cbUserId });
       return;
     }
 
@@ -138,42 +150,57 @@ export function createTelegramHandlers({
     if (!sellerId) return;
 
     if (action === "block_seller") {
-      await store.blockSeller({ sellerId, itemId, blockedBy: cbUserId });
-      blockedSellers.add(sellerId);
-      if (vipSellers.has(sellerId)) {
-        await store.removeVipSeller(sellerId);
+      try {
+        const tasks = [store.blockSeller({ sellerId, itemId, blockedBy: cbUserId })];
+        if (vipSellers.has(sellerId)) tasks.push(store.removeVipSeller(sellerId));
+        await Promise.all(tasks);
+        blockedSellers.add(sellerId);
         vipSellers.delete(sellerId);
+        await Promise.all([
+          telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `🚫 Đã block người bán ${sellerId}` }),
+          cbChatId
+            ? telegram.sendMessage({
+                chat_id: cbChatId,
+                text: `🚫 Đã block người bán <code>${escapeHtml(sellerId)}</code> (từ item ${escapeHtml(itemId)}).\nGửi <code>/unblock ${escapeHtml(sellerId)}</code> để bỏ chặn.`,
+                parse_mode: "HTML",
+                reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
+              })
+            : Promise.resolve(),
+        ]);
+        log({ level: "info", msg: "seller_blocked", sellerId, itemId, by: cbUserId });
+      } catch (err) {
+        log({ level: "warn", msg: "block_seller_error", sellerId, err: err.message });
+        await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `❌ Lỗi block: ${String(err.message || "").slice(0, 120)}`, show_alert: true }).catch(() => {});
       }
-      await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `🚫 Đã block người bán ${sellerId}` });
-      if (cbChatId) {
-        await telegram.sendMessage({
-          chat_id: cbChatId,
-          text: `🚫 Đã block người bán <code>${escapeHtml(sellerId)}</code> (từ item ${escapeHtml(itemId)}).\nGửi <code>/unblock ${escapeHtml(sellerId)}</code> để bỏ chặn.`,
-          parse_mode: "HTML",
-          reply_markup: buildMenuKeyboard({ subscribed: subscribers.has(String(cbChatId)) }),
-        });
-      }
-      log({ level: "info", msg: "seller_blocked", sellerId, itemId, by: cbUserId });
       return;
     }
 
     if (action === "vip_seller") {
-      await store.addVipSeller({ sellerId, itemId, addedBy: cbUserId });
-      vipSellers.add(sellerId);
-      if (blockedSellers.has(sellerId)) {
-        await store.unblockSeller(sellerId);
+      try {
+        const tasks = [store.addVipSeller({ sellerId, itemId, addedBy: cbUserId })];
+        if (blockedSellers.has(sellerId)) tasks.push(store.unblockSeller(sellerId));
+        await Promise.all(tasks);
+        vipSellers.add(sellerId);
         blockedSellers.delete(sellerId);
+        await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `⭐ Đã lưu Seller ${sellerId}` });
+        log({ level: "info", msg: "vip_seller_added", sellerId, itemId, by: cbUserId });
+      } catch (err) {
+        log({ level: "warn", msg: "vip_seller_error", sellerId, err: err.message });
+        await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `❌ Lỗi lưu VIP: ${String(err.message || "").slice(0, 120)}`, show_alert: true }).catch(() => {});
       }
-      await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `⭐ Đã lưu Seller ${sellerId}` });
-      log({ level: "info", msg: "vip_seller_added", sellerId, itemId, by: cbUserId });
       return;
     }
 
     if (action === "unvip_seller") {
-      await store.removeVipSeller(sellerId);
-      vipSellers.delete(sellerId);
-      await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `Đã bỏ lưu Seller ${sellerId}` });
-      log({ level: "info", msg: "vip_seller_removed", sellerId, by: cbUserId });
+      try {
+        await store.removeVipSeller(sellerId);
+        vipSellers.delete(sellerId);
+        await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `Đã bỏ lưu Seller ${sellerId}` });
+        log({ level: "info", msg: "vip_seller_removed", sellerId, by: cbUserId });
+      } catch (err) {
+        log({ level: "warn", msg: "unvip_seller_error", sellerId, err: err.message });
+        await telegram.answerCallbackQuery({ callback_query_id: cb.id, text: `❌ Lỗi bỏ VIP: ${String(err.message || "").slice(0, 120)}`, show_alert: true }).catch(() => {});
+      }
     }
   }
 

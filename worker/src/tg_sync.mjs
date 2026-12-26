@@ -41,10 +41,11 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
     };
     let caption = `<code>${escapeTelegramHtml(JSON.stringify(captionData))}</code>`;
     let prodLink = normalizeProductLink(item.link || "");
-    if (!prodLink && item.mvd) {
-      const m = await findMatchedOrderByMvd(db, item.mvd);
-      if (m.link) prodLink = m.link;
-    }
+    const [matchedOrder, resolvedRules] = await Promise.all([
+      !prodLink && item.mvd ? findMatchedOrderByMvd(db, item.mvd) : Promise.resolve(null),
+      titleRules ? Promise.resolve(titleRules) : loadTitleShortenRules(env),
+    ]);
+    if (matchedOrder?.link) prodLink = matchedOrder.link;
     const detailUrl =
       prodLink && /^https?:\/\//i.test(prodLink)
         ? prodLink
@@ -53,7 +54,6 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
           : "";
     if (detailUrl) caption += `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`;
 
-    const resolvedRules = titleRules || (await loadTitleShortenRules(env));
     const replyMarkup = {
       inline_keyboard: [
         [

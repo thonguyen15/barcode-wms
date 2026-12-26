@@ -24,7 +24,7 @@ telegramRoutes.post("/telegram/webhook", async (c) => {
     const cb = update.callback_query;
     const chatId = String(cb.message?.chat?.id ?? "");
     if (!isFromAuthorizedChat(c.env, chatId)) return c.body(null, 200);
-    await handleCallbackQuery(c.env, cb);
+    await handleCallbackQuery(c.env, cb, c.executionCtx);
     return c.body(null, 200);
   }
 
