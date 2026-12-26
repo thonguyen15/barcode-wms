@@ -26,6 +26,7 @@ export function createPoller({
   getPollMaxSec = () => 15,
   getWatchPollRange = () => null,
   onPollItems = null,
+  isBlockedSeller = () => false,
   isQuietHour = () => false,
   isPaused = () => false,
 }) {
@@ -162,12 +163,23 @@ export function createPoller({
           log({ level: "warn", msg: "insert_seen_error", watchId: watch.id, err: err.message });
         })
       : Promise.resolve();
-    const freshNew = isBaseline ? [] : newRows.filter((it) => Number(it.created) >= freshWindowStart);
+    let blockedSkipped = 0;
+    const freshNew = isBaseline
+      ? []
+      : newRows.filter((it) => {
+          if (Number(it.created) < freshWindowStart) return false;
+          if (isBlockedSeller(it)) {
+            blockedSkipped += 1;
+            return false;
+          }
+          return true;
+        });
     const priceDropCandidates = [];
     if (!isBaseline && typeof store.getAlertHistoryByIds === "function") {
       const condMin = Number(condition.priceMin || 0);
       const condMax = Number(condition.priceMax || 0);
       for (const it of result.items) {
+        if (isBlockedSeller(it)) continue;
         const prev = seenMap.get(String(it.id));
         if (!prev) continue;
         const oldPrice = Number(prev.price || 0);
@@ -224,6 +236,7 @@ export function createPoller({
       numFound: result.numFound,
       items: result.items.length,
       fresh: fresh.length,
+      ...(blockedSkipped ? { blockedSkipped } : {}),
       baseline: isBaseline,
     });
 

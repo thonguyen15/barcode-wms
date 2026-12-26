@@ -138,6 +138,10 @@ const poller = createPoller({
   getPollMaxSec: () => Number(settings.get("poll_max_sec")) || 15,
   getWatchPollRange,
   onPollItems: handlePollItems,
+  isBlockedSeller: (item) => {
+    const sellerId = String(item?.sellerId || item?.shopId || "").trim();
+    return Boolean(sellerId && blockedSellers.has(sellerId));
+  },
   isQuietHour: isInQuietHours,
   isPaused: isWatcherPaused,
 });
