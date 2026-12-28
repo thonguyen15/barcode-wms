@@ -1,7 +1,8 @@
 import { ensureOnce, getDb } from "./db.mjs";
 import { detectCategory, nowISO } from "./items_common.mjs";
-import { isMvdMatch } from "./order_utils.mjs";
+import { isCategoryCompatible, isMvdMatch, normCategoryKey } from "./order_utils.mjs";
 
+export { normCategoryKey };
 export const UNMERGEABLE_STATUSES = new Set(["CREATED", "WAIT", "CHECKED"]);
 
 const MERGE_COLUMNS = [
@@ -31,51 +32,56 @@ export async function ensureOrderMergeColumns(db) {
   });
 }
 
-/** Normalize a category string so aliases like aw/apple_watch compare equal. */
-export function normCategoryKey(v) {
-  const s = String(v || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
-  if (!s) return "";
-  if (s === "aw" || s === "watch" || s === "applewatch") return "applewatch";
-  if (s === "mk" || s === "magickeyboard" || s === "keyboard") return "keyboard";
-  if (s === "pen" || s === "applepencil" || s === "pencil") return "pencil";
-  if (s === "mba" || s === "mbp" || s === "mac" || s === "macbook") return "macbook";
-  return s;
-}
-
-/** Find the unique suggested pending order for an arrived item, or report a conflict. */
+/** Find the unique suggested pending order for an arrived item, filtering by MVD and category. */
 export async function findSuggestedOrdersForArrived(db, arrivedItem) {
   const mvd = String(arrivedItem?.mvd || "").trim();
   if (!mvd) return { status: "none" };
 
   const { rows } = await db.execute(
-    "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND status = 'ORDERED' AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY order_date DESC, id DESC LIMIT 500",
+    "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY order_date DESC, id DESC LIMIT 500",
   );
-  const allMvdHits = rows.filter((o) => isMvdMatch(o.mvd, mvd));
-  if (allMvdHits.length === 0) return { status: "none" };
-  if (allMvdHits.length === 1) return { status: "matched", order: allMvdHits[0] };
+  const matchingMvdRows = rows.filter((o) => isMvdMatch(o.mvd, mvd));
+  const openHits = matchingMvdRows.filter((o) => o.status === "ORDERED");
+  if (openHits.length === 0) {
+    const mergedSibling = matchingMvdRows.find((o) => o.status !== "ORDERED") || null;
+    return mergedSibling ? { status: "already_merged_mvd", sibling: mergedSibling } : { status: "none" };
+  }
 
   const itemCat = normCategoryKey(arrivedItem.category);
-  const sameCat = itemCat ? allMvdHits.filter((o) => normCategoryKey(o.category) === itemCat) : [];
-  if (sameCat.length === 1) return { status: "matched", order: sameCat[0] };
-  if (sameCat.length >= 2) {
+  const specificItemCat = itemCat && itemCat !== "else" ? itemCat : "";
+  const exactCat = specificItemCat ? openHits.filter((o) => normCategoryKey(o.category) === specificItemCat) : [];
+  if (exactCat.length === 1) return { status: "matched", order: exactCat[0] };
+  if (exactCat.length >= 2) {
     return {
       status: "conflict_same_category",
-      count: sameCat.length,
-      category: String(arrivedItem.category || sameCat[0].category || "").trim(),
-      orders: sameCat,
+      count: exactCat.length,
+      category: String(arrivedItem.category || exactCat[0].category || "").trim(),
+      orders: exactCat,
     };
   }
 
-  const orderCats = [...new Set(allMvdHits.map((o) => normCategoryKey(o.category)).filter(Boolean))];
+  const compatible = openHits.filter((o) => isCategoryCompatible(itemCat, o.category));
+  if (compatible.length === 0) {
+    return {
+      status: "mismatch_category",
+      count: openHits.length,
+      itemCategory: String(arrivedItem.category || "").trim(),
+      orderCategories: [...new Set(openHits.map((o) => String(o.category || "").trim()).filter(Boolean))],
+      orders: openHits,
+    };
+  }
+  if (compatible.length === 1) return { status: "matched", order: compatible[0] };
+
+  const orderCats = [...new Set(compatible.map((o) => normCategoryKey(o.category)).filter(Boolean))];
   if (orderCats.length === 1) {
     return {
       status: "conflict_same_category",
-      count: allMvdHits.length,
-      category: String(allMvdHits[0].category || "").trim(),
-      orders: allMvdHits,
+      count: compatible.length,
+      category: String(compatible[0].category || "").trim(),
+      orders: compatible,
     };
   }
-  return { status: "conflict_ambiguous", count: allMvdHits.length, orders: allMvdHits };
+  return { status: "conflict_ambiguous", count: compatible.length, orders: compatible };
 }
 
 /** Atomically merge an arrived warehouse item into an open calendar order, swapping QR and Telegram refs. */
@@ -356,9 +362,81 @@ export async function toggleCheckAndAutoMerge(env, itemId, actor) {
         merged: true,
         mergedOrderId: merged.mergedOrderId,
         mergedOrderName: label,
+        mergedMvd: suggestion.order.mvd || item.mvd,
         conflict: false,
         alert: true,
         message: `✅ Đã CHECKED & khớp với: ${label}`,
+      };
+    }
+
+    if (suggestion.status === "already_merged_mvd") {
+      if (item.status === "WAIT") {
+        await db.batch([
+          { sql: "UPDATE items SET status = 'CREATED', link = '', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+          {
+            sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CREATED', ?, ?)",
+            args: [item.id, actor, updatedAt],
+          },
+        ]);
+      }
+      return {
+        ok: true,
+        status: "CREATED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        conflictReason: "already_merged_mvd",
+        alert: true,
+        message: "⚠️ Đơn cùng MVD đã khớp rồi — hãy thêm mới item này trên trang Đối chiếu",
+      };
+    }
+
+    if (suggestion.status === "mismatch_category") {
+      if (item.status === "WAIT") {
+        await db.batch([
+          { sql: "UPDATE items SET status = 'CREATED', link = '', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+          {
+            sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CREATED', ?, ?)",
+            args: [item.id, actor, updatedAt],
+          },
+        ]);
+      }
+      const orderCatStr = suggestion.orderCategories?.join("/") || "khác";
+      return {
+        ok: true,
+        status: "CREATED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        conflictReason: "mismatch_category",
+        alert: true,
+        message: `⚠️ Khác loại hàng (${suggestion.itemCategory || "item"} ≠ ${orderCatStr}) — không khớp`,
+      };
+    }
+
+    if (suggestion.status === "conflict_same_category") {
+      const catLabel = suggestion.category ? ` (${suggestion.category})` : "";
+      return {
+        ok: true,
+        status: item.status,
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        conflictReason: "same_category",
+        alert: true,
+        message: `⚠️ Có ${suggestion.count} đơn chờ cùng loại hàng${catLabel} — hãy khớp trên Web`,
+      };
+    }
+    if (suggestion.status === "conflict_ambiguous") {
+      return {
+        ok: true,
+        status: item.status,
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        conflictReason: "ambiguous",
+        alert: true,
+        message: `⚠️ Có ${suggestion.count} đơn trùng MVD không rõ loại — hãy khớp trên Web`,
       };
     }
 
@@ -369,32 +447,6 @@ export async function toggleCheckAndAutoMerge(env, itemId, actor) {
         args: [item.id, actor, updatedAt],
       },
     ]);
-
-    if (suggestion.status === "conflict_same_category") {
-      const catLabel = suggestion.category ? ` (${suggestion.category})` : "";
-      return {
-        ok: true,
-        status: "CHECKED",
-        targetItemId: item.id,
-        merged: false,
-        conflict: true,
-        conflictReason: "same_category",
-        alert: true,
-        message: `⚠️ Có ${suggestion.count} item cùng loại hàng${catLabel} — không thực hiện khớp`,
-      };
-    }
-    if (suggestion.status === "conflict_ambiguous") {
-      return {
-        ok: true,
-        status: "CHECKED",
-        targetItemId: item.id,
-        merged: false,
-        conflict: true,
-        conflictReason: "ambiguous",
-        alert: true,
-        message: `⚠️ Có ${suggestion.count} đơn trùng MVD không khớp loại — không thực hiện khớp`,
-      };
-    }
     return {
       ok: true,
       status: "CHECKED",

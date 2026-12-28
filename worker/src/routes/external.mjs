@@ -71,7 +71,7 @@ externalRoutes.post("/external/create", async (c) => {
     const token = genToken();
     const t = nowISO();
     const category = await detectCategory(c.env, fields.name);
-    const mvdMatch = await findMatchedOrderByMvd(db, fields.mvd);
+    const mvdMatch = await findMatchedOrderByMvd(db, fields.mvd, { category });
     const initialStatus = mvdMatch.matched ? "WAIT" : "CREATED";
     const matchedLink = mvdMatch.link || "";
 

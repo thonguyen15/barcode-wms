@@ -774,7 +774,8 @@ app.post("/api/external/create", async (req, res) => {
     const package_id = await nextPackageId();
     const token = genToken();
     const t = nowISO();
-    const mvdMatch = await findMatchedOrderByMvdServer(fields.mvd);
+    const category = detectCategory(fields.name);
+    const mvdMatch = await findMatchedOrderByMvdServer(fields.mvd, { category });
     const initialStatus = mvdMatch.matched ? "WAIT" : "CREATED";
     const matchedLink = mvdMatch.link || "";
 
@@ -788,7 +789,7 @@ app.post("/api/external/create", async (req, res) => {
         `,
         args: [
           package_id, token, fields.name, fields.serial_raw, fields.serial_clean, fields.condition, fields.mvd, fields.note, fields.battery, fields.coverage, matchedLink,
-          initialStatus, t, t, detectCategory(fields.name)
+          initialStatus, t, t, category
         ]
       });
     } catch (e) {
@@ -1354,37 +1355,61 @@ function isMvdMatchServer(a, b) {
   return n1.length >= 4 && n2.length >= 4 && n1.slice(-4) === n2.slice(-4);
 }
 
+function isCategoryCompatibleServer(catA, catB) {
+  const a = normCategoryKeyServer(catA);
+  const b = normCategoryKeyServer(catB);
+  if (!a || !b || a === "else" || b === "else") return true;
+  return a === b;
+}
+
 async function findSuggestedOrdersServer(arrivedItem) {
   const mvd = String(arrivedItem?.mvd || "").trim();
   if (!mvd) return { status: "none" };
   const { rows } = await db.execute(
-    "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND status = 'ORDERED' AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY order_date DESC, id DESC LIMIT 500"
+    "SELECT * FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY order_date DESC, id DESC LIMIT 500"
   );
-  const allMvdHits = rows.filter((o) => isMvdMatchServer(o.mvd, mvd));
-  if (allMvdHits.length === 0) return { status: "none" };
-  if (allMvdHits.length === 1) return { status: "matched", order: allMvdHits[0] };
+  const matchingMvdRows = rows.filter((o) => isMvdMatchServer(o.mvd, mvd));
+  const openHits = matchingMvdRows.filter((o) => o.status === "ORDERED");
+  if (openHits.length === 0) {
+    const mergedSibling = matchingMvdRows.find((o) => o.status !== "ORDERED") || null;
+    return mergedSibling ? { status: "already_merged_mvd", sibling: mergedSibling } : { status: "none" };
+  }
 
   const itemCat = normCategoryKeyServer(arrivedItem.category);
-  const sameCat = itemCat ? allMvdHits.filter((o) => normCategoryKeyServer(o.category) === itemCat) : [];
-  if (sameCat.length === 1) return { status: "matched", order: sameCat[0] };
-  if (sameCat.length >= 2) {
+  const specificItemCat = itemCat && itemCat !== "else" ? itemCat : "";
+  const exactCat = specificItemCat ? openHits.filter((o) => normCategoryKeyServer(o.category) === specificItemCat) : [];
+  if (exactCat.length === 1) return { status: "matched", order: exactCat[0] };
+  if (exactCat.length >= 2) {
     return {
       status: "conflict_same_category",
-      count: sameCat.length,
-      category: String(arrivedItem.category || sameCat[0].category || "").trim(),
-      orders: sameCat
+      count: exactCat.length,
+      category: String(arrivedItem.category || exactCat[0].category || "").trim(),
+      orders: exactCat
     };
   }
-  const orderCats = [...new Set(allMvdHits.map((o) => normCategoryKeyServer(o.category)).filter(Boolean))];
+
+  const compatible = openHits.filter((o) => isCategoryCompatibleServer(itemCat, o.category));
+  if (compatible.length === 0) {
+    return {
+      status: "mismatch_category",
+      count: openHits.length,
+      itemCategory: String(arrivedItem.category || "").trim(),
+      orderCategories: [...new Set(openHits.map((o) => String(o.category || "").trim()).filter(Boolean))],
+      orders: openHits
+    };
+  }
+  if (compatible.length === 1) return { status: "matched", order: compatible[0] };
+
+  const orderCats = [...new Set(compatible.map((o) => normCategoryKeyServer(o.category)).filter(Boolean))];
   if (orderCats.length === 1) {
     return {
       status: "conflict_same_category",
-      count: allMvdHits.length,
-      category: String(allMvdHits[0].category || "").trim(),
-      orders: allMvdHits
+      count: compatible.length,
+      category: String(compatible[0].category || "").trim(),
+      orders: compatible
     };
   }
-  return { status: "conflict_ambiguous", count: allMvdHits.length, orders: allMvdHits };
+  return { status: "conflict_ambiguous", count: compatible.length, orders: compatible };
 }
 
 async function executeOrderMergeServer(order, arrived, actor, { statusOverride = null } = {}) {
@@ -1505,6 +1530,7 @@ async function toggleCheckAndAutoMergeServer(itemId, actor) {
     if (suggestion.status === "matched") {
       const merged = await executeOrderMergeServer(suggestion.order, item, actor, { statusOverride: "CHECKED" });
       const label = String(merged.originalOrderName || suggestion.order.name || `#${merged.mergedOrderId}`);
+      resyncWarehouseItemsByMvdServer(suggestion.order.mvd || item.mvd).catch(() => {});
       return {
         ok: true,
         status: "CHECKED",
@@ -1518,34 +1544,71 @@ async function toggleCheckAndAutoMergeServer(itemId, actor) {
       };
     }
 
-    await db.batch([
-      { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
-      { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)", args: [item.id, actor, updatedAt] }
-    ]);
+    if (suggestion.status === "already_merged_mvd") {
+      if (item.status === "WAIT") {
+        await db.batch([
+          { sql: "UPDATE items SET status = 'CREATED', link = '', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+          { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CREATED', ?, ?)", args: [item.id, actor, updatedAt] }
+        ]);
+      }
+      return {
+        ok: true,
+        status: "CREATED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        alert: true,
+        message: "⚠️ Đơn cùng MVD đã khớp rồi — hãy thêm mới item này trên trang Đối chiếu"
+      };
+    }
+
+    if (suggestion.status === "mismatch_category") {
+      if (item.status === "WAIT") {
+        await db.batch([
+          { sql: "UPDATE items SET status = 'CREATED', link = '', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+          { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CREATED', ?, ?)", args: [item.id, actor, updatedAt] }
+        ]);
+      }
+      const orderCatStr = suggestion.orderCategories?.join("/") || "khác";
+      return {
+        ok: true,
+        status: "CREATED",
+        targetItemId: item.id,
+        merged: false,
+        conflict: true,
+        alert: true,
+        message: `⚠️ Khác loại hàng (${suggestion.itemCategory || "item"} ≠ ${orderCatStr}) — không khớp`
+      };
+    }
 
     if (suggestion.status === "conflict_same_category") {
       const catLabel = suggestion.category ? ` (${suggestion.category})` : "";
       return {
         ok: true,
-        status: "CHECKED",
+        status: item.status,
         targetItemId: item.id,
         merged: false,
         conflict: true,
         alert: true,
-        message: `⚠️ Có ${suggestion.count} item cùng loại hàng${catLabel} — không thực hiện khớp`
+        message: `⚠️ Có ${suggestion.count} đơn chờ cùng loại hàng${catLabel} — hãy khớp trên Web`
       };
     }
     if (suggestion.status === "conflict_ambiguous") {
       return {
         ok: true,
-        status: "CHECKED",
+        status: item.status,
         targetItemId: item.id,
         merged: false,
         conflict: true,
         alert: true,
-        message: `⚠️ Có ${suggestion.count} đơn trùng MVD không khớp loại — không thực hiện khớp`
+        message: `⚠️ Có ${suggestion.count} đơn trùng MVD không rõ loại — hãy khớp trên Web`
       };
     }
+
+    await db.batch([
+      { sql: "UPDATE items SET status = 'CHECKED', updated_at = ? WHERE id = ?", args: [updatedAt, item.id] },
+      { sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, 'WAIT', 'CHECKED', ?, ?)", args: [item.id, actor, updatedAt] }
+    ]);
     return { ok: true, status: "CHECKED", targetItemId: item.id, merged: false, conflict: false, alert: false, message: "✅ Đã chuyển sang CHECKED!" };
   }
 
@@ -1555,6 +1618,129 @@ async function toggleCheckAndAutoMergeServer(itemId, actor) {
   ]);
   return { ok: true, status: "CHECKED", targetItemId: item.id, merged: false, conflict: false, alert: false, message: "✅ Đã chuyển sang CHECKED!" };
 }
+
+async function resyncWarehouseItemsByMvdServer(mvd) {
+  const cleanMvd = String(mvd || "").trim();
+  if (!cleanMvd) return;
+  try {
+    const { rows } = await db.execute(
+      "SELECT id, mvd, status, link, category, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300"
+    );
+    const matched = rows.filter((r) => isMvdMatchServer(r.mvd, cleanMvd));
+    const t = nowISO();
+    for (const item of matched) {
+      const hit = await findMatchedOrderByMvdServer(item.mvd, { category: item.category });
+      const curStatus = String(item.status || "CREATED").toUpperCase();
+      const nextStatus = hit.matched ? (curStatus === "CREATED" ? "WAIT" : curStatus) : (curStatus === "WAIT" ? "CREATED" : curStatus);
+      const nextLink = hit.matched ? String(hit.link || "") : "";
+      if (nextStatus === curStatus && nextLink === String(item.link || "")) continue;
+      await db.execute({ sql: "UPDATE items SET status = ?, link = ?, updated_at = ? WHERE id = ?", args: [nextStatus, nextLink, t, item.id] });
+      if (item.tg_chat_id && item.tg_msg_id) {
+        syncTelegramButtons(item.id).catch(() => {});
+      }
+    }
+  } catch (e) {
+    console.error("resyncWarehouseItemsByMvdServer error:", e);
+  }
+}
+
+app.get("/api/orders/by-mvd", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const mvd = String(req.query.mvd || "").trim();
+    if (!mvd) return res.json({ rows: [] });
+    const { rows } = await db.execute(
+      "SELECT id, name, order_date, link, mvd, buy_price, sold_price, ship_fee, status, category FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY CASE WHEN status != 'ORDERED' THEN 0 ELSE 1 END, order_date DESC, id DESC LIMIT 400"
+    );
+    res.json({ rows: rows.filter((o) => isMvdMatchServer(o.mvd, mvd)) });
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Failed to lookup orders by MVD" });
+  }
+});
+
+app.post("/api/orders/promote-arrived", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const arrivedId = Number(body.arrived_item_id || 0);
+    if (!arrivedId) return res.status(400).json({ error: "Missing arrived_item_id" });
+    const { rows } = await db.execute({
+      sql: "SELECT * FROM items WHERE id = ? AND is_order = 0 AND is_deleted = 0",
+      args: [arrivedId]
+    });
+    const arrived = rows[0];
+    if (!arrived) return res.status(404).json({ error: "Arrived physical item not found" });
+
+    let sibling = null;
+    if (arrived.mvd) {
+      const { rows: ordRows } = await db.execute(
+        "SELECT id, order_date, link, mvd, status FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY CASE WHEN status != 'ORDERED' THEN 0 ELSE 1 END, order_date DESC, id DESC LIMIT 400"
+      );
+      sibling = ordRows.find((o) => isMvdMatchServer(o.mvd, arrived.mvd)) || null;
+    }
+
+    const orderDate = parseAndNormalizeDate(body.order_date || sibling?.order_date || "");
+    const link = String(body.link || arrived.link || sibling?.link || "").trim();
+    const category = String(body.category || arrived.category || "").trim() || detectCategory(arrived.name);
+    const buyPrice = parseFloat(body.buy_price ?? 0) || 0;
+    const soldPrice = parseFloat(body.sold_price ?? 0) || 0;
+    const shipFee = body.ship_fee !== undefined && body.ship_fee !== null && String(body.ship_fee).trim() !== ""
+      ? parseFloat(body.ship_fee) || 0
+      : detectShipFee(arrived.name);
+    const profit = soldPrice * 0.9 - buyPrice - shipFee;
+    const t = nowISO();
+    const actor = req.user || "admin";
+
+    await db.batch([
+      {
+        sql: `UPDATE items SET is_order = 1, promoted_from_arrived = 1, order_date = ?, buy_price = ?, sold_price = ?, ship_fee = ?, profit = ?, link = ?, category = ?, status = 'CHECKED', updated_at = ? WHERE id = ? AND is_order = 0 AND is_deleted = 0`,
+        args: [orderDate, buyPrice, soldPrice, shipFee, profit, link, category, t, arrived.id]
+      },
+      {
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'CHECKED', ?, ?)",
+        args: [arrived.id, arrived.status || "CREATED", actor, t]
+      }
+    ]);
+    if (arrived.tg_chat_id && arrived.tg_msg_id) {
+      syncTelegramButtons(arrived.id).catch((e) => console.error("Sync TG promote failed:", e));
+    }
+    res.json({ ok: true, order_id: arrived.id, order_date: orderDate, status: "CHECKED", link, category, buy_price: buyPrice, sold_price: soldPrice, ship_fee: shipFee, profit });
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Promote failed" });
+  }
+});
+
+app.post("/api/orders/unpromote", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const orderId = Number(req.body?.order_id || 0);
+    if (!orderId) return res.status(400).json({ error: "Missing order_id" });
+    const { rows } = await db.execute({
+      sql: "SELECT * FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
+      args: [orderId]
+    });
+    const order = rows[0];
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    if (Number(order.promoted_from_arrived || 0) !== 1 || !UNMERGEABLE_ORDER_STATUSES.has(order.status)) {
+      return res.status(400).json({ error: "Không thể đưa đơn này về chờ đối chiếu" });
+    }
+    const t = nowISO();
+    const actor = req.user || "admin";
+    await db.batch([
+      {
+        sql: "UPDATE items SET is_order = 0, promoted_from_arrived = 0, order_date = NULL, buy_price = 0, sold_price = 0, ship_fee = 0, profit = 0, link = '', status = 'CREATED', updated_at = ? WHERE id = ?",
+        args: [t, order.id]
+      },
+      {
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'CREATED', ?, ?)",
+        args: [order.id, order.status, actor, t]
+      }
+    ]);
+    if (order.tg_chat_id && order.tg_msg_id) {
+      syncTelegramButtons(order.id).catch((e) => console.error("Sync TG unpromote failed:", e));
+    }
+    res.json({ ok: true, item_id: order.id });
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Unpromote failed" });
+  }
+});
 
 app.post("/api/orders/merge", requireAuth, requireAdmin, async (req, res) => {
   const { order_id, arrived_item_id } = req.body;
@@ -1588,6 +1774,10 @@ app.post("/api/orders/merge", requireAuth, requireAdmin, async (req, res) => {
 
     if (merged.hasTelegram) {
       syncTelegramButtons(order.id).catch(e => console.error("Sync TG merge failed:", e));
+    }
+    const mergedMvd = String(order.mvd || arrived.mvd || "").trim();
+    if (mergedMvd) {
+      resyncWarehouseItemsByMvdServer(mergedMvd).catch(() => {});
     }
 
     res.json({ ok: true, merged_order_id: merged.mergedOrderId, status: merged.mergedStatus });
@@ -2697,7 +2887,7 @@ app.post("/api/telegram/webhook", async (req, res) => {
               });
 
               if (changes.mvd && Number(item.is_order || 0) === 0) {
-                const matched = await findMatchedOrderByMvdServer(updates.mvd);
+                const matched = await findMatchedOrderByMvdServer(updates.mvd, { category: item.category || detectCategory(updates.name || item.name) });
                 const curStatus = String(item.status || "CREATED").toUpperCase();
                 const nextStatus = matched.matched
                   ? (curStatus === "CREATED" ? "WAIT" : curStatus)
@@ -3608,7 +3798,7 @@ app.post("/api/public/item", async (req, res) => {
       });
 
       if (changes.mvd && Number(item.is_order || 0) === 0) {
-        const matched = await findMatchedOrderByMvdServer(updates.mvd);
+        const matched = await findMatchedOrderByMvdServer(updates.mvd, { category: item.category || detectCategory(updates.name || item.name) });
         const curStatus = String(item.status || "CREATED").toUpperCase();
         const nextStatus = matched.matched
           ? (curStatus === "CREATED" ? "WAIT" : curStatus)
@@ -4223,7 +4413,7 @@ app.get("/api/admin/debug-edit-logs", requireAuth, requireAdmin, async (req, res
   }
 });
 
-async function findMatchedOrderByMvdServer(mvd) {
+async function findMatchedOrderByMvdServer(mvd, { category = "", openOnly = true } = {}) {
   const cleanMvd = String(mvd || "").trim();
   if (!cleanMvd) return { matched: false, orderId: null, link: "" };
   const normalizeProdLink = (raw) => {
@@ -4247,13 +4437,25 @@ async function findMatchedOrderByMvdServer(mvd) {
   };
   const n2 = extractDigits(cleanMvd);
   try {
+    const statusClause = openOnly ? " AND status = 'ORDERED'" : "";
     const { rows } = await db.execute(
-      "SELECT id, mvd, link FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 200"
+      `SELECT id, mvd, link, category, status FROM items WHERE is_order = 1 AND is_deleted = 0${statusClause} AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300`
     );
-    const hit = rows.find((o) => {
+    const mvdHits = rows.filter((o) => {
       const n1 = extractDigits(o.mvd);
       return n1 && n2 && (n1 === n2 || (n1.length >= 4 && n2.length >= 4 && n1.slice(-4) === n2.slice(-4)));
     });
+    if (!mvdHits.length) return { matched: false, orderId: null, link: "" };
+    const itemCat = normCategoryKeyServer(category);
+    let hit = null;
+    if (itemCat && itemCat !== "else") {
+      hit =
+        mvdHits.find((o) => normCategoryKeyServer(o.category) === itemCat) ||
+        mvdHits.find((o) => isCategoryCompatibleServer(itemCat, o.category)) ||
+        null;
+    } else {
+      hit = mvdHits[0];
+    }
     if (!hit) return { matched: false, orderId: null, link: "" };
     return { matched: true, orderId: Number(hit.id), link: normalizeProdLink(hit.link || "") };
   } catch {
@@ -4299,7 +4501,7 @@ async function syncTelegramButtons(itemId) {
 
     let prodLink = String(item.link || "").trim();
     if (!prodLink && item.mvd) {
-      const m = await findMatchedOrderByMvdServer(item.mvd);
+      const m = await findMatchedOrderByMvdServer(item.mvd, { category: item.category });
       if (m.link) prodLink = m.link;
     }
     const detailUrl =

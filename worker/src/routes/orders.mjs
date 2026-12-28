@@ -3,10 +3,21 @@ import { requireAdmin, requireAuth } from "../auth.mjs";
 import { getDb } from "../db.mjs";
 import { detectCategory, genToken, nextPackageId, nowISO } from "../items_common.mjs";
 import { ensureOrderMergeColumns, executeOrderMerge, executeOrderUnmerge, UNMERGEABLE_STATUSES } from "../order_merge.mjs";
-import { syncOrderToNotion } from "../notion_sync.mjs";
+import {
+  ensureOrderPromoteColumns,
+  findSiblingOrdersByMvd,
+  promoteArrivedToOrder,
+  unpromoteOrderToArrived,
+} from "../order_promote.mjs";
+import { archiveNotionPageById, syncOrderToNotion } from "../notion_sync.mjs";
 import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
-import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
+import {
+  resyncWarehouseItemMvdMatch,
+  resyncWarehouseItemsByMvd,
+  syncMatchedWarehouseItemsByMvd,
+  syncTelegramButtons,
+} from "../tg_sync.mjs";
 
 function orderProfit(order) {
   return (order.sold_price || 0) * 0.9 - (order.buy_price || 0) - (order.ship_fee || 0);
@@ -24,6 +35,7 @@ export const orderRoutes = new Hono()
       }
       sql += " ORDER BY order_date ASC, id ASC";
       const db = getDb(c.env);
+      await ensureOrderPromoteColumns(db);
       const { rows } = await db.execute({ sql, args });
       return c.json({
         rows: rows.map((r) => (r.link ? { ...r, link: normalizeProductLink(r.link) } : r)),
@@ -87,7 +99,9 @@ export const orderRoutes = new Hono()
       const newOrderId = Number(rs.lastInsertRowid);
 
       if (mvd) {
-        c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(env, mvd, link));
+        c.executionCtx.waitUntil(
+          syncMatchedWarehouseItemsByMvd(env, mvd, link, { orderCategory: resolvedCategory, orderStatus: "ORDERED" }),
+        );
       }
       if (newOrderId) {
         c.executionCtx.waitUntil(syncOrderToNotion(env, newOrderId));
@@ -108,6 +122,85 @@ export const orderRoutes = new Hono()
     } catch (e) {
       console.error("Get unmerged items failed:", e);
       return c.json({ error: e.message || "Failed to get unmerged items" }, 500);
+    }
+  })
+  .get("/orders/by-mvd", requireAuth, requireAdmin, async (c) => {
+    try {
+      const mvd = String(c.req.query("mvd") || "").trim();
+      if (!mvd) return c.json({ rows: [] });
+      const db = getDb(c.env);
+      await Promise.all([ensureOrderPromoteColumns(db), ensureTrackingColumns(db)]);
+      const rows = await findSiblingOrdersByMvd(db, mvd);
+      return c.json({ rows });
+    } catch (e) {
+      console.error("Get orders by MVD failed:", e);
+      return c.json({ error: e.message || "Failed to lookup orders by MVD" }, 500);
+    }
+  })
+  .post("/orders/promote-arrived", requireAuth, requireAdmin, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const arrivedId = Number(body.arrived_item_id || 0);
+    if (!arrivedId) return c.json({ error: "Missing arrived_item_id" }, 400);
+    try {
+      const db = getDb(c.env);
+      const { rows } = await db.execute({
+        sql: "SELECT * FROM items WHERE id = ? AND is_order = 0 AND is_deleted = 0",
+        args: [arrivedId],
+      });
+      const arrived = rows[0];
+      if (!arrived) return c.json({ error: "Arrived physical item not found" }, 404);
+      const actor = c.get("user") || "admin";
+      const result = await promoteArrivedToOrder(c.env, db, arrived, body, actor);
+      if (result.hasTelegram) {
+        c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.orderId));
+      }
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, result.orderId));
+      return c.json({
+        ok: true,
+        order_id: result.orderId,
+        order_date: result.orderDate,
+        status: result.status,
+        link: result.link,
+        category: result.category,
+        buy_price: result.buyPrice,
+        sold_price: result.soldPrice,
+        ship_fee: result.shipFee,
+        profit: result.profit,
+        sibling_order_id: result.siblingOrderId,
+      });
+    } catch (e) {
+      console.error("Promote arrived failed:", e);
+      return c.json({ error: e.message || "Promote failed" }, 500);
+    }
+  })
+  .post("/orders/unpromote", requireAuth, requireAdmin, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const orderId = Number(body.order_id || 0);
+    if (!orderId) return c.json({ error: "Missing order_id" }, 400);
+    try {
+      const db = getDb(c.env);
+      await ensureOrderPromoteColumns(db);
+      const { rows } = await db.execute({
+        sql: "SELECT * FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
+        args: [orderId],
+      });
+      const order = rows[0];
+      if (!order) return c.json({ error: "Order not found" }, 404);
+      const actor = c.get("user") || "admin";
+      const result = await unpromoteOrderToArrived(db, order, actor);
+      if (!result.ok) return c.json({ error: result.error }, result.httpStatus || 400);
+      if (result.prevNotionPageId) {
+        c.executionCtx.waitUntil(archiveNotionPageById(c.env, result.prevNotionPageId));
+      }
+      c.executionCtx.waitUntil(
+        resyncWarehouseItemMvdMatch(c.env, result.itemId, actor).then(() =>
+          result.hasTelegram ? syncTelegramButtons(c.env, result.itemId) : null,
+        ),
+      );
+      return c.json({ ok: true, item_id: result.itemId });
+    } catch (e) {
+      console.error("Unpromote failed:", e);
+      return c.json({ error: e.message || "Unpromote failed" }, 500);
     }
   })
   .post("/orders/merge", requireAuth, requireAdmin, async (c) => {
@@ -141,6 +234,10 @@ export const orderRoutes = new Hono()
 
       if (merged.hasTelegram) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, order.id));
+      }
+      const mergedMvd = String(order.mvd || arrived.mvd || "").trim();
+      if (mergedMvd) {
+        c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, mergedMvd));
       }
       c.executionCtx.waitUntil(syncOrderToNotion(c.env, order.id));
 
@@ -251,7 +348,9 @@ export const orderRoutes = new Hono()
         c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, order.mvd));
       }
       if (mvd) {
-        c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, mvd, link));
+        c.executionCtx.waitUntil(
+          syncMatchedWarehouseItemsByMvd(c.env, mvd, link, { orderCategory: category, orderStatus: status }),
+        );
       }
       if (order.tg_chat_id && order.tg_msg_id) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, id));

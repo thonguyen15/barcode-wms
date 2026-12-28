@@ -12,7 +12,7 @@ import {
   handleRequestReturnTg,
   handleReturnDone,
 } from "./telegram_requests.mjs";
-import { syncTelegramButtons } from "./tg_sync.mjs";
+import { resyncWarehouseItemsByMvd, syncTelegramButtons } from "./tg_sync.mjs";
 
 export { syncTelegramButtons };
 
@@ -117,6 +117,9 @@ async function handleMeru(env, cb, itemId, ctx) {
     return;
   }
   runInBackground(ctx, syncOrderToNotion(env, result.notionItemId || result.targetItemId));
+  if (result.merged && result.mergedMvd) {
+    runInBackground(ctx, resyncWarehouseItemsByMvd(env, result.mergedMvd));
+  }
   await Promise.all([
     syncTelegramButtons(env, result.targetItemId),
     answerCallbackQuery(env, cb.id, result.message, Boolean(result.alert)),

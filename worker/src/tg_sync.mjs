@@ -1,7 +1,13 @@
 import { escapeTelegramHtml } from "./format_utils.mjs";
 import { getDb } from "./db.mjs";
 import { buildGetListingButton, loadTitleShortenRules } from "./listing_template.mjs";
-import { extractTrackingCode, findMatchedOrderByMvd, isMvdMatch, normalizeProductLink } from "./order_utils.mjs";
+import {
+  extractTrackingCode,
+  findMatchedOrderByMvd,
+  isCategoryCompatible,
+  isMvdMatch,
+  normalizeProductLink,
+} from "./order_utils.mjs";
 import { tgFetch } from "./telegram.mjs";
 
 const STATUS_DOT = {
@@ -42,7 +48,7 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
     let caption = `<code>${escapeTelegramHtml(JSON.stringify(captionData))}</code>`;
     let prodLink = normalizeProductLink(item.link || "");
     const [matchedOrder, resolvedRules] = await Promise.all([
-      !prodLink && item.mvd ? findMatchedOrderByMvd(db, item.mvd) : Promise.resolve(null),
+      !prodLink && item.mvd ? findMatchedOrderByMvd(db, item.mvd, { category: item.category }) : Promise.resolve(null),
       titleRules ? Promise.resolve(titleRules) : loadTitleShortenRules(env),
     ]);
     if (matchedOrder?.link) prodLink = matchedOrder.link;
@@ -141,16 +147,26 @@ export async function deleteTelegramMessage(env, chatId, messageId) {
   }
 }
 
-/** Update any unmerged warehouse items matching a newly logged MVD to WAIT and refresh their Telegram cards. */
-export async function syncMatchedWarehouseItemsByMvd(env, mvd, orderLink = "") {
+/** Update compatible unmerged warehouse items matching a newly logged OPEN MVD to WAIT and refresh Telegram cards. */
+export async function syncMatchedWarehouseItemsByMvd(
+  env,
+  mvd,
+  orderLink = "",
+  { orderCategory = "", orderStatus = "ORDERED" } = {},
+) {
   const cleanMvd = String(mvd || "").trim();
   if (!cleanMvd) return 0;
+  if (orderStatus && orderStatus !== "ORDERED") {
+    return resyncWarehouseItemsByMvd(env, cleanMvd);
+  }
   try {
     const db = getDb(env);
     const { rows } = await db.execute(
-      "SELECT id, mvd, status, link, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300",
+      "SELECT id, mvd, status, link, category, tg_chat_id, tg_msg_id FROM items WHERE is_order = 0 AND is_deleted = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300",
     );
-    const matched = rows.filter((r) => isMvdMatch(r.mvd, cleanMvd));
+    const matched = rows.filter(
+      (r) => isMvdMatch(r.mvd, cleanMvd) && isCategoryCompatible(r.category, orderCategory),
+    );
     if (!matched.length) return 0;
     const normLink = normalizeProductLink(orderLink || "");
     let updated = 0;
@@ -180,12 +196,12 @@ export async function resyncWarehouseItemMvdMatch(env, itemId, actor = "system")
   try {
     const db = getDb(env);
     const { rows } = await db.execute({
-      sql: "SELECT id, mvd, status, link, is_order FROM items WHERE id = ? AND is_deleted = 0",
+      sql: "SELECT id, mvd, status, link, category, is_order FROM items WHERE id = ? AND is_deleted = 0",
       args: [itemId],
     });
     const item = rows[0];
     if (!item || Number(item.is_order || 0) !== 0) return false;
-    const matched = await findMatchedOrderByMvd(db, item.mvd || "");
+    const matched = await findMatchedOrderByMvd(db, item.mvd || "", { category: item.category });
     const curStatus = String(item.status || "CREATED").toUpperCase();
     const curLink = String(item.link || "").trim();
     const nextLink = matched.matched ? String(matched.link || "").trim() : "";

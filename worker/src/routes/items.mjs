@@ -15,7 +15,12 @@ import {
 import { tokenToQrDataUrl } from "../qr_png.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
 import { toggleCheckAndAutoMerge } from "../order_merge.mjs";
-import { resyncWarehouseItemMvdMatch, sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
+import {
+  resyncWarehouseItemMvdMatch,
+  resyncWarehouseItemsByMvd,
+  sendTelegramButtonsMessage,
+  syncTelegramButtons,
+} from "../tg_sync.mjs";
 
 const CHUNK_SIZE = 40;
 const ALLOWED_STATUSES = new Set(["SHIPPED", "RETURN", "RETURNED", "HENBIN", "CREATED", "WAIT", "CHECKED", "REQUEST_RETURN"]);
@@ -427,6 +432,9 @@ itemRoutes.post("/items/:id/meru-logged", requireAuth, async (c) => {
 
   c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.targetItemId));
   c.executionCtx.waitUntil(syncOrderToNotion(c.env, result.notionItemId || result.targetItemId));
+  if (result.merged && result.mergedMvd) {
+    c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, result.mergedMvd));
+  }
   return c.json({
     ok: true,
     status: result.status,

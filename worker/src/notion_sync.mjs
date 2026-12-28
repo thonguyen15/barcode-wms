@@ -204,6 +204,25 @@ async function prefetchUrlPageMap(token, databaseId, schema, { month = "", maxPa
   return map;
 }
 
+/** Archive a Notion page by its page ID when an order is reverted off the calendar. Never throws. */
+export async function archiveNotionPageById(env, pageId, { fetchImpl = fetch } = {}) {
+  const cleanId = String(pageId || "").trim();
+  if (!cleanId) return { skipped: "no_page_id" };
+  try {
+    const cfg = await loadNotionConfig(env);
+    if (!cfg.enabled || !cfg.token) return { skipped: "disabled" };
+    const res = await notionRequest(cfg.token, `/pages/${encodeURIComponent(cleanId)}`, {
+      method: "PATCH",
+      body: { archived: true },
+      fetchImpl,
+    });
+    return { ok: res.ok, action: "archived", pageId: cleanId };
+  } catch (err) {
+    console.error("archiveNotionPageById error:", err);
+    return { ok: false, error: err.message };
+  }
+}
+
 /** Sync one calendar order (is_order = 1) to Notion; archives if soft-deleted. Never throws. */
 export async function syncOrderToNotion(env, itemId, { fetchImpl = fetch } = {}) {
   try {

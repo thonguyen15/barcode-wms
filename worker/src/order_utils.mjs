@@ -147,15 +147,46 @@ export function isMvdMatch(a, b) {
   return n1.length >= 4 && n2.length >= 4 && n1.slice(-4) === n2.slice(-4);
 }
 
-/** Find an active calendar order matching a warehouse item's MVD and return its normalized product link. */
-export async function findMatchedOrderByMvd(db, mvd) {
+/** Normalize a category string so aliases like aw/apple_watch compare equal. */
+export function normCategoryKey(v) {
+  const s = String(v || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!s) return "";
+  if (s === "aw" || s === "watch" || s === "applewatch") return "applewatch";
+  if (s === "mk" || s === "magickeyboard" || s === "keyboard") return "keyboard";
+  if (s === "pen" || s === "applepencil" || s === "pencil") return "pencil";
+  if (s === "mba" || s === "mbp" || s === "mac" || s === "macbook") return "macbook";
+  return s;
+}
+
+/** Return true when two categories can match (either side unspecified/else, or normalized keys match). */
+export function isCategoryCompatible(catA, catB) {
+  const a = normCategoryKey(catA);
+  const b = normCategoryKey(catB);
+  if (!a || !b || a === "else" || b === "else") return true;
+  return a === b;
+}
+
+/** Find an active calendar order matching a warehouse item's MVD and category, returning its normalized link. */
+export async function findMatchedOrderByMvd(db, mvd, { category = "", openOnly = true } = {}) {
   const cleanMvd = String(mvd || "").trim();
   if (!cleanMvd) return { matched: false, orderId: null, link: "" };
   try {
+    const statusClause = openOnly ? " AND status = 'ORDERED'" : "";
     const { rows } = await db.execute(
-      "SELECT id, mvd, link FROM items WHERE is_order = 1 AND is_deleted = 0 AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 200",
+      `SELECT id, mvd, link, category, status FROM items WHERE is_order = 1 AND is_deleted = 0${statusClause} AND mvd IS NOT NULL AND TRIM(mvd) != '' ORDER BY id DESC LIMIT 300`,
     );
-    const hit = rows.find((o) => isMvdMatch(o.mvd, cleanMvd));
+    const mvdHits = rows.filter((o) => isMvdMatch(o.mvd, cleanMvd));
+    if (!mvdHits.length) return { matched: false, orderId: null, link: "" };
+    const itemCat = normCategoryKey(category);
+    let hit = null;
+    if (itemCat && itemCat !== "else") {
+      hit =
+        mvdHits.find((o) => normCategoryKey(o.category) === itemCat) ||
+        mvdHits.find((o) => isCategoryCompatible(itemCat, o.category)) ||
+        null;
+    } else {
+      hit = mvdHits[0];
+    }
     if (!hit) return { matched: false, orderId: null, link: "" };
     return { matched: true, orderId: Number(hit.id), link: normalizeProductLink(hit.link || "") };
   } catch {

@@ -992,6 +992,107 @@
       margin-top: 2px;
     }
 
+    .calendar-day.day-drop-promote {
+      background: #f0fdf4 !important;
+      border: 2px dashed #16a34a !important;
+    }
+
+    .calendar-day.day-drop-promote::after {
+      content: "➕ Thả để thêm vào lịch";
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      background: #16a34a;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      pointer-events: none;
+      z-index: 15;
+      white-space: nowrap;
+    }
+
+    .order-card.drag-over-promote {
+      position: relative;
+      z-index: 25;
+      transform: scale(1.03);
+      border: 2px dashed #16a34a !important;
+      background: #f0fdf4 !important;
+      box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.2) !important;
+    }
+
+    .order-card.drag-over-promote::after {
+      content: "➕ Thêm món cùng MVD";
+      position: absolute;
+      top: -10px;
+      right: 4px;
+      background: #16a34a;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .promote-action-btn {
+      background: #16a34a;
+      color: white;
+      border: none;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .promote-action-btn:hover {
+      background: #15803d;
+    }
+
+    .sibling-badge-label {
+      position: absolute;
+      top: -10px;
+      right: 12px;
+      background: #16a34a;
+      color: white;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 10px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    .mismatch-badge-label {
+      position: absolute;
+      top: -10px;
+      right: 12px;
+      background: #d97706;
+      color: white;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 10px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    .promote-option-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
     @media (max-width: 1024px) {
       .reconcile-container {
         flex-direction: column-reverse;
@@ -1071,6 +1172,58 @@
       }
     }
 
+    @media (max-width: 640px) {
+      .reconcile-container {
+        height: calc(100vh - 78px);
+        height: calc(100dvh - 78px);
+      }
+
+      .cal-nav-btn {
+        display: none !important;
+      }
+
+      .add-order-ctrl-btn {
+        margin-left: 0 !important;
+      }
+
+      .calendar-grid {
+        grid-template-columns: 1fr;
+        gap: 0;
+        padding-right: 0;
+      }
+
+      .calendar-day {
+        min-height: 140px;
+        padding: 10px;
+        border-radius: 10px;
+      }
+
+      .calendar-day .day-num {
+        font-size: 13px;
+        margin-bottom: 8px;
+      }
+
+      .calendar-day.today .day-num span {
+        font-size: 12px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 6px;
+      }
+
+      .add-day-order-btn {
+        opacity: 1;
+        font-size: 16px;
+        padding: 2px 8px;
+      }
+
+      .order-card {
+        padding: 8px 10px;
+        font-size: 13px;
+        border-radius: 8px;
+        margin-bottom: 6px;
+      }
+    }
+
     /* Toast status system */
     #toast {
       position: fixed;
@@ -1122,10 +1275,10 @@
           <h3 id="calendarMonthLabel">Tháng -- / ----</h3>
         </div>
         <div class="ctrl-btns">
-          <button onclick="prevMonth()">◀</button>
-          <button onclick="currentMonth()">Tháng này</button>
-          <button onclick="nextMonth()">▶</button>
-          <button onclick="openAddOrderModal()"
+          <button class="cal-nav-btn" onclick="prevMonth()">◀</button>
+          <button class="cal-nav-btn" onclick="currentMonth()">Tháng này</button>
+          <button class="cal-nav-btn" onclick="nextMonth()">▶</button>
+          <button class="add-order-ctrl-btn" onclick="openAddOrderModal()"
             style="background:var(--primary); color:white; border:none; margin-left:10px">+ Thêm đơn mua</button>
         </div>
       </div>
@@ -1324,12 +1477,14 @@
       </div>
 
       <div class="modal-footer" style="margin-top:16px; padding-top:12px; border-top:1px solid #ededeb">
-        <div style="display:flex; gap:8px">
+        <div style="display:flex; gap:8px; flex-wrap:wrap">
           <button class="delete-order-btn" id="deleteOrderBtn" onclick="deleteOrder()"
             style="padding:7px 12px; font-size:12px">Xóa đơn</button>
           <button class="delete-order-btn" id="unmergeOrderBtn" onclick="unmergeOrder()"
             style="background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; display:none; padding:7px 12px; font-size:12px">Hủy
             sát nhập</button>
+          <button class="delete-order-btn" id="unpromoteOrderBtn" onclick="unpromoteOrder()"
+            style="background:#f0fdf4; color:#15803d; border:1px solid #86efac; display:none; padding:7px 12px; font-size:12px">↩️ Đưa về chờ đối chiếu</button>
         </div>
         <div style="display:flex; gap:8px">
           <button class="cancel-modal-btn" onclick="closeOrderModal()"
@@ -1415,18 +1570,86 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="promoteArrivedModal">
+    <div class="modal-content notion-modal" style="max-width:440px">
+      <div class="notion-topbar">
+        <span class="notion-breadcrumb">➕ Thêm item hàng về vào lịch</span>
+        <button class="close-modal" onclick="closePromoteArrivedModal()" title="Đóng">&times;</button>
+      </div>
+      <input type="hidden" id="promoteArrivedId" />
+      <input type="hidden" id="promoteSiblingOrderId" />
+      <input type="hidden" id="promoteInheritedLink" />
+
+      <div id="promoteItemSummary" style="padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid var(--border); margin:6px 0 10px;">
+        <div id="promoteItemName" style="font-weight:800; font-size:14.5px; color:#1d1d1f; line-height:1.35"></div>
+        <div id="promoteItemMeta" style="font-size:11.5px; color:var(--muted); margin-top:4px"></div>
+      </div>
+
+      <div id="promoteSiblingBanner" style="display:none; padding:8px 10px; border-radius:8px; background:#f0fdf4; border:1px solid #86efac; color:#166534; font-size:11.5px; font-weight:600; margin-bottom:10px; line-height:1.4"></div>
+
+      <div class="notion-props">
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">#</i><span>Giá mua</span></div>
+          <div class="notion-val" style="background:#f8fafc; border:1px solid var(--border)">
+            <span class="notion-yen">¥</span>
+            <input type="number" id="promoteBuyPrice" class="notion-input" placeholder="Nhập giá mua..."
+              oninput="updatePromoteProfit()"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();submitPromoteArrived();}" />
+          </div>
+        </div>
+        <div class="notion-row" style="margin-top:4px">
+          <div class="notion-key"><i class="notion-ico">#</i><span>Giá bán</span></div>
+          <div class="notion-val" style="background:#f8fafc; border:1px solid var(--border)">
+            <span class="notion-yen">¥</span>
+            <input type="number" id="promoteSoldPrice" class="notion-input" placeholder="Nhập giá bán (tùy chọn)..."
+              oninput="updatePromoteProfit()"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();submitPromoteArrived();}" />
+          </div>
+        </div>
+        <div class="notion-row" style="margin-top:4px">
+          <div class="notion-key"><i class="notion-ico">📅</i><span>Ngày đặt</span></div>
+          <div class="notion-val">
+            <input type="date" id="promoteOrderDate" class="notion-input" oninput="promoteDateEditedManually = true;" />
+          </div>
+        </div>
+        <div class="notion-row">
+          <div class="notion-key"><i class="notion-ico">▾</i><span>Phí ship</span></div>
+          <div class="notion-val">
+            <input type="number" id="promoteShipFee" class="notion-pill-input" list="shipFeeSuggestions"
+              oninput="updatePromoteProfit()" />
+          </div>
+        </div>
+        <div class="notion-row">
+          <div class="notion-key" title="Bán × 0.9 − Mua − Ship"><i class="notion-ico">Σ</i><span>Lợi nhuận</span></div>
+          <div class="notion-val readonly">
+            <span id="promoteProfitVal" style="font-weight:700; font-size:13.5px;">¥0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="margin-top:16px; padding-top:12px; border-top:1px solid #ededeb; justify-content:flex-end; gap:8px">
+        <button class="cancel-modal-btn" onclick="closePromoteArrivedModal()" style="padding:8px 14px; font-size:12.5px">Hủy</button>
+        <button class="save-order-btn" id="submitPromoteBtn" onclick="submitPromoteArrived()"
+          style="background:#16a34a; padding:8px 16px; font-size:12.5px">✅ Lưu vào lịch</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast status notification -->
   <div id="toast">Thông báo</div>
 
   <script>
     // System variables
+    const PHONE_BREAKPOINT = 640;
     const NARROW_BREAKPOINT = 1024;
+    const isPhoneScreen = () => window.innerWidth <= PHONE_BREAKPOINT;
     const isNarrowScreen = () => window.innerWidth <= NARROW_BREAKPOINT;
+    const getViewMode = () => (isPhoneScreen() ? "phone" : isNarrowScreen() ? "tablet" : "desktop");
     let currentYear = new Date().getFullYear();
-    let currentMonthIdx = new Date().getMonth(); // 0 - 11
+    let currentMonthIdx = new Date().getMonth();
     let narrowEndDate = new Date();
     narrowEndDate.setHours(0, 0, 0, 0);
-    let lastNarrowMode = isNarrowScreen();
+    let lastViewMode = getViewMode();
     let ordersList = [];
     let pendingOrdersList = [];
     let unmergedArrivedList = [];
@@ -1478,17 +1701,62 @@
       return ordersList.find(o => Number(o.id) === numId) || pendingOrdersList.find(o => Number(o.id) === numId) || null;
     }
 
+    function isCategoryCompatible(catA, catB) {
+      const a = normCat(catA);
+      const b = normCat(catB);
+      if (!a || !b || a === "else" || b === "else") return true;
+      return a === b;
+    }
+
     function getMatchInfoForArrived(item) {
-      if (!item || !item.mvd) return { allMvdHits: [], matchedList: [], narrowedByCat: false };
+      if (!item || !item.mvd) return { allMvdHits: [], matchedList: [], narrowedByCat: false, categoryMismatch: false };
       const allMvdHits = getAllOpenOrders().filter(o => o.status === "ORDERED" && isMvdMatch(o.mvd, item.mvd));
-      if (allMvdHits.length <= 1) return { allMvdHits, matchedList: allMvdHits, narrowedByCat: false };
+      if (allMvdHits.length === 0) return { allMvdHits, matchedList: [], narrowedByCat: false, categoryMismatch: false };
       const itemCat = normCat(item.category);
-      if (!itemCat) return { allMvdHits, matchedList: allMvdHits, narrowedByCat: false };
-      const sameCat = allMvdHits.filter(o => normCat(o.category) === itemCat);
-      if (sameCat.length > 0) {
-        return { allMvdHits, matchedList: sameCat, narrowedByCat: sameCat.length < allMvdHits.length };
+      const specificItemCat = itemCat && itemCat !== "else" ? itemCat : "";
+      const exactCat = specificItemCat ? allMvdHits.filter(o => normCat(o.category) === specificItemCat) : [];
+      if (exactCat.length > 0) {
+        return { allMvdHits, matchedList: exactCat, narrowedByCat: exactCat.length < allMvdHits.length, categoryMismatch: false };
       }
-      return { allMvdHits, matchedList: allMvdHits, narrowedByCat: false };
+      const compatible = allMvdHits.filter(o => isCategoryCompatible(itemCat, o.category));
+      if (compatible.length > 0) {
+        return { allMvdHits, matchedList: compatible, narrowedByCat: compatible.length < allMvdHits.length, categoryMismatch: false };
+      }
+      return { allMvdHits, matchedList: [], narrowedByCat: false, categoryMismatch: true };
+    }
+
+    function findLocalSiblingByMvd(mvd) {
+      if (!mvd) return null;
+      const merged = ordersList.find(o => o.status !== "ORDERED" && isMvdMatch(o.mvd, mvd));
+      if (merged) return merged;
+      return ordersList.find(o => isMvdMatch(o.mvd, mvd)) || pendingOrdersList.find(o => isMvdMatch(o.mvd, mvd)) || null;
+    }
+
+    async function fetchSiblingOrderByMvd(mvd) {
+      const clean = String(mvd || "").trim();
+      if (!clean) return null;
+      const local = findLocalSiblingByMvd(clean);
+      if (local && local.status !== "ORDERED") return local;
+      try {
+        const r = await fetch(`/api/orders/by-mvd?mvd=${encodeURIComponent(clean)}`, { cache: "no-store" });
+        if (!r.ok) return local;
+        const j = await r.json();
+        return (j.rows && j.rows[0]) || local || null;
+      } catch {
+        return local;
+      }
+    }
+
+    function shouldPromoteOnDayDrop(arrived, dayOrders, openDayOrders) {
+      if (openDayOrders.length === 0) return true;
+      if (openDayOrders.length === 1 && arrived) {
+        const openOrder = openDayOrders[0];
+        const matchesOpenMvd = arrived.mvd && isMvdMatch(openOrder.mvd, arrived.mvd);
+        const openCatCompat = isCategoryCompatible(arrived.category, openOrder.category);
+        const hasMergedSameMvd = arrived.mvd && dayOrders.some(o => o.status !== "ORDERED" && isMvdMatch(o.mvd, arrived.mvd));
+        if (hasMergedSameMvd && (!matchesOpenMvd || !openCatCompat)) return true;
+      }
+      return false;
     }
 
     function findBestMatchedOrdersForArrived(item) {
@@ -1512,9 +1780,9 @@
     window.addEventListener("resize", () => {
       clearTimeout(resizeModeTimer);
       resizeModeTimer = setTimeout(() => {
-        const nowNarrow = isNarrowScreen();
-        if (nowNarrow !== lastNarrowMode) {
-          lastNarrowMode = nowNarrow;
+        const nowMode = getViewMode();
+        if (nowMode !== lastViewMode) {
+          lastViewMode = nowMode;
           loadMonthData();
         }
       }, 150);
@@ -1645,6 +1913,7 @@
 
     // Month / 16-day Window Navigation
     function prevMonth() {
+      if (isPhoneScreen()) return;
       if (isNarrowScreen()) {
         narrowEndDate = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() - 16);
         loadMonthData();
@@ -1660,6 +1929,7 @@
     }
 
     function nextMonth() {
+      if (isPhoneScreen()) return;
       if (isNarrowScreen()) {
         narrowEndDate = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() + 16);
         loadMonthData();
@@ -1685,21 +1955,35 @@
     let lastReconcileSig = "";
     let reconcileLoading = false;
     let isDraggingArrived = false;
+    let draggingArrivedId = null;
+    let promoteDateEditedManually = false;
 
     function isAnyModalOpen() {
       const m1 = document.getElementById("orderModal");
       const m2 = document.getElementById("arrivedItemModal");
-      return Boolean((m1 && m1.classList.contains("active")) || (m2 && m2.classList.contains("active")));
+      const m3 = document.getElementById("promoteArrivedModal");
+      return Boolean(
+        (m1 && m1.classList.contains("active")) ||
+        (m2 && m2.classList.contains("active")) ||
+        (m3 && m3.classList.contains("active"))
+      );
     }
 
     // Load Data APIs
     async function loadMonthData({ silent = false } = {}) {
       if (silent && (document.hidden || reconcileLoading || isDraggingArrived || isAnyModalOpen())) return;
       reconcileLoading = true;
-      const narrow = isNarrowScreen();
-      lastNarrowMode = narrow;
+      const viewMode = getViewMode();
+      lastViewMode = viewMode;
+      const today = new Date();
+      const todayStr = formatYmd(today);
       let monthKeys = [];
-      if (narrow) {
+      if (viewMode === "phone") {
+        const weekdaysFull = ["Chủ Nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+        const dm = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}`;
+        document.getElementById("calendarMonthLabel").textContent = `${weekdaysFull[today.getDay()]}, ${dm}/${today.getFullYear()}`;
+        monthKeys = [`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`];
+      } else if (viewMode === "tablet") {
         const days = getNarrowWindowDates();
         const first = days[0];
         const last = days[days.length - 1];
@@ -1728,7 +2012,7 @@
         const jPending = rPending.ok ? await rPending.json() : { rows: [] };
         const nextPending = jPending.rows || [];
 
-        const sig = JSON.stringify({ monthKeys, narrow, nextOrders, nextUnmerged, nextPending });
+        const sig = JSON.stringify({ monthKeys, viewMode, todayStr, nextOrders, nextUnmerged, nextPending });
         if (silent && sig === lastReconcileSig) return;
         lastReconcileSig = sig;
 
@@ -1769,29 +2053,43 @@
 
       dayDiv.ondragover = (e) => {
         e.preventDefault();
-        dayDiv.style.background = "#e6f7ff";
-        dayDiv.style.borderColor = "#1890ff";
+        const dragged = draggingArrivedId ? unmergedArrivedList.find(a => Number(a.id) === Number(draggingArrivedId)) : null;
+        const openDayOrders = dayOrders.filter(o => o.status === "ORDERED");
+        if (shouldPromoteOnDayDrop(dragged, dayOrders, openDayOrders)) {
+          dayDiv.classList.add("day-drop-promote");
+          dayDiv.style.background = "";
+          dayDiv.style.borderColor = "";
+        } else {
+          dayDiv.classList.remove("day-drop-promote");
+          dayDiv.style.background = "#e6f7ff";
+          dayDiv.style.borderColor = "#1890ff";
+        }
       };
-      dayDiv.ondragleave = () => {
+      dayDiv.ondragleave = (e) => {
+        if (e.relatedTarget && dayDiv.contains(e.relatedTarget)) return;
+        dayDiv.classList.remove("day-drop-promote");
         dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
         dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
       };
       dayDiv.ondrop = async (e) => {
         e.preventDefault();
         isDraggingArrived = false;
+        draggingArrivedId = null;
+        dayDiv.classList.remove("day-drop-promote");
         dayDiv.style.background = isToday ? "#fbfbfa" : "#ffffff";
         dayDiv.style.borderColor = "rgba(15, 15, 15, 0.08)";
 
         const arrivedId = e.dataTransfer.getData("text/plain");
+        if (!arrivedId) return;
+        const arrived = unmergedArrivedList.find(a => Number(a.id) === Number(arrivedId));
         const openDayOrders = dayOrders.filter(o => o.status === "ORDERED");
-        if (openDayOrders.length === 1) {
+        if (shouldPromoteOnDayDrop(arrived, dayOrders, openDayOrders)) {
+          const sameDaySibling = arrived?.mvd ? dayOrders.find(o => isMvdMatch(o.mvd, arrived.mvd)) : null;
+          openPromoteArrivedModal(Number(arrivedId), dateStr, sameDaySibling || null);
+        } else if (openDayOrders.length === 1) {
           await mergeItems(openDayOrders[0].id, arrivedId);
-        } else if (openDayOrders.length > 1) {
-          showToast("ℹ️ Ngày này có nhiều đơn chờ hàng, vui lòng thả vào đúng thẻ đơn hàng!");
-        } else if (dayOrders.length > 0) {
-          showToast("ℹ️ Tất cả đơn hàng trong ngày này đã được sát nhập!");
         } else {
-          showToast("ℹ️ Không thể đối chiếu vì ngày này chưa tạo đơn mua hàng!");
+          showToast("ℹ️ Ngày này có nhiều đơn chờ hàng, vui lòng thả vào đúng thẻ đơn hoặc bấm vào item để thêm mới!");
         }
       };
 
@@ -1860,8 +2158,22 @@
       grid.innerHTML = "";
       const today = new Date();
       const todayStr = formatYmd(today);
+      const viewMode = getViewMode();
 
-      if (isNarrowScreen()) {
+      if (viewMode === "phone") {
+        const dm = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}`;
+        const cell = createCalendarDayCell(todayStr, `Hôm nay • ${dm}`, true);
+        if (!ordersList.some(o => o.order_date === todayStr)) {
+          const emptyEl = document.createElement("div");
+          emptyEl.style.cssText = "text-align:center; padding:24px 12px; color:var(--muted); font-size:13px;";
+          emptyEl.textContent = "Hôm nay chưa có đơn mua hàng nào";
+          cell.lastElementChild.appendChild(emptyEl);
+        }
+        grid.appendChild(cell);
+        return;
+      }
+
+      if (viewMode === "tablet") {
         const weekdays = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
         const days = getNarrowWindowDates();
         days.forEach(dt => {
@@ -1946,15 +2258,17 @@
         const isClaim = isClaimNote(item.note);
         const cardClass = isClaim ? "arrived-card claim-red" : "arrived-card";
 
-        // Auto suggest matching logic
         let autoMatchHtml = "";
         let isAutoMatched = false;
         let matchedList = [];
         let matchedIdSet = new Set();
+        let mergedSibling = null;
+        let categoryMismatch = false;
 
         if (item.mvd) {
           const matchInfo = getMatchInfoForArrived(item);
           matchedList = matchInfo.matchedList;
+          categoryMismatch = Boolean(matchInfo.categoryMismatch);
           if (matchedList.length > 0) {
             isAutoMatched = true;
             matchedIdSet = new Set(matchedList.map(o => String(o.id)));
@@ -1970,6 +2284,13 @@
               badgeText += " • tháng khác";
             }
             autoMatchHtml = `<div class="suggested-label">${badgeText}</div>`;
+          } else {
+            mergedSibling = ordersList.find(o => o.status !== "ORDERED" && isMvdMatch(o.mvd, item.mvd)) || null;
+            if (mergedSibling) {
+              autoMatchHtml = `<div class="sibling-badge-label">📦 Cùng MVD đơn đã khớp</div>`;
+            } else if (categoryMismatch) {
+              autoMatchHtml = `<div class="mismatch-badge-label">⚠️ Khác loại đơn chờ</div>`;
+            }
           }
         }
 
@@ -1996,6 +2317,7 @@
 
         card.ondragstart = (e) => {
           isDraggingArrived = true;
+          draggingArrivedId = item.id;
           e.dataTransfer.setData("text/plain", item.id);
           card.style.opacity = "0.5";
 
@@ -2010,10 +2332,11 @@
         };
         card.ondragend = () => {
           isDraggingArrived = false;
+          draggingArrivedId = null;
           card.style.opacity = "1";
-          // Remove highlights
+          document.querySelectorAll(".calendar-day.day-drop-promote").forEach(el => el.classList.remove("day-drop-promote"));
           document.querySelectorAll(".order-card").forEach(el => {
-            el.classList.remove("drag-over", "drag-over-blocked");
+            el.classList.remove("drag-over", "drag-over-blocked", "drag-over-promote");
             el.style.border = "";
             el.style.background = "";
             el.classList.remove("highlight-order");
@@ -2027,11 +2350,13 @@
           telegramBtn = `<a href="${tgUrl}" target="_blank" class="telegram-link-btn" onclick="event.stopPropagation()">✈️ Telegram</a>`;
         }
 
-        const quickMergeBtnHtml = !isAutoMatched
-          ? ""
-          : matchedList.length === 1
+        const quickMergeBtnHtml = isAutoMatched
+          ? (matchedList.length === 1
             ? `<button class="quick-merge-btn" onclick="event.stopPropagation(); mergeItems(${matchedList[0].id}, ${item.id})">⚡ Khớp nhanh</button>`
-            : `<button class="quick-merge-btn" onclick="event.stopPropagation(); openArrivedItemModal(${item.id})">⚡ Chọn đơn (${matchedList.length})</button>`;
+            : `<button class="quick-merge-btn" onclick="event.stopPropagation(); openArrivedItemModal(${item.id})">⚡ Chọn đơn (${matchedList.length})</button>`)
+          : (mergedSibling || categoryMismatch)
+            ? `<button class="promote-action-btn" onclick="event.stopPropagation(); openPromoteArrivedModal(${item.id}, '${esc(mergedSibling?.order_date || '')}')">➕ Thêm vào lịch</button>`
+            : "";
 
         // Render card info
         card.innerHTML = `
@@ -2056,11 +2381,15 @@
       e.preventDefault();
       e.stopPropagation();
       const canMerge = el.classList.contains("order-status-ordered");
-      const cls = canMerge ? "drag-over" : "drag-over-blocked";
+      const dragged = draggingArrivedId ? unmergedArrivedList.find(a => Number(a.id) === Number(draggingArrivedId)) : null;
+      const cardMvd = el.getAttribute("data-mvd") || "";
+      const isSameMvdMerged = !canMerge && dragged?.mvd && cardMvd && isMvdMatch(cardMvd, dragged.mvd);
+      const cls = canMerge ? "drag-over" : isSameMvdMerged ? "drag-over-promote" : "drag-over-blocked";
       if (!el.classList.contains(cls)) {
-        document.querySelectorAll(".order-card.drag-over, .order-card.drag-over-blocked").forEach(other => {
-          if (other !== el) other.classList.remove("drag-over", "drag-over-blocked");
+        document.querySelectorAll(".order-card.drag-over, .order-card.drag-over-blocked, .order-card.drag-over-promote").forEach(other => {
+          if (other !== el) other.classList.remove("drag-over", "drag-over-blocked", "drag-over-promote");
         });
+        el.classList.remove("drag-over", "drag-over-blocked", "drag-over-promote");
         el.classList.add(cls);
       }
     }
@@ -2068,24 +2397,30 @@
     function handleOrderDragLeave(e, el) {
       e.stopPropagation();
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
-      el.classList.remove("drag-over", "drag-over-blocked");
+      el.classList.remove("drag-over", "drag-over-blocked", "drag-over-promote");
     }
 
-    // Drag-over card dropping logic
     async function handleCardDrop(e, orderId) {
       e.preventDefault();
       e.stopPropagation();
       isDraggingArrived = false;
+      draggingArrivedId = null;
+      document.querySelectorAll(".calendar-day.day-drop-promote").forEach(el => el.classList.remove("day-drop-promote"));
       document.querySelectorAll(".order-card").forEach(el => {
-        el.classList.remove("drag-over", "drag-over-blocked");
+        el.classList.remove("drag-over", "drag-over-blocked", "drag-over-promote");
         el.style.border = "";
         el.style.background = "";
       });
 
       const arrivedId = e.dataTransfer.getData("text/plain");
-      if (arrivedId) {
-        await mergeItems(orderId, arrivedId);
+      if (!arrivedId) return;
+      const order = findOrderById(orderId);
+      const arrived = unmergedArrivedList.find(a => Number(a.id) === Number(arrivedId));
+      if (order && order.status !== "ORDERED" && arrived?.mvd && isMvdMatch(order.mvd, arrived.mvd)) {
+        openPromoteArrivedModal(Number(arrivedId), order.order_date || "", order);
+        return;
       }
+      await mergeItems(orderId, arrivedId);
     }
 
     // Merge Items API call
@@ -2279,15 +2614,17 @@
 
       const matchBox = document.getElementById("arrivedMatchedOrdersBox");
       if (matchBox) {
-        const matchedOrders = findBestMatchedOrdersForArrived(item);
+        const matchInfo = getMatchInfoForArrived(item);
+        const matchedOrders = matchInfo.matchedList;
         const itemCat = normCat(item.category);
+        const localSibling = item.mvd ? findLocalSiblingByMvd(item.mvd) : null;
+        let topHtml = "";
         if (matchedOrders.length > 0) {
           const rowsHtml = matchedOrders.map(o => {
             const url = safeProductUrl(o.link);
             const linkBtn = url
               ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:inline-flex; align-items:center; gap:3px; padding:5px 8px; border-radius:6px; border:1px solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:11.5px; font-weight:700; text-decoration:none; flex-shrink:0;" title="${esc(url)}">🔗 Link</a>`
               : "";
-            const mvdCode = extractTrackingNumber(o.mvd) || o.mvd || "-";
             const oCat = normCat(o.category);
             const catBadge = o.category
               ? (itemCat && oCat === itemCat
@@ -2307,7 +2644,7 @@
               </div>
             `;
           }).join("");
-          matchBox.innerHTML = `
+          topHtml = `
             <div class="arrived-match-box">
               <div style="font-size:11.5px; font-weight:800; color:#1d4ed8;">⚡ Đơn khớp MVD trên lịch (${matchedOrders.length})</div>
               ${rowsHtml}
@@ -2318,9 +2655,13 @@
           const optsHtml = openOrders
             .map(o => `<option value="${o.id}">${esc(o.order_date || "")} — ${esc(o.name)} (¥${formatMoney(o.buy_price || 0)})</option>`)
             .join("");
-          matchBox.innerHTML = openOrders.length
+          const mismatchNote = matchInfo.categoryMismatch
+            ? `<div style="font-size:11px; font-weight:700; color:#b45309; background:#fef3c7; border:1px solid #fcd34d; padding:6px 8px; border-radius:7px;">⚠️ Có đơn trùng MVD nhưng khác loại hàng (item: ${esc(item.category || "chưa rõ")}) — không tự gợi ý khớp.</div>`
+            : "";
+          topHtml = openOrders.length
             ? `
               <div style="padding:9px 11px; border-radius:10px; background:#f8fafc; border:1px solid var(--border); display:flex; flex-direction:column; gap:6px;">
+                ${mismatchNote}
                 <div style="font-size:11px; font-weight:700; color:var(--muted);">Chưa có đơn khớp MVD — Chọn đơn chờ hàng để sát nhập:</div>
                 <div style="display:flex; gap:6px; align-items:center;">
                   <select id="arrivedManualOrderSelect" style="flex:1; min-width:0; padding:6px 8px; border-radius:7px; border:1px solid var(--border); font-size:12px; background:#fff">
@@ -2331,7 +2672,31 @@
                 </div>
               </div>
             `
-            : `<div style="padding:8px 10px; border-radius:8px; background:#f8fafc; border:1px solid var(--border); font-size:11.5px; color:var(--muted);">Chưa có đơn chờ hàng khớp MVD.</div>`;
+            : `<div style="padding:8px 10px; border-radius:8px; background:#f8fafc; border:1px solid var(--border); font-size:11.5px; color:var(--muted);">${mismatchNote || "Chưa có đơn chờ hàng khớp MVD."}</div>`;
+        }
+
+        const siblingHintText = localSibling
+          ? `Cùng MVD đơn #${localSibling.id} (${esc(localSibling.order_date || "-")}) — tự kế thừa Link & ngày`
+          : "Tạo đơn mới trên lịch từ item này (chỉ cần điền giá mua & bán)";
+        const promoteBoxHtml = `
+          <div class="promote-option-box">
+            <div style="min-width:0; flex:1">
+              <div style="font-size:12px; font-weight:800; color:#166534;">➕ Thêm mới vào lịch (item sót chưa log)</div>
+              <div id="arrivedSiblingHint" style="font-size:11px; color:#15803d; margin-top:2px; line-height:1.35">${siblingHintText}</div>
+            </div>
+            <button type="button" class="promote-action-btn" style="padding:7px 11px; font-size:12px; flex-shrink:0"
+              onclick="startPromoteFromArrivedModal(${item.id})">➕ Thêm vào lịch</button>
+          </div>
+        `;
+        matchBox.innerHTML = topHtml + promoteBoxHtml;
+
+        if (item.mvd && (!localSibling || localSibling.status === "ORDERED")) {
+          fetchSiblingOrderByMvd(item.mvd).then((sib) => {
+            const hintEl = document.getElementById("arrivedSiblingHint");
+            if (sib && hintEl) {
+              hintEl.textContent = `Cùng MVD đơn #${sib.id}: ${sib.name || ""} (${sib.order_date || "-"}) — tự kế thừa Link & ngày`;
+            }
+          });
         }
       }
 
@@ -2375,6 +2740,136 @@
 
     function closeArrivedItemModal() {
       document.getElementById("arrivedItemModal").classList.remove("active");
+    }
+
+    function startPromoteFromArrivedModal(itemId) {
+      closeArrivedItemModal();
+      openPromoteArrivedModal(itemId, "");
+    }
+
+    function updatePromoteProfit() {
+      const buyPrice = parseFloat(document.getElementById("promoteBuyPrice").value || 0);
+      const soldPrice = parseFloat(document.getElementById("promoteSoldPrice").value || 0);
+      const shipFee = parseFloat(document.getElementById("promoteShipFee").value || 0);
+      const profit = Math.round(soldPrice * 0.9 - buyPrice - shipFee);
+      const el = document.getElementById("promoteProfitVal");
+      if (el) {
+        const sign = profit < 0 ? "-" : "";
+        el.textContent = `${sign}¥${formatMoney(Math.abs(profit))}`;
+        el.style.color = profit >= 0 ? "#15803d" : "#dc2626";
+      }
+    }
+
+    function applySiblingToPromoteModal(sib, hasFixedDate) {
+      const banner = document.getElementById("promoteSiblingBanner");
+      if (!sib || !banner) return;
+      document.getElementById("promoteSiblingOrderId").value = String(sib.id || "");
+      const sibLink = safeProductUrl(sib.link) || sib.link || "";
+      if (sibLink) document.getElementById("promoteInheritedLink").value = sibLink;
+      if (!hasFixedDate && !promoteDateEditedManually && sib.order_date) {
+        document.getElementById("promoteOrderDate").value = sib.order_date;
+      }
+      const linkNote = sibLink ? " • tự kế thừa Link SP" : "";
+      banner.style.display = "block";
+      banner.textContent = `📦 Cùng MVD với đơn #${sib.id}: ${sib.name || ""} (${sib.order_date || "-"})${linkNote}`;
+    }
+
+    function openPromoteArrivedModal(arrivedItemId, fixedDateStr = "", preResolvedSibling = null) {
+      const item = unmergedArrivedList.find(x => Number(x.id) === Number(arrivedItemId));
+      if (!item) {
+        showToast("❌ Không tìm thấy item hàng về", true);
+        return;
+      }
+      promoteDateEditedManually = false;
+      const hasFixedDate = Boolean(fixedDateStr);
+      const localSib = preResolvedSibling || (item.mvd ? findLocalSiblingByMvd(item.mvd) : null);
+
+      document.getElementById("promoteArrivedId").value = String(item.id);
+      document.getElementById("promoteSiblingOrderId").value = localSib ? String(localSib.id) : "";
+      document.getElementById("promoteInheritedLink").value = safeProductUrl(item.link || localSib?.link || "") || "";
+      document.getElementById("promoteItemName").textContent = item.name || "(Chưa có tên)";
+      const metaParts = [];
+      if (item.mvd) metaParts.push(`MVD: ${extractTrackingNumber(item.mvd)}`);
+      if (item.serial_clean) metaParts.push(`SN: ${item.serial_clean}`);
+      if (item.battery) metaParts.push(`Pin: ${item.battery}`);
+      if (item.category) metaParts.push(`Loại: ${item.category}`);
+      document.getElementById("promoteItemMeta").textContent = metaParts.join(" • ") || "Hàng về kho";
+
+      document.getElementById("promoteBuyPrice").value = "";
+      document.getElementById("promoteSoldPrice").value = "";
+      document.getElementById("promoteShipFee").value = detectShipFee(item.name);
+      document.getElementById("promoteOrderDate").value = fixedDateStr || localSib?.order_date || formatYmd(new Date());
+
+      const banner = document.getElementById("promoteSiblingBanner");
+      if (localSib) {
+        applySiblingToPromoteModal(localSib, hasFixedDate);
+      } else {
+        banner.style.display = "none";
+        banner.textContent = "";
+      }
+
+      updatePromoteProfit();
+      document.getElementById("promoteArrivedModal").classList.add("active");
+      setTimeout(() => {
+        const buyInput = document.getElementById("promoteBuyPrice");
+        if (buyInput) buyInput.focus();
+      }, 60);
+
+      if (item.mvd && (!localSib || localSib.status === "ORDERED")) {
+        const targetId = item.id;
+        fetchSiblingOrderByMvd(item.mvd).then((sib) => {
+          if (!sib) return;
+          if (Number(document.getElementById("promoteArrivedId").value) !== Number(targetId)) return;
+          applySiblingToPromoteModal(sib, hasFixedDate);
+        });
+      }
+    }
+
+    function closePromoteArrivedModal() {
+      document.getElementById("promoteArrivedModal").classList.remove("active");
+    }
+
+    async function submitPromoteArrived() {
+      const arrivedId = parseInt(document.getElementById("promoteArrivedId").value || "0", 10);
+      if (!arrivedId) return;
+      const buyVal = parseFloat(document.getElementById("promoteBuyPrice").value || "0") || 0;
+      const soldVal = parseFloat(document.getElementById("promoteSoldPrice").value || "0") || 0;
+      const shipVal = document.getElementById("promoteShipFee").value;
+      const orderDate = document.getElementById("promoteOrderDate").value || formatYmd(new Date());
+      const siblingOrderId = parseInt(document.getElementById("promoteSiblingOrderId").value || "0", 10) || undefined;
+      const inheritedLink = document.getElementById("promoteInheritedLink").value.trim();
+
+      const btn = document.getElementById("submitPromoteBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Đang lưu..."; }
+      try {
+        const r = await fetch("/api/orders/promote-arrived", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            arrived_item_id: arrivedId,
+            order_date: orderDate,
+            buy_price: buyVal,
+            sold_price: soldVal,
+            ship_fee: shipVal !== "" ? parseFloat(shipVal) : undefined,
+            link: inheritedLink || undefined,
+            sibling_order_id: siblingOrderId,
+          }),
+        });
+        const j = await r.json();
+        if (r.ok && j.ok) {
+          closePromoteArrivedModal();
+          lastReconcileSig = "";
+          showToast("✅ Đã thêm vào lịch & chuyển CHECKED!");
+          loadMonthData();
+        } else {
+          showToast("❌ " + (j.error || "Không thể thêm vào lịch"), true);
+        }
+      } catch (e) {
+        showToast("❌ Lỗi kết nối server", true);
+        console.error(e);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "✅ Lưu vào lịch"; }
+      }
     }
 
     function getTrackingStyle(statusText) {
@@ -2569,11 +3064,14 @@
       document.getElementById("editOrderSoldPrice").value = 0;
       document.getElementById("editOrderShipFee").value = 0;
 
-      const defaultDate = dateStr || `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+      const defaultDate = dateStr || (isPhoneScreen()
+        ? formatYmd(new Date())
+        : `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`);
       document.getElementById("editOrderDate").value = defaultDate;
       populateCategorySelect("");
       document.getElementById("deleteOrderBtn").style.display = "none";
       document.getElementById("unmergeOrderBtn").style.display = "none";
+      document.getElementById("unpromoteOrderBtn").style.display = "none";
       document.getElementById("editOrderStatusGroup").style.display = "none";
       document.getElementById("mergedDetailsContainer").style.display = "none";
 
@@ -2616,6 +3114,12 @@
         document.getElementById("unmergeOrderBtn").style.display = "block";
       } else {
         document.getElementById("unmergeOrderBtn").style.display = "none";
+      }
+
+      if (['CREATED', 'WAIT', 'CHECKED'].includes(o.status) && Number(o.promoted_from_arrived || 0) === 1 && !o.merged_from_id) {
+        document.getElementById("unpromoteOrderBtn").style.display = "block";
+      } else {
+        document.getElementById("unpromoteOrderBtn").style.display = "none";
       }
 
       updateModalProfit();
@@ -2783,6 +3287,34 @@
           loadMonthData();
         } else {
           showToast("❌ " + (j.error || "Gặp lỗi khi hủy sát nhập"), true);
+        }
+      } catch (e) {
+        showToast("❌ Lỗi kết nối", true);
+        console.error(e);
+      }
+    }
+
+    async function unpromoteOrder() {
+      const orderId = document.getElementById("editOrderId").value;
+      if (!orderId) return;
+
+      const ok = confirm("Đưa item này quay lại cột 'Hàng chưa xác nhập'?\n(Hàng vật lý & mã QR vẫn giữ nguyên, chỉ gỡ khỏi lịch & Notion)");
+      if (!ok) return;
+
+      try {
+        const r = await fetch("/api/orders/unpromote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: parseInt(orderId) })
+        });
+        const j = await r.json();
+        if (r.ok) {
+          showToast("↩️ Đã đưa về cột Hàng chưa xác nhập!");
+          closeOrderModal();
+          lastReconcileSig = "";
+          loadMonthData();
+        } else {
+          showToast("❌ " + (j.error || "Không thể đưa về chờ đối chiếu"), true);
         }
       } catch (e) {
         showToast("❌ Lỗi kết nối", true);
