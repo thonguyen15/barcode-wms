@@ -1172,21 +1172,171 @@
       }
     }
 
+    .phone-back-btn {
+      display: none;
+      align-items: center;
+      gap: 3px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--primary);
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .phone-back-btn:hover {
+      background: var(--primary-light);
+    }
+
+    .add-btn-short {
+      display: none;
+    }
+
+    .weekday-short {
+      display: none;
+    }
+
     @media (max-width: 640px) {
       .reconcile-container {
         height: calc(100vh - 78px);
         height: calc(100dvh - 78px);
       }
 
-      .cal-nav-btn {
-        display: none !important;
+      .calendar-ctrl {
+        flex-wrap: nowrap;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+
+      .calendar-ctrl h3 {
+        font-size: 14.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ctrl-btns {
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .ctrl-btns button {
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+
+      .add-btn-full {
+        display: none;
+      }
+
+      .add-btn-short {
+        display: inline;
+        font-size: 15px;
+        line-height: 1;
       }
 
       .add-order-ctrl-btn {
-        margin-left: 0 !important;
+        margin-left: 2px !important;
+        padding: 4px 10px !important;
       }
 
-      .calendar-grid {
+      .calendar-panel.phone-month-active .weekday-row {
+        display: grid !important;
+        grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+        gap: 0 !important;
+        margin-bottom: 0 !important;
+      }
+
+      .calendar-panel.phone-month-active .weekday-full {
+        display: none;
+      }
+
+      .calendar-panel.phone-month-active .weekday-short {
+        display: inline;
+      }
+
+      .calendar-panel.phone-month-active .weekday-header {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: none;
+        padding: 6px 0;
+      }
+
+      .calendar-grid.phone-month-grid {
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        grid-auto-rows: auto;
+        align-content: start;
+        gap: 0;
+        padding-right: 0;
+      }
+
+      .phone-month-day {
+        min-height: 54px;
+        padding: 6px 2px 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 5px;
+        border-bottom: 1px solid rgba(15, 15, 15, 0.08);
+        cursor: pointer;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        transition: background 0.12s;
+      }
+
+      .phone-month-day:active {
+        background: rgba(0, 113, 227, 0.08);
+      }
+
+      .phone-month-day.other-month {
+        opacity: 0.35;
+      }
+
+      .phone-day-num {
+        width: 28px;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--text);
+      }
+
+      .phone-month-day.today .phone-day-num {
+        background: #eb5757;
+        color: #ffffff;
+        font-weight: 700;
+      }
+
+      .phone-month-day.selected:not(.today) .phone-day-num {
+        background: var(--primary-light);
+        color: var(--primary);
+        font-weight: 700;
+      }
+
+      .phone-day-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #94a3b8;
+      }
+
+      .phone-day-dot.dot-ordered {
+        background: #f59e0b;
+      }
+
+      .phone-day-dot.dot-claim {
+        background: #ef4444;
+      }
+
+      .calendar-grid.phone-day-grid {
         grid-template-columns: 1fr;
         gap: 0;
         padding-right: 0;
@@ -1269,29 +1419,30 @@
 
   <div class="reconcile-container">
     <!-- Left panel: Lịch và đơn mua hàng -->
-    <div class="calendar-panel">
+    <div class="calendar-panel" id="calendarPanel">
       <div class="calendar-ctrl">
-        <div style="display:flex; align-items:center; gap:12px">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <button id="phoneBackToMonthBtn" class="phone-back-btn" onclick="backToPhoneMonth()">◀ Lịch</button>
           <h3 id="calendarMonthLabel">Tháng -- / ----</h3>
         </div>
         <div class="ctrl-btns">
           <button class="cal-nav-btn" onclick="prevMonth()">◀</button>
-          <button class="cal-nav-btn" onclick="currentMonth()">Tháng này</button>
+          <button class="cal-nav-btn" id="calTodayBtn" onclick="currentMonth()">Tháng này</button>
           <button class="cal-nav-btn" onclick="nextMonth()">▶</button>
           <button class="add-order-ctrl-btn" onclick="openAddOrderModal()"
-            style="background:var(--primary); color:white; border:none; margin-left:10px">+ Thêm đơn mua</button>
+            style="background:var(--primary); color:white; border:none; margin-left:10px"><span class="add-btn-full">+ Thêm đơn mua</span><span class="add-btn-short">+</span></button>
         </div>
       </div>
 
       <!-- Weekday Headers -->
       <div class="weekday-row" style="display:grid; grid-template-columns: repeat(7, 1fr); gap:6px; margin-bottom:4px">
-        <div class="weekday-header">Thứ 2</div>
-        <div class="weekday-header">Thứ 3</div>
-        <div class="weekday-header">Thứ 4</div>
-        <div class="weekday-header">Thứ 5</div>
-        <div class="weekday-header">Thứ 6</div>
-        <div class="weekday-header">Thứ 7</div>
-        <div class="weekday-header" style="color:#ef4444">Chủ Nhật</div>
+        <div class="weekday-header"><span class="weekday-full">Thứ 2</span><span class="weekday-short">T2</span></div>
+        <div class="weekday-header"><span class="weekday-full">Thứ 3</span><span class="weekday-short">T3</span></div>
+        <div class="weekday-header"><span class="weekday-full">Thứ 4</span><span class="weekday-short">T4</span></div>
+        <div class="weekday-header"><span class="weekday-full">Thứ 5</span><span class="weekday-short">T5</span></div>
+        <div class="weekday-header"><span class="weekday-full">Thứ 6</span><span class="weekday-short">T6</span></div>
+        <div class="weekday-header"><span class="weekday-full">Thứ 7</span><span class="weekday-short">T7</span></div>
+        <div class="weekday-header" style="color:#ef4444"><span class="weekday-full">Chủ Nhật</span><span class="weekday-short">CN</span></div>
       </div>
 
       <!-- Days Grid -->
@@ -1649,6 +1800,10 @@
     let currentMonthIdx = new Date().getMonth();
     let narrowEndDate = new Date();
     narrowEndDate.setHours(0, 0, 0, 0);
+    let phoneSubView = "month";
+    let phoneSelectedDate = new Date();
+    phoneSelectedDate.setHours(0, 0, 0, 0);
+    let loadedMonthKeySet = new Set();
     let lastViewMode = getViewMode();
     let ordersList = [];
     let pendingOrdersList = [];
@@ -1911,9 +2066,118 @@
       return note.trim().toLowerCase() !== "no";
     }
 
+    function getPhoneMonthCells(year, monthIdx) {
+      const firstDay = new Date(year, monthIdx, 1);
+      let startOffset = firstDay.getDay() - 1;
+      if (startOffset === -1) startOffset = 6;
+      const totalDays = new Date(year, monthIdx + 1, 0).getDate();
+      const targetCells = startOffset + totalDays <= 35 ? 35 : 42;
+      const cells = [];
+      for (let i = 0; i < targetCells; i++) {
+        const dt = new Date(year, monthIdx, 1 - startOffset + i);
+        cells.push({ dt, dateStr: formatYmd(dt), inMonth: dt.getMonth() === monthIdx && dt.getFullYear() === year });
+      }
+      return cells;
+    }
+
+    function monthKeyOf(dt) {
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function updateCalendarHeaderUI(viewMode) {
+      const panel = document.getElementById("calendarPanel");
+      const backBtn = document.getElementById("phoneBackToMonthBtn");
+      const todayBtn = document.getElementById("calTodayBtn");
+      const labelEl = document.getElementById("calendarMonthLabel");
+      const isPhoneMonth = viewMode === "phone" && phoneSubView === "month";
+      const isPhoneDay = viewMode === "phone" && phoneSubView === "day";
+
+      if (panel) panel.classList.toggle("phone-month-active", isPhoneMonth);
+      if (backBtn) backBtn.style.display = isPhoneDay ? "inline-flex" : "none";
+      if (todayBtn) todayBtn.textContent = viewMode === "phone" ? "Hôm nay" : "Tháng này";
+
+      if (isPhoneDay) {
+        const weekdaysShort = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+        const d = phoneSelectedDate;
+        const dm = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const yearSuffix = d.getFullYear() !== new Date().getFullYear() ? `/${d.getFullYear()}` : "";
+        if (labelEl) labelEl.textContent = `${weekdaysShort[d.getDay()]}, ${dm}${yearSuffix}`;
+      } else if (isPhoneMonth) {
+        if (labelEl) labelEl.textContent = `Tháng ${String(currentMonthIdx + 1).padStart(2, '0')} / ${currentYear}`;
+      } else if (viewMode === "tablet") {
+        const days = getNarrowWindowDates();
+        const first = days[0];
+        const last = days[days.length - 1];
+        const fmtDm = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+        if (labelEl) labelEl.textContent = `${fmtDm(first)} – ${fmtDm(last)}/${last.getFullYear()} (16 ngày)`;
+      } else {
+        if (labelEl) labelEl.textContent = `Tháng ${String(currentMonthIdx + 1).padStart(2, '0')} / ${currentYear}`;
+      }
+    }
+
+    function openPhoneDay(dateStr) {
+      const parts = String(dateStr || "").split("-").map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return;
+      phoneSelectedDate = new Date(parts[0], parts[1] - 1, parts[2]);
+      currentYear = phoneSelectedDate.getFullYear();
+      currentMonthIdx = phoneSelectedDate.getMonth();
+      phoneSubView = "day";
+      const needKey = monthKeyOf(phoneSelectedDate);
+      if (loadedMonthKeySet.has(needKey)) {
+        updateCalendarHeaderUI("phone");
+        renderCalendar();
+      } else {
+        loadMonthData();
+      }
+    }
+
+    function backToPhoneMonth() {
+      phoneSubView = "month";
+      currentYear = phoneSelectedDate.getFullYear();
+      currentMonthIdx = phoneSelectedDate.getMonth();
+      const cells = getPhoneMonthCells(currentYear, currentMonthIdx);
+      const neededKeys = [...new Set(cells.map(c => monthKeyOf(c.dt)))];
+      if (neededKeys.every(k => loadedMonthKeySet.has(k))) {
+        updateCalendarHeaderUI("phone");
+        renderCalendar();
+      } else {
+        loadMonthData();
+      }
+    }
+
+    function stepPhoneDay(delta) {
+      phoneSelectedDate = new Date(
+        phoneSelectedDate.getFullYear(),
+        phoneSelectedDate.getMonth(),
+        phoneSelectedDate.getDate() + delta
+      );
+      currentYear = phoneSelectedDate.getFullYear();
+      currentMonthIdx = phoneSelectedDate.getMonth();
+      const needKey = monthKeyOf(phoneSelectedDate);
+      if (loadedMonthKeySet.has(needKey)) {
+        updateCalendarHeaderUI("phone");
+        renderCalendar();
+      } else {
+        loadMonthData();
+      }
+    }
+
     // Month / 16-day Window Navigation
     function prevMonth() {
-      if (isPhoneScreen()) return;
+      if (isPhoneScreen()) {
+        if (phoneSubView === "day") {
+          stepPhoneDay(-1);
+          return;
+        }
+        if (currentMonthIdx === 0) {
+          currentMonthIdx = 11;
+          currentYear--;
+        } else {
+          currentMonthIdx--;
+        }
+        loadMonthData();
+        return;
+      }
       if (isNarrowScreen()) {
         narrowEndDate = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() - 16);
         loadMonthData();
@@ -1929,7 +2193,20 @@
     }
 
     function nextMonth() {
-      if (isPhoneScreen()) return;
+      if (isPhoneScreen()) {
+        if (phoneSubView === "day") {
+          stepPhoneDay(1);
+          return;
+        }
+        if (currentMonthIdx === 11) {
+          currentMonthIdx = 0;
+          currentYear++;
+        } else {
+          currentMonthIdx++;
+        }
+        loadMonthData();
+        return;
+      }
       if (isNarrowScreen()) {
         narrowEndDate = new Date(narrowEndDate.getFullYear(), narrowEndDate.getMonth(), narrowEndDate.getDate() + 16);
         loadMonthData();
@@ -1949,6 +2226,12 @@
       currentYear = now.getFullYear();
       currentMonthIdx = now.getMonth();
       narrowEndDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      phoneSelectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      if (isPhoneScreen() && phoneSubView === "day" && loadedMonthKeySet.has(monthKeyOf(phoneSelectedDate))) {
+        updateCalendarHeaderUI("phone");
+        renderCalendar();
+        return;
+      }
       loadMonthData();
     }
 
@@ -1977,22 +2260,20 @@
       lastViewMode = viewMode;
       const today = new Date();
       const todayStr = formatYmd(today);
+      updateCalendarHeaderUI(viewMode);
       let monthKeys = [];
       if (viewMode === "phone") {
-        const weekdaysFull = ["Chủ Nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
-        const dm = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}`;
-        document.getElementById("calendarMonthLabel").textContent = `${weekdaysFull[today.getDay()]}, ${dm}/${today.getFullYear()}`;
-        monthKeys = [`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`];
+        if (phoneSubView === "day") {
+          monthKeys = [monthKeyOf(phoneSelectedDate)];
+        } else {
+          const cells = getPhoneMonthCells(currentYear, currentMonthIdx);
+          monthKeys = [...new Set(cells.map(c => monthKeyOf(c.dt)))];
+        }
       } else if (viewMode === "tablet") {
         const days = getNarrowWindowDates();
-        const first = days[0];
-        const last = days[days.length - 1];
-        const fmtDm = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-        document.getElementById("calendarMonthLabel").textContent = `${fmtDm(first)} – ${fmtDm(last)}/${last.getFullYear()} (16 ngày)`;
-        monthKeys = [...new Set(days.map(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`))];
+        monthKeys = [...new Set(days.map(d => monthKeyOf(d)))];
       } else {
         const monthStr = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
-        document.getElementById("calendarMonthLabel").textContent = `Tháng ${String(currentMonthIdx + 1).padStart(2, '0')} / ${currentYear}`;
         monthKeys = [monthStr];
       }
 
@@ -2012,9 +2293,11 @@
         const jPending = rPending.ok ? await rPending.json() : { rows: [] };
         const nextPending = jPending.rows || [];
 
-        const sig = JSON.stringify({ monthKeys, viewMode, todayStr, nextOrders, nextUnmerged, nextPending });
+        const phoneSelStr = formatYmd(phoneSelectedDate);
+        const sig = JSON.stringify({ monthKeys, viewMode, phoneSubView, phoneSelStr, todayStr, nextOrders, nextUnmerged, nextPending });
         if (silent && sig === lastReconcileSig) return;
         lastReconcileSig = sig;
+        loadedMonthKeySet = new Set(monthKeys);
 
         ordersList = nextOrders;
         unmergedArrivedList = nextUnmerged;
@@ -2152,21 +2435,60 @@
       return dayDiv;
     }
 
-    // Render Calendar UI
     function renderCalendar() {
       const grid = document.getElementById("calendarGrid");
       grid.innerHTML = "";
+      grid.classList.remove("phone-month-grid", "phone-day-grid");
       const today = new Date();
       const todayStr = formatYmd(today);
       const viewMode = getViewMode();
+      updateCalendarHeaderUI(viewMode);
 
       if (viewMode === "phone") {
-        const dm = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}`;
-        const cell = createCalendarDayCell(todayStr, `Hôm nay • ${dm}`, true);
-        if (!ordersList.some(o => o.order_date === todayStr)) {
+        if (phoneSubView === "month") {
+          grid.classList.add("phone-month-grid");
+          const ordersByDate = new Map();
+          ordersList.forEach(o => {
+            if (!o.order_date) return;
+            if (!ordersByDate.has(o.order_date)) ordersByDate.set(o.order_date, []);
+            ordersByDate.get(o.order_date).push(o);
+          });
+          const selectedStr = formatYmd(phoneSelectedDate);
+          const cells = getPhoneMonthCells(currentYear, currentMonthIdx);
+          cells.forEach(({ dt, dateStr, inMonth }) => {
+            const cell = document.createElement("div");
+            cell.className = "phone-month-day";
+            if (!inMonth) cell.classList.add("other-month");
+            if (dateStr === todayStr) cell.classList.add("today");
+            else if (dateStr === selectedStr) cell.classList.add("selected");
+            cell.onclick = () => openPhoneDay(dateStr);
+
+            const dayOrders = ordersByDate.get(dateStr) || [];
+            let dotHtml = "";
+            if (dayOrders.length > 0) {
+              const hasClaim = dayOrders.some(o => isClaimNote(o.note));
+              const hasOrdered = dayOrders.some(o => o.status === "ORDERED");
+              const dotClass = hasClaim ? "dot-claim" : hasOrdered ? "dot-ordered" : "";
+              dotHtml = `<span class="phone-day-dot ${dotClass}"></span>`;
+            }
+            cell.innerHTML = `<span class="phone-day-num">${dt.getDate()}</span>${dotHtml}`;
+            grid.appendChild(cell);
+          });
+          return;
+        }
+
+        grid.classList.add("phone-day-grid");
+        const sel = phoneSelectedDate;
+        const selStr = formatYmd(sel);
+        const isToday = selStr === todayStr;
+        const weekdaysFull = ["Chủ Nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+        const dm = `${String(sel.getDate()).padStart(2, '0')}/${String(sel.getMonth() + 1).padStart(2, '0')}`;
+        const labelText = isToday ? `Hôm nay • ${dm}` : `${weekdaysFull[sel.getDay()]} • ${dm}`;
+        const cell = createCalendarDayCell(selStr, labelText, isToday);
+        if (!ordersList.some(o => o.order_date === selStr)) {
           const emptyEl = document.createElement("div");
-          emptyEl.style.cssText = "text-align:center; padding:24px 12px; color:var(--muted); font-size:13px;";
-          emptyEl.textContent = "Hôm nay chưa có đơn mua hàng nào";
+          emptyEl.style.cssText = "text-align:center; padding:24px 12px; color:var(--muted); font-size:13px; display:flex; flex-direction:column; align-items:center; gap:10px;";
+          emptyEl.innerHTML = `<span>Ngày ${dm} chưa có đơn mua hàng nào</span><button type="button" onclick="openAddOrderModal('${selStr}')" style="padding:6px 12px; font-size:12px; border-radius:8px;">+ Thêm đơn cho ngày này</button>`;
           cell.lastElementChild.appendChild(emptyEl);
         }
         grid.appendChild(cell);
@@ -3065,7 +3387,7 @@
       document.getElementById("editOrderShipFee").value = 0;
 
       const defaultDate = dateStr || (isPhoneScreen()
-        ? formatYmd(new Date())
+        ? (phoneSubView === "day" ? formatYmd(phoneSelectedDate) : formatYmd(new Date()))
         : `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`);
       document.getElementById("editOrderDate").value = defaultDate;
       populateCategorySelect("");
