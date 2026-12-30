@@ -16,7 +16,7 @@ import {
 } from "../reconcile_core.mjs";
 import { ensureTrackingColumns } from "../shipment_tracker.mjs";
 import { syncOrdersByCodeToNotion, syncOrderToNotion } from "../notion_sync.mjs";
-import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
+import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "../tg_sync.mjs";
 
 async function ensureReconcileTables(db) {
   await ensureOnce(db, "reconcile_tables", () =>
@@ -458,7 +458,10 @@ reconcileRoutes.post("/reconcile/sold", async (c) => {
     }
   }
   await db.batch(stmts);
-  if (wmsItem) c.executionCtx.waitUntil(syncOrderToNotion(c.env, wmsItem.id));
+  if (wmsItem) {
+    c.executionCtx.waitUntil(syncOrderToNotion(c.env, wmsItem.id));
+    c.executionCtx.waitUntil(syncTelegramButtons(c.env, wmsItem.id));
+  }
 
   return c.json({
     ok: true,

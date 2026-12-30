@@ -202,6 +202,35 @@
       } catch (e) { return s; }
     }
 
+    async function copySerialToClipboard(rawSerial) {
+      const sn = String(rawSerial || "").trim();
+      if (!sn || sn === "-") return;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(sn);
+        } else {
+          throw new Error("fallback");
+        }
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = sn;
+        ta.setAttribute("readonly", "");
+        ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { document.execCommand("copy"); } catch {}
+        document.body.removeChild(ta);
+      }
+      showToast(`📋 Đã copy Serial: ${sn}`);
+    }
+
+    function renderCopyableSerial(rawSerial) {
+      const sn = String(rawSerial || "").trim();
+      if (!sn) return "-";
+      return `<span data-sn="${esc(sn)}" title="Chạm để copy Serial" onclick="event.stopPropagation(); copySerialToClipboard(this.dataset.sn)" style="display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:6px;background:#f1f5f9;border:1px solid #e2e8f0;color:#0f172a;font-family:monospace;font-weight:700;cursor:pointer">${esc(sn)} 📋</span>`;
+    }
+
     async function logout() {
       await fetch("/api/logout", { method: "POST" });
       location.href = "/login.html";
@@ -452,7 +481,7 @@
                         ${orderMeta}
                       </td>
                       <td class="hide-mobile" style="font-size:12px; color:var(--muted)">
-                        <div style="font-family:monospace">${esc(r.serial_clean || '-')}</div>
+                        <div>${renderCopyableSerial(r.serial_clean)}</div>
                         <div>MVD: ${esc(r.mvd || '-')}</div>
                       </td>
                       <td style="font-size:12px; color:var(--muted)">
@@ -609,7 +638,7 @@
                     </div>
                     ` : ''}
                   </td>
-                  <td class="hide-mobile" style="color:var(--muted); font-family:monospace; font-size:13px">${esc(r.serial_clean || "-")}</td>
+                  <td class="hide-mobile" style="font-size:13px">${renderCopyableSerial(r.serial_clean)}</td>
                   <td class="hide-mobile"><span class="pill" style="background:${r.inventory_status === 'IN_STOCK' ? '#dbeafe' : '#f1f5f9'}">${esc(r.inventory_status)}</span></td>
                   <td class="hide-mobile">${diff} ngày</td>
                   <td>${statusPill(r.status)}</td>

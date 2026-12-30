@@ -17,7 +17,7 @@ import { buildGetListingButton, loadTitleShortenRules } from "../listing_templat
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
-import { formatItemTelegramCaption, resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
+import { buildCopySerialButton, formatItemTelegramCaption, resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 export const externalRoutes = new Hono();
 
@@ -118,6 +118,7 @@ externalRoutes.post("/external/create", async (c) => {
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
       buildGetListingButton({ ...fields, id: newItem.id }, titleRules),
     ];
+    const serialCopyBtn = buildCopySerialButton(fields.serial_clean);
     const replyMarkup = {
       inline_keyboard: [
         firstRow,
@@ -126,6 +127,7 @@ externalRoutes.post("/external/create", async (c) => {
           { text: "🗑️", callback_data: `request_delete_tg:${newItem.id}` },
           { text: "🔴 Log", callback_data: `meru:${newItem.id}` },
         ],
+        ...(serialCopyBtn ? [[serialCopyBtn]] : []),
       ],
     };
 

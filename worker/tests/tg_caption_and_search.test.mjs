@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatItemTelegramCaption } from "../src/tg_sync.mjs";
+import { buildCopySerialButton, formatItemTelegramCaption } from "../src/tg_sync.mjs";
 import { buildItemQuery } from "../src/item_utils.mjs";
 import { refreshOrderTracking } from "../src/shipment_tracker.mjs";
 
-test("formatItemTelegramCaption leaves JSON plain text and makes only serial tap-to-copy", () => {
+test("formatItemTelegramCaption keeps tap-to-copy JSON, adds separate serial copy span, and buildCopySerialButton uses copy_text", () => {
   const caption = formatItemTelegramCaption(
     {
       mvd: "626209511981",
@@ -19,14 +19,14 @@ test("formatItemTelegramCaption leaves JSON plain text and makes only serial tap
     "Xem chi tiết trên Web",
   );
 
-  assert.equal(caption.includes("<code>{"), false);
-  assert.ok(caption.startsWith('{"mvd":"626209511981"'));
-  assert.ok(caption.includes("🔢 <code>DHG93WJX6F</code>"));
+  assert.ok(caption.startsWith('<code>{"mvd":"626209511981"'));
+  assert.ok(caption.includes("</code>\n\n🔢 <code>DHG93WJX6F</code>"));
   assert.ok(caption.includes('<a href="https://jp.mercari.com/item/m71647043389">Xem chi tiết trên Web</a>'));
   assert.ok(caption.length <= 1024);
 
   const noSerial = formatItemTelegramCaption({ mvd: "123", name: "Test", serial: "" }, "");
-  assert.equal(noSerial.includes("<code>"), false);
+  assert.ok(noSerial.startsWith('<code>{"mvd":"123"'));
+  assert.equal(noSerial.includes("🔢"), false);
 
   const longCaption = formatItemTelegramCaption(
     {
@@ -41,8 +41,15 @@ test("formatItemTelegramCaption leaves JSON plain text and makes only serial tap
     "https://jp.mercari.com/item/m123456789",
   );
   assert.ok(longCaption.length <= 1024);
+  assert.ok(longCaption.startsWith('<code>{"mvd":"626209511981"'));
   assert.ok(longCaption.includes("🔢 <code>SN123456789</code>"));
   assert.ok(longCaption.includes('<a href="https://jp.mercari.com/item/m123456789">Xem chi tiết trên Web</a>'));
+
+  assert.deepEqual(buildCopySerialButton("DHG93WJX6F"), {
+    text: "🔢 DHG93WJX6F",
+    copy_text: { text: "DHG93WJX6F" },
+  });
+  assert.equal(buildCopySerialButton(""), null);
 });
 
 test("buildItemQuery searches by numeric id, Mercari item id link, serial, mvd, and package_id", () => {

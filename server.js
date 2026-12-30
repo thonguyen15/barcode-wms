@@ -821,7 +821,7 @@ app.post("/api/external/create", async (req, res) => {
       condition: fields.condition || "", battery: fields.battery || "",
       coverage: fields.coverage || "", note: fields.note || ""
     };
-    const { formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
+    const { buildCopySerialButton, formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
     const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết");
 
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
@@ -833,6 +833,7 @@ app.post("/api/external/create", async (req, res) => {
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
       buildGetListingButton({ ...fields, id: newItem.id })
     ];
+    const serialCopyBtn = buildCopySerialButton(fields.serial_clean);
 
     const replyMarkup = {
       inline_keyboard: [
@@ -841,7 +842,8 @@ app.post("/api/external/create", async (req, res) => {
           { text: "🔴 Post", callback_data: `posted:${newItem.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${newItem.id}` },
           { text: "🔴 Log", callback_data: `meru:${newItem.id}` }
-        ]
+        ],
+        ...(serialCopyBtn ? [[serialCopyBtn]] : [])
       ]
     };
 
@@ -3599,7 +3601,7 @@ app.post("/api/items/:id/status", requireAuth, requireStaff, async (req, res) =>
   const { id } = req.params;
   const { to_status } = req.body;
 
-  const allowed = new Set(["SHIPPED", "RETURN", "RETURNED", "HENBIN", "CREATED", "REQUEST_RETURN"]);
+  const allowed = new Set(["SHIPPED", "RETURN", "RETURNED", "HENBIN", "CREATED", "WAIT", "CHECKED", "SOLD", "REQUEST_RETURN"]);
   if (!allowed.has(to_status)) return res.status(400).json({ error: "Invalid status" });
 
   const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ?", args: [id] });
@@ -4649,15 +4651,16 @@ async function syncTelegramButtons(itemId) {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/item.html?id=${item.id}`
           : "";
-    const { formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
+    const { buildCopySerialButton, formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
     const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết trên Web");
 
     const { buildGetListingButton } = await import("./worker/src/listing_template.mjs");
     const firstRow = [
-      { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },
+      { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', SOLD: '🔵', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },
       { text: "↩️", callback_data: `request_return_tg:${item.id}` },
       buildGetListingButton(item)
     ];
+    const serialCopyBtn = buildCopySerialButton(item.serial_clean);
 
     const replyMarkup = {
       inline_keyboard: [
@@ -4670,7 +4673,8 @@ async function syncTelegramButtons(itemId) {
           item.status === "CHECKED"
             ? { text: "🟢 Log", callback_data: `meru:${item.id}` }
             : { text: "🔴 Log", callback_data: `meru:${item.id}` }
-        ]
+        ],
+        ...(serialCopyBtn ? [[serialCopyBtn]] : [])
       ]
     };
 

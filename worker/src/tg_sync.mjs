@@ -17,10 +17,18 @@ const STATUS_DOT = {
   CREATED: "🟡",
   WAIT: "⏳",
   CHECKED: "✅",
+  SOLD: "🔵",
   REQUEST_RETURN: "🟠",
 };
 
-/** Format Telegram item caption with plain JSON (not tap-copy) and tap-to-copy serial. */
+/** Build a Telegram inline copy_text button for 1-tap serial copy, or null when empty. */
+export function buildCopySerialButton(serial) {
+  const sn = String(serial || "").trim();
+  if (!sn || sn.length > 256) return null;
+  return { text: `🔢 ${sn}`, copy_text: { text: sn } };
+}
+
+/** Format Telegram item caption with tap-to-copy JSON (no blue MVD phone link) and separate tap-to-copy serial. */
 export function formatItemTelegramCaption(captionData, detailUrl = "", linkLabel = "Xem chi tiết trên Web") {
   const serial = String(captionData?.serial || "").trim();
   const suffixParts = [];
@@ -37,7 +45,7 @@ export function formatItemTelegramCaption(captionData, detailUrl = "", linkLabel
     coverage: String(captionData?.coverage || ""),
     note: String(captionData?.note || ""),
   };
-  const render = () => `${escapeTelegramHtml(JSON.stringify(data))}${suffix}`;
+  const render = () => `<code>${escapeTelegramHtml(JSON.stringify(data))}</code>${suffix}`;
   const trimFields = ["note", "condition", "coverage", "name"];
   let caption = render();
   for (const field of trimFields) {
@@ -91,6 +99,7 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
           : "";
     const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết trên Web");
 
+    const serialCopyBtn = buildCopySerialButton(item.serial_clean);
     const replyMarkup = {
       inline_keyboard: [
         [
@@ -103,6 +112,7 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
           { text: "🗑️", callback_data: `request_delete_tg:${item.id}` },
           { text: item.status === "CHECKED" ? "🟢 Log" : "🔴 Log", callback_data: `meru:${item.id}` },
         ],
+        ...(serialCopyBtn ? [[serialCopyBtn]] : []),
       ],
     };
 

@@ -1230,8 +1230,7 @@
         font-size: 12px;
       }
 
-      .add-btn-full,
-      .search-btn-label {
+      .add-btn-full {
         display: none;
       }
 
@@ -1404,64 +1403,81 @@
       background: #fff8f8 !important;
     }
 
-    .cal-search-btn {
+    .calendar-search-wrap {
+      position: relative;
+      margin-bottom: 10px;
+    }
+
+    .calendar-search-box {
+      padding: 0;
+      border-bottom: none;
+      background: transparent;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .calendar-search-box input {
+      width: 100%;
+      padding: 8px 32px 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 13px;
+      background: #fafafa;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .calendar-search-box input:focus {
+      outline: none;
+      background: #ffffff;
+      border-color: var(--primary);
+    }
+
+    .cal-search-clear {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 999px;
+      background: #e5e7eb;
+      color: #374151;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      font-weight: 700;
+      justify-content: center;
+      padding: 0;
     }
 
-    .cal-search-bar {
-      display: flex;
-      gap: 8px;
-      margin: 8px 0 6px;
-    }
-
-    .cal-search-bar input {
-      flex: 1;
-      min-width: 0;
-      padding: 9px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      font-size: 13.5px;
-      outline: none;
-      background: #fbfbfa;
-    }
-
-    .cal-search-bar input:focus {
-      border-color: var(--primary);
+    .cal-search-dropdown {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 6px);
+      z-index: 300;
       background: #ffffff;
-      box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.12);
-    }
-
-    .cal-search-bar button {
-      padding: 0 14px;
-      border-radius: 10px;
-      border: none;
-      background: var(--primary);
-      color: #ffffff;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .cal-search-results {
-      margin-top: 10px;
-      max-height: 52vh;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+      padding: 8px;
+      max-height: 55vh;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
 
     .cal-search-item {
-      padding: 10px 12px;
-      border-radius: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: #ffffff;
       cursor: pointer;
-      transition: background 0.12s, border-color 0.12s, transform 0.12s;
+      transition: background 0.12s, border-color 0.12s;
     }
 
     .cal-search-item:hover {
@@ -1472,10 +1488,49 @@
     .cal-search-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px 10px;
+      align-items: center;
+      gap: 5px 8px;
       font-size: 11.5px;
       color: var(--muted);
       margin-top: 5px;
+    }
+
+    .serial-copy-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      color: #0f172a;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.12s, border-color 0.12s, transform 0.08s;
+    }
+
+    .serial-copy-chip:hover {
+      background: #e0f2fe;
+      border-color: #7dd3fc;
+      color: #0369a1;
+    }
+
+    .serial-copy-chip:active {
+      transform: scale(0.97);
+    }
+
+    @media (max-width: 1024px) {
+      .calendar-search-wrap {
+        margin-bottom: 6px;
+      }
+
+      .calendar-search-box input {
+        padding: 6px 30px 6px 10px;
+        font-size: 12.5px;
+      }
     }
 
     @keyframes searchFocusPulse {
@@ -1512,13 +1567,20 @@
           <h3 id="calendarMonthLabel">Tháng -- / ----</h3>
         </div>
         <div class="ctrl-btns">
-          <button class="cal-nav-btn cal-search-btn" onclick="openCalendarSearchModal()" title="Tìm theo Item ID, Serial hoặc MVD (Ctrl+K)">🔍 <span class="search-btn-label">Tìm</span></button>
           <button class="cal-nav-btn" onclick="prevMonth()">◀</button>
           <button class="cal-nav-btn" id="calTodayBtn" onclick="currentMonth()">Tháng này</button>
           <button class="cal-nav-btn" onclick="nextMonth()">▶</button>
           <button class="add-order-ctrl-btn" onclick="openAddOrderModal()"
             style="background:var(--primary); color:white; border:none; margin-left:10px"><span class="add-btn-full">+ Thêm đơn mua</span><span class="add-btn-short">+</span></button>
         </div>
+      </div>
+
+      <div class="calendar-search-wrap" id="calendarSearchWrap">
+        <div class="search-box calendar-search-box">
+          <input type="text" id="calendarSearchInput" placeholder="Tìm theo Item ID (m.../z...), Serial, MVD..." autocomplete="off" />
+          <button type="button" id="calendarSearchClearBtn" class="cal-search-clear" onclick="clearCalendarSearch()" title="Xóa tìm kiếm" style="display:none">&times;</button>
+        </div>
+        <div id="calendarSearchResults" class="cal-search-dropdown" style="display:none"></div>
       </div>
 
       <!-- Weekday Headers -->
@@ -1874,22 +1936,6 @@
         <button class="save-order-btn" id="submitPromoteBtn" onclick="submitPromoteArrived()"
           style="background:#16a34a; padding:8px 16px; font-size:12.5px">✅ Lưu vào lịch</button>
       </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="calendarSearchModal">
-    <div class="modal-content notion-modal" style="max-width:520px">
-      <div class="notion-topbar">
-        <span class="notion-breadcrumb">🔍 Tìm theo Item ID / Serial / MVD</span>
-        <button class="close-modal" onclick="closeCalendarSearchModal()" title="Đóng">&times;</button>
-      </div>
-      <div class="cal-search-bar">
-        <input type="text" id="calendarSearchInput" placeholder="Nhập Item ID (m.../z.../ID), Serial hoặc MVD..."
-          autocomplete="off" />
-        <button type="button" id="calendarSearchSubmitBtn" onclick="runCalendarSearch()">Tìm</button>
-      </div>
-      <div style="font-size:11.5px; color:var(--muted)">Hỗ trợ mã Mercari/Furima (m..., z...), #ID, Package ID, Serial, MVD hoặc dán link.</div>
-      <div id="calendarSearchResults" class="cal-search-results"></div>
     </div>
   </div>
 
@@ -2352,13 +2398,40 @@
       const m1 = document.getElementById("orderModal");
       const m2 = document.getElementById("arrivedItemModal");
       const m3 = document.getElementById("promoteArrivedModal");
-      const m4 = document.getElementById("calendarSearchModal");
       return Boolean(
         (m1 && m1.classList.contains("active")) ||
         (m2 && m2.classList.contains("active")) ||
-        (m3 && m3.classList.contains("active")) ||
-        (m4 && m4.classList.contains("active"))
+        (m3 && m3.classList.contains("active"))
       );
+    }
+
+    async function copySerialToClipboard(rawSerial) {
+      const sn = String(rawSerial || "").trim();
+      if (!sn || sn === "-") return;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(sn);
+        } else {
+          throw new Error("fallback");
+        }
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = sn;
+        ta.setAttribute("readonly", "");
+        ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { document.execCommand("copy"); } catch {}
+        document.body.removeChild(ta);
+      }
+      showToast(`📋 Đã copy Serial: ${sn}`);
+    }
+
+    function renderCopyableSerial(rawSerial) {
+      const sn = String(rawSerial || "").trim();
+      if (!sn) return "-";
+      return `<span class="serial-copy-chip" data-sn="${esc(sn)}" title="Chạm để copy Serial" onclick="event.stopPropagation(); copySerialToClipboard(this.dataset.sn)">${esc(sn)} <span style="font-size:11px; opacity:0.65">📋</span></span>`;
     }
 
     function isDeliveredTrackingStatus(statusText) {
@@ -2876,6 +2949,7 @@
             <div><span class="arrived-label">Mã vận đơn:</span><br>${renderMvdLink(item.mvd, item.tracking_carrier)}</div>
             <div><span class="arrived-label">Pin (BT):</span><br>${esc(item.battery || '-')}</div>
           </div>
+          ${item.serial_clean ? `<div style="margin-top:6px; font-size:11.5px; display:flex; align-items:center; gap:5px;"><span class="arrived-label">SN:</span> ${renderCopyableSerial(item.serial_clean)}</div>` : ''}
           ${item.note ? `<div class="arrived-note">Note: ${esc(item.note)}</div>` : ''}
           <div class="action-row">
             ${telegramBtn}
@@ -3212,7 +3286,7 @@
 
       document.getElementById("arrivedViewName").textContent = item.name || "-";
       document.getElementById("arrivedViewMvd").innerHTML = renderMvdLink(item.mvd, item.tracking_carrier);
-      document.getElementById("arrivedViewSerial").textContent = item.serial_clean || "-";
+      document.getElementById("arrivedViewSerial").innerHTML = renderCopyableSerial(item.serial_clean);
       document.getElementById("arrivedViewCondition").textContent = item.condition || "-";
       document.getElementById("arrivedViewBattery").textContent = item.battery || "-";
       document.getElementById("arrivedViewCoverage").textContent = item.coverage || "-";
@@ -3655,7 +3729,7 @@
       );
       if (hasWarehouseData) {
         mergedContainer.style.display = "block";
-        document.getElementById("viewMergedSerial").textContent = o.serial_clean || "-";
+        document.getElementById("viewMergedSerial").innerHTML = renderCopyableSerial(o.serial_clean);
         document.getElementById("viewMergedCondition").textContent = o.condition || "-";
         document.getElementById("viewMergedBattery").textContent = o.battery || "-";
         document.getElementById("viewMergedCoverage").textContent = o.coverage || "-";
@@ -3886,33 +3960,39 @@
     let calendarSearchDebounce = null;
     let calendarSearchSeq = 0;
 
-    function openCalendarSearchModal() {
-      const modal = document.getElementById("calendarSearchModal");
+    function focusCalendarSearch() {
       const input = document.getElementById("calendarSearchInput");
-      if (!modal) return;
-      modal.classList.add("active");
-      if (input) {
-        setTimeout(() => {
-          input.focus();
-          input.select();
-        }, 30);
-      }
+      if (!input) return;
+      input.focus();
+      input.select();
     }
 
-    function closeCalendarSearchModal() {
-      const modal = document.getElementById("calendarSearchModal");
-      if (modal) modal.classList.remove("active");
+    function hideCalendarSearchResults() {
+      const box = document.getElementById("calendarSearchResults");
+      if (box) box.style.display = "none";
+    }
+
+    function clearCalendarSearch() {
+      const input = document.getElementById("calendarSearchInput");
+      const clearBtn = document.getElementById("calendarSearchClearBtn");
+      if (input) input.value = "";
+      if (clearBtn) clearBtn.style.display = "none";
+      calendarSearchRows = [];
+      hideCalendarSearchResults();
+      if (input) input.focus();
     }
 
     function renderCalendarSearchResults(rows, queryText) {
       const box = document.getElementById("calendarSearchResults");
       if (!box) return;
       if (!queryText) {
-        box.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted); font-size:13px">Nhập Item ID, Serial hoặc MVD để tìm kiếm trên toàn bộ lịch &amp; kho.</div>`;
+        box.style.display = "none";
+        box.innerHTML = "";
         return;
       }
+      box.style.display = "flex";
       if (!rows.length) {
-        box.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted); font-size:13px">Không tìm thấy kết quả cho "<b>${esc(queryText)}</b>".</div>`;
+        box.innerHTML = `<div style="text-align:center; padding:14px; color:var(--muted); font-size:12.5px">Không tìm thấy kết quả cho "<b>${esc(queryText)}</b>".</div>`;
         return;
       }
       const statusColors = {
@@ -3936,7 +4016,7 @@
         if (r.order_date) metaItems.push(`📅 ${esc(r.order_date)}`);
         if (deliveredDm) metaItems.push(`<span style="color:#15803d; font-weight:700">📦 Giao: ${esc(deliveredDm)}</span>`);
         if (itemCode) metaItems.push(`🔗 ${esc(itemCode)}`);
-        if (r.serial_clean) metaItems.push(`🔢 ${esc(r.serial_clean)}`);
+        if (r.serial_clean) metaItems.push(`🔢 ${renderCopyableSerial(r.serial_clean)}`);
         if (mvdCode) metaItems.push(`🚚 ${esc(mvdCode)}`);
         if (isOrder && (r.buy_price || r.sold_price)) {
           metaItems.push(`💰 ${formatMoney(r.buy_price)} / ${formatMoney(r.sold_price)}`);
@@ -3944,7 +4024,7 @@
         return `
           <div class="cal-search-item" onclick="selectCalendarSearchResult(${idx})">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-              <div style="font-weight:700; font-size:13.5px; color:#1d1d1f; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(r.name || r.package_id || "#" + r.id)}</div>
+              <div style="font-weight:700; font-size:13px; color:#1d1d1f; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(r.name || r.package_id || "#" + r.id)}</div>
               <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
                 ${typeBadge}
                 <span style="padding:1px 7px; border-radius:6px; font-size:10.5px; font-weight:700; ${stStyle}">${esc(r.status || "-")}</span>
@@ -3959,39 +4039,49 @@
     async function runCalendarSearch() {
       const input = document.getElementById("calendarSearchInput");
       const box = document.getElementById("calendarSearchResults");
+      const clearBtn = document.getElementById("calendarSearchClearBtn");
       const q = (input?.value || "").trim();
+      if (clearBtn) clearBtn.style.display = q ? "inline-flex" : "none";
       if (!q) {
         calendarSearchRows = [];
-        renderCalendarSearchResults([], "");
+        hideCalendarSearchResults();
         return;
       }
       const seq = ++calendarSearchSeq;
-      if (box) box.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted); font-size:13px">⏳ Đang tìm kiếm...</div>`;
+      if (box) {
+        box.style.display = "flex";
+        box.innerHTML = `<div style="text-align:center; padding:14px; color:var(--muted); font-size:12.5px">⏳ Đang tìm kiếm...</div>`;
+      }
       try {
         const r = await fetch(`/api/orders/search?q=${encodeURIComponent(q)}`, { cache: "no-store" });
         const j = await r.json().catch(() => ({}));
         if (seq !== calendarSearchSeq) return;
         if (!r.ok) {
-          if (box) box.innerHTML = `<div style="text-align:center; padding:18px; color:#dc2626; font-size:13px">❌ ${esc(j.error || "Lỗi tìm kiếm")}</div>`;
+          if (box) {
+            box.style.display = "flex";
+            box.innerHTML = `<div style="text-align:center; padding:14px; color:#dc2626; font-size:12.5px">❌ ${esc(j.error || "Lỗi tìm kiếm")}</div>`;
+          }
           return;
         }
         calendarSearchRows = j.rows || [];
         renderCalendarSearchResults(calendarSearchRows, q);
       } catch (e) {
         if (seq !== calendarSearchSeq) return;
-        if (box) box.innerHTML = `<div style="text-align:center; padding:18px; color:#dc2626; font-size:13px">❌ Kết nối thất bại</div>`;
+        if (box) {
+          box.style.display = "flex";
+          box.innerHTML = `<div style="text-align:center; padding:14px; color:#dc2626; font-size:12.5px">❌ Kết nối thất bại</div>`;
+        }
       }
     }
 
     async function selectCalendarSearchResult(index) {
       const row = calendarSearchRows[index];
       if (!row) return;
-      closeCalendarSearchModal();
+      hideCalendarSearchResults();
 
       if (Number(row.is_order || 0) === 1) {
         if (row.order_date && /^\d{4}-\d{2}-\d{2}$/.test(row.order_date)) {
           const [yy, mm, dd] = row.order_date.split("-").map(Number);
-          const targetDate = new Date(yy, mm - 1, dd);
           currentYear = yy;
           currentMonthIdx = mm - 1;
           narrowEndDate = new Date(yy, mm - 1, dd);
@@ -4033,13 +4123,24 @@
     bindOverlayDismiss("orderModal", closeOrderModal);
     bindOverlayDismiss("arrivedItemModal", closeArrivedItemModal);
     bindOverlayDismiss("promoteArrivedModal", closePromoteArrivedModal);
-    bindOverlayDismiss("calendarSearchModal", closeCalendarSearchModal);
 
+    const calSearchWrapEl = document.getElementById("calendarSearchWrap");
     const calSearchInputEl = document.getElementById("calendarSearchInput");
     if (calSearchInputEl) {
       calSearchInputEl.addEventListener("input", () => {
+        const clearBtn = document.getElementById("calendarSearchClearBtn");
+        if (clearBtn) clearBtn.style.display = calSearchInputEl.value.trim() ? "inline-flex" : "none";
         clearTimeout(calendarSearchDebounce);
-        calendarSearchDebounce = setTimeout(runCalendarSearch, 250);
+        calendarSearchDebounce = setTimeout(runCalendarSearch, 220);
+      });
+      calSearchInputEl.addEventListener("focus", () => {
+        if (calSearchInputEl.value.trim()) {
+          if (calendarSearchRows.length) {
+            renderCalendarSearchResults(calendarSearchRows, calSearchInputEl.value.trim());
+          } else {
+            runCalendarSearch();
+          }
+        }
       });
       calSearchInputEl.addEventListener("keydown", (e) => {
         if (e.isComposing || e.keyCode === 229) return;
@@ -4051,16 +4152,23 @@
       });
     }
 
+    document.addEventListener("pointerdown", (e) => {
+      if (calSearchWrapEl && !calSearchWrapEl.contains(e.target)) {
+        hideCalendarSearchResults();
+      }
+    });
+
     document.addEventListener("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        openCalendarSearchModal();
+        focusCalendarSearch();
         return;
       }
       if (e.key === "Escape") {
-        if (document.getElementById("calendarSearchModal")?.classList.contains("active")) {
-          closeCalendarSearchModal();
+        const dropdown = document.getElementById("calendarSearchResults");
+        if (dropdown && dropdown.style.display !== "none") {
+          hideCalendarSearchResults();
         } else if (document.getElementById("orderModal")?.classList.contains("active")) {
           closeOrderModal();
         } else if (document.getElementById("promoteArrivedModal")?.classList.contains("active")) {
