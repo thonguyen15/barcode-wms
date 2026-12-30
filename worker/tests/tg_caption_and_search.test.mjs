@@ -4,7 +4,7 @@ import { buildCopySerialButton, formatItemTelegramCaption } from "../src/tg_sync
 import { buildItemQuery } from "../src/item_utils.mjs";
 import { refreshOrderTracking } from "../src/shipment_tracker.mjs";
 
-test("formatItemTelegramCaption keeps tap-to-copy JSON, adds separate serial copy span, and buildCopySerialButton uses copy_text", () => {
+test("formatItemTelegramCaption keeps tap-to-copy JSON without extracted serial line, and buildCopySerialButton uses copy_text", () => {
   const caption = formatItemTelegramCaption(
     {
       mvd: "626209511981",
@@ -20,12 +20,13 @@ test("formatItemTelegramCaption keeps tap-to-copy JSON, adds separate serial cop
   );
 
   assert.ok(caption.startsWith('<code>{"mvd":"626209511981"'));
-  assert.ok(caption.includes("</code>\n\n🔢 <code>DHG93WJX6F</code>"));
-  assert.ok(caption.includes('<a href="https://jp.mercari.com/item/m71647043389">Xem chi tiết trên Web</a>'));
+  assert.ok(caption.includes('</code>\n\n🔗 <a href="https://jp.mercari.com/item/m71647043389">Xem chi tiết trên Web</a>'));
+  assert.equal(caption.includes("🔢"), false);
   assert.ok(caption.length <= 1024);
 
   const noSerial = formatItemTelegramCaption({ mvd: "123", name: "Test", serial: "" }, "");
   assert.ok(noSerial.startsWith('<code>{"mvd":"123"'));
+  assert.ok(noSerial.endsWith("</code>"));
   assert.equal(noSerial.includes("🔢"), false);
 
   const longCaption = formatItemTelegramCaption(
@@ -42,8 +43,8 @@ test("formatItemTelegramCaption keeps tap-to-copy JSON, adds separate serial cop
   );
   assert.ok(longCaption.length <= 1024);
   assert.ok(longCaption.startsWith('<code>{"mvd":"626209511981"'));
-  assert.ok(longCaption.includes("🔢 <code>SN123456789</code>"));
-  assert.ok(longCaption.includes('<a href="https://jp.mercari.com/item/m123456789">Xem chi tiết trên Web</a>'));
+  assert.equal(longCaption.includes("🔢"), false);
+  assert.ok(longCaption.includes('</code>\n\n🔗 <a href="https://jp.mercari.com/item/m123456789">Xem chi tiết trên Web</a>'));
 
   assert.deepEqual(buildCopySerialButton("DHG93WJX6F"), {
     text: "🔢 DHG93WJX6F",

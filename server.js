@@ -856,7 +856,7 @@ app.post("/api/external/create", async (req, res) => {
       // Fallback: gửi text (đúng 1 lần) để group vẫn nhận được thông tin
       // khi ảnh tem nhãn gửi thất bại — thay cho việc retry ảnh (dễ gây tin trùng)
       await sendTelegramMessage(
-        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n🔢 Serial: <code>${escTg(fields.serial_clean || "-")}</code>\n${escTg(JSON.stringify(captionData))}`,
+        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n<code>${escTg(JSON.stringify(captionData))}</code>`,
         process.env.TELEGRAM_CHAT_ID
       );
     } else {

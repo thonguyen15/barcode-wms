@@ -139,7 +139,7 @@ externalRoutes.post("/external/create", async (c) => {
       console.error("[SHORTCUT] Failed to send Telegram photo for token:", token);
       await sendTelegramMessage(
         c.env,
-        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n🔢 Serial: <code>${escTg(fields.serial_clean || "-")}</code>\n${escTg(JSON.stringify(captionData))}`,
+        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n<code>${escTg(JSON.stringify(captionData))}</code>`,
         c.env.TELEGRAM_CHAT_ID,
       );
     } else {
