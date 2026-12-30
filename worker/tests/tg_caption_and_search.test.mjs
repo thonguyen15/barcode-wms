@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCopySerialButton, formatItemTelegramCaption } from "../src/tg_sync.mjs";
+import { buildStatusCopySerialButton, formatItemTelegramCaption } from "../src/tg_sync.mjs";
 import { buildItemQuery } from "../src/item_utils.mjs";
 import { refreshOrderTracking } from "../src/shipment_tracker.mjs";
 
-test("formatItemTelegramCaption keeps tap-to-copy JSON without extracted serial line, and buildCopySerialButton uses copy_text", () => {
+test("formatItemTelegramCaption keeps tap-to-copy JSON without extracted serial line, and buildStatusCopySerialButton uses copy_text", () => {
   const caption = formatItemTelegramCaption(
     {
       mvd: "626209511981",
@@ -46,11 +46,18 @@ test("formatItemTelegramCaption keeps tap-to-copy JSON without extracted serial 
   assert.equal(longCaption.includes("🔢"), false);
   assert.ok(longCaption.includes('</code>\n\n🔗 <a href="https://jp.mercari.com/item/m123456789">Xem chi tiết trên Web</a>'));
 
-  assert.deepEqual(buildCopySerialButton("DHG93WJX6F"), {
-    text: "🔢 DHG93WJX6F",
+  assert.deepEqual(buildStatusCopySerialButton("CHECKED", "DHG93WJX6F"), {
+    text: "✅ CHECKED",
     copy_text: { text: "DHG93WJX6F" },
   });
-  assert.equal(buildCopySerialButton(""), null);
+  assert.deepEqual(buildStatusCopySerialButton("SOLD", "ABC123"), {
+    text: "🔵 SOLD",
+    copy_text: { text: "ABC123" },
+  });
+  assert.deepEqual(buildStatusCopySerialButton("CREATED", ""), {
+    text: "🟡 CREATED",
+    callback_data: "none",
+  });
 });
 
 test("buildItemQuery searches by numeric id, Mercari item id link, serial, mvd, and package_id", () => {

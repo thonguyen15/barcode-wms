@@ -21,11 +21,14 @@ const STATUS_DOT = {
   REQUEST_RETURN: "🟠",
 };
 
-/** Build a Telegram inline copy_text button for 1-tap serial copy, or null when empty. */
-export function buildCopySerialButton(serial) {
+/** Build the status inline button, attaching 1-tap copy_text for serial when available. */
+export function buildStatusCopySerialButton(status, serial) {
+  const text = `${STATUS_DOT[status] || "⬜"} ${status}`;
   const sn = String(serial || "").trim();
-  if (!sn || sn.length > 256) return null;
-  return { text: `🔢 ${sn}`, copy_text: { text: sn } };
+  if (sn && sn.length <= 256) {
+    return { text, copy_text: { text: sn } };
+  }
+  return { text, callback_data: "none" };
 }
 
 /** Format Telegram item caption with tap-to-copy JSON (no blue MVD phone link) and optional detail link. */
@@ -96,11 +99,10 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
           : "";
     const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết trên Web");
 
-    const serialCopyBtn = buildCopySerialButton(item.serial_clean);
     const replyMarkup = {
       inline_keyboard: [
         [
-          { text: `${STATUS_DOT[item.status] || "⬜"} ${item.status}`, callback_data: "none" },
+          buildStatusCopySerialButton(item.status, item.serial_clean),
           { text: "↩️", callback_data: `request_return_tg:${item.id}` },
           buildGetListingButton(item, resolvedRules),
         ],
@@ -109,7 +111,6 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
           { text: "🗑️", callback_data: `request_delete_tg:${item.id}` },
           { text: item.status === "CHECKED" ? "🟢 Log" : "🔴 Log", callback_data: `meru:${item.id}` },
         ],
-        ...(serialCopyBtn ? [[serialCopyBtn]] : []),
       ],
     };
 

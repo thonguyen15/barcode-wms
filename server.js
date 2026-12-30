@@ -821,7 +821,7 @@ app.post("/api/external/create", async (req, res) => {
       condition: fields.condition || "", battery: fields.battery || "",
       coverage: fields.coverage || "", note: fields.note || ""
     };
-    const { buildCopySerialButton, formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
+    const { buildStatusCopySerialButton, formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
     const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết");
 
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
@@ -829,11 +829,10 @@ app.post("/api/external/create", async (req, res) => {
 
     const { buildGetListingButton } = await import("./worker/src/listing_template.mjs");
     const firstRow = [
-      { text: initialStatus === "WAIT" ? "⏳ WAIT" : "⬜ CREATED", callback_data: "none" },
+      buildStatusCopySerialButton(initialStatus, fields.serial_clean),
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
       buildGetListingButton({ ...fields, id: newItem.id })
     ];
-    const serialCopyBtn = buildCopySerialButton(fields.serial_clean);
 
     const replyMarkup = {
       inline_keyboard: [
@@ -842,8 +841,7 @@ app.post("/api/external/create", async (req, res) => {
           { text: "🔴 Post", callback_data: `posted:${newItem.id}` },
           { text: "🗑️", callback_data: `request_delete_tg:${newItem.id}` },
           { text: "🔴 Log", callback_data: `meru:${newItem.id}` }
-        ],
-        ...(serialCopyBtn ? [[serialCopyBtn]] : [])
+        ]
       ]
     };
 
@@ -4651,16 +4649,15 @@ async function syncTelegramButtons(itemId) {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/item.html?id=${item.id}`
           : "";
-    const { buildCopySerialButton, formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
+    const { buildStatusCopySerialButton, formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
     const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết trên Web");
 
     const { buildGetListingButton } = await import("./worker/src/listing_template.mjs");
     const firstRow = [
-      { text: `${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', SOLD: '🔵', REQUEST_RETURN: '🟠' }[item.status] || '⬜'} ${item.status}`, callback_data: "none" },
+      buildStatusCopySerialButton(item.status, item.serial_clean),
       { text: "↩️", callback_data: `request_return_tg:${item.id}` },
       buildGetListingButton(item)
     ];
-    const serialCopyBtn = buildCopySerialButton(item.serial_clean);
 
     const replyMarkup = {
       inline_keyboard: [
@@ -4673,8 +4670,7 @@ async function syncTelegramButtons(itemId) {
           item.status === "CHECKED"
             ? { text: "🟢 Log", callback_data: `meru:${item.id}` }
             : { text: "🔴 Log", callback_data: `meru:${item.id}` }
-        ],
-        ...(serialCopyBtn ? [[serialCopyBtn]] : [])
+        ]
       ]
     };
 
