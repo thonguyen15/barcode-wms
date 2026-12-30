@@ -600,6 +600,7 @@
       left: 0;
       right: 0;
       bottom: 0;
+      padding: 16px;
       background: rgba(0, 0, 0, 0.4);
       backdrop-filter: blur(4px);
       z-index: 2000;
@@ -1229,7 +1230,8 @@
         font-size: 12px;
       }
 
-      .add-btn-full {
+      .add-btn-full,
+      .search-btn-label {
         display: none;
       }
 
@@ -1401,6 +1403,90 @@
       border: 1.5px solid #ffa39e !important;
       background: #fff8f8 !important;
     }
+
+    .cal-search-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 700;
+    }
+
+    .cal-search-bar {
+      display: flex;
+      gap: 8px;
+      margin: 8px 0 6px;
+    }
+
+    .cal-search-bar input {
+      flex: 1;
+      min-width: 0;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+      outline: none;
+      background: #fbfbfa;
+    }
+
+    .cal-search-bar input:focus {
+      border-color: var(--primary);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.12);
+    }
+
+    .cal-search-bar button {
+      padding: 0 14px;
+      border-radius: 10px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .cal-search-results {
+      margin-top: 10px;
+      max-height: 52vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .cal-search-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, transform 0.12s;
+    }
+
+    .cal-search-item:hover {
+      background: #f5f9ff;
+      border-color: #93c5fd;
+    }
+
+    .cal-search-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 5px;
+    }
+
+    @keyframes searchFocusPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(0, 113, 227, 0.25); }
+    }
+
+    .order-card.search-focus-pulse {
+      border-color: #0071E3 !important;
+      animation: searchFocusPulse 0.8s ease-in-out 2;
+    }
   </style>
 </head>
 
@@ -1426,6 +1512,7 @@
           <h3 id="calendarMonthLabel">Tháng -- / ----</h3>
         </div>
         <div class="ctrl-btns">
+          <button class="cal-nav-btn cal-search-btn" onclick="openCalendarSearchModal()" title="Tìm theo Item ID, Serial hoặc MVD (Ctrl+K)">🔍 <span class="search-btn-label">Tìm</span></button>
           <button class="cal-nav-btn" onclick="prevMonth()">◀</button>
           <button class="cal-nav-btn" id="calTodayBtn" onclick="currentMonth()">Tháng này</button>
           <button class="cal-nav-btn" onclick="nextMonth()">▶</button>
@@ -1521,8 +1608,7 @@
                 title="Sửa link hoặc mã sản phẩm">✎</button>
             </div>
             <input type="text" id="editOrderLink" class="notion-input"
-              placeholder="Empty — Dán link hoặc mã m... / z..." onblur="finishEditLink()"
-              onkeydown="if(event.key==='Enter'){event.preventDefault();finishEditLink();}" />
+              placeholder="Empty — Dán link hoặc mã m... / z..." onblur="finishEditLink()" />
           </div>
         </div>
 
@@ -1541,10 +1627,17 @@
             </div>
             <div id="mvdInputWrap" style="display:flex; align-items:center; gap:4px; width:100%; min-width:0;">
               <input type="text" id="editOrderMvd" class="notion-input" placeholder="Empty — Nhập MVD hoặc link..."
-                onblur="finishEditMvd()" onkeydown="if(event.key==='Enter'){event.preventDefault();finishEditMvd();}" />
+                onblur="finishEditMvd()" />
               <button type="button" id="checkTrackingBtnInline" class="notion-mini-btn"
                 onclick="checkOrderTrackingNow()" title="Kiểm tra vận chuyển" style="display:none">🔄</button>
             </div>
+          </div>
+        </div>
+
+        <div class="notion-row" id="editOrderDeliveredGroup" style="display:none">
+          <div class="notion-key"><i class="notion-ico">📦</i><span>Giao tới</span></div>
+          <div class="notion-val readonly">
+            <span id="editOrderDeliveredAt" style="font-weight:700; color:#15803d; font-size:13px;"></span>
           </div>
         </div>
 
@@ -1744,8 +1837,7 @@
           <div class="notion-val" style="background:#f8fafc; border:1px solid var(--border)">
             <span class="notion-yen">¥</span>
             <input type="number" id="promoteBuyPrice" class="notion-input" placeholder="Nhập giá mua..."
-              oninput="updatePromoteProfit()"
-              onkeydown="if(event.key==='Enter'){event.preventDefault();submitPromoteArrived();}" />
+              oninput="updatePromoteProfit()" />
           </div>
         </div>
         <div class="notion-row" style="margin-top:4px">
@@ -1753,8 +1845,7 @@
           <div class="notion-val" style="background:#f8fafc; border:1px solid var(--border)">
             <span class="notion-yen">¥</span>
             <input type="number" id="promoteSoldPrice" class="notion-input" placeholder="Nhập giá bán (tùy chọn)..."
-              oninput="updatePromoteProfit()"
-              onkeydown="if(event.key==='Enter'){event.preventDefault();submitPromoteArrived();}" />
+              oninput="updatePromoteProfit()" />
           </div>
         </div>
         <div class="notion-row" style="margin-top:4px">
@@ -1783,6 +1874,22 @@
         <button class="save-order-btn" id="submitPromoteBtn" onclick="submitPromoteArrived()"
           style="background:#16a34a; padding:8px 16px; font-size:12.5px">✅ Lưu vào lịch</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="calendarSearchModal">
+    <div class="modal-content notion-modal" style="max-width:520px">
+      <div class="notion-topbar">
+        <span class="notion-breadcrumb">🔍 Tìm theo Item ID / Serial / MVD</span>
+        <button class="close-modal" onclick="closeCalendarSearchModal()" title="Đóng">&times;</button>
+      </div>
+      <div class="cal-search-bar">
+        <input type="text" id="calendarSearchInput" placeholder="Nhập Item ID (m.../z.../ID), Serial hoặc MVD..."
+          autocomplete="off" />
+        <button type="button" id="calendarSearchSubmitBtn" onclick="runCalendarSearch()">Tìm</button>
+      </div>
+      <div style="font-size:11.5px; color:var(--muted)">Hỗ trợ mã Mercari/Furima (m..., z...), #ID, Package ID, Serial, MVD hoặc dán link.</div>
+      <div id="calendarSearchResults" class="cal-search-results"></div>
     </div>
   </div>
 
@@ -2245,11 +2352,82 @@
       const m1 = document.getElementById("orderModal");
       const m2 = document.getElementById("arrivedItemModal");
       const m3 = document.getElementById("promoteArrivedModal");
+      const m4 = document.getElementById("calendarSearchModal");
       return Boolean(
         (m1 && m1.classList.contains("active")) ||
         (m2 && m2.classList.contains("active")) ||
-        (m3 && m3.classList.contains("active"))
+        (m3 && m3.classList.contains("active")) ||
+        (m4 && m4.classList.contains("active"))
       );
+    }
+
+    function isDeliveredTrackingStatus(statusText) {
+      return /配達完了|お届け済|お届け完了|置配完了|置き配完了|投函完了|窓口でお渡し/.test(String(statusText || ""));
+    }
+
+    function getDeliveredAt(order) {
+      if (!order) return "";
+      if (order.notified_delivered_at) return order.notified_delivered_at;
+      if (isDeliveredTrackingStatus(order.tracking_status) && order.tracking_updated_at) {
+        return order.tracking_updated_at;
+      }
+      return "";
+    }
+
+    function formatTokyoDayMonth(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      try {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Tokyo",
+          day: "2-digit",
+          month: "2-digit",
+        }).formatToParts(d);
+        const day = parts.find(p => p.type === "day")?.value || "";
+        const month = parts.find(p => p.type === "month")?.value || "";
+        return day && month ? `${day}/${month}` : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function formatTokyoDateTime(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      try {
+        return new Intl.DateTimeFormat("vi-VN", {
+          timeZone: "Asia/Tokyo",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(d);
+      } catch {
+        return String(iso);
+      }
+    }
+
+    function renderModalDeliveredRow(deliveredAt) {
+      const grp = document.getElementById("editOrderDeliveredGroup");
+      const valEl = document.getElementById("editOrderDeliveredAt");
+      if (!grp || !valEl) return;
+      const formatted = formatTokyoDateTime(deliveredAt);
+      if (formatted) {
+        valEl.textContent = `${formatted} (JST)`;
+        grp.style.display = "grid";
+      } else {
+        valEl.textContent = "";
+        grp.style.display = "none";
+      }
+    }
+
+    function extractLinkItemCode(rawLink) {
+      const s = String(rawLink || "").trim();
+      const m = s.match(/\b([mz]\d{4,})\b/i);
+      return m ? m[1].toLowerCase() : "";
     }
 
     // Load Data APIs
@@ -2404,9 +2582,19 @@
         const mvdHtml = renderMvdLink(o.mvd, o.tracking_carrier);
 
         const trackingBadge = getTrackingStyle(o.tracking_status);
-        const trackingCardHtml = o.tracking_status
-          ? `<div style="color:${trackingBadge.color}; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc((o.tracking_carrier ? o.tracking_carrier + ': ' : '') + o.tracking_status)}">${trackingBadge.icon} ${esc(o.tracking_status)}</div>`
-          : "";
+        const deliveredAt = getDeliveredAt(o);
+        const deliveredDm = formatTokyoDayMonth(deliveredAt);
+        const deliveredFull = formatTokyoDateTime(deliveredAt);
+        let trackingCardHtml = "";
+        if (o.tracking_status) {
+          const titleParts = [];
+          if (o.tracking_carrier) titleParts.push(o.tracking_carrier);
+          titleParts.push(o.tracking_status);
+          if (deliveredFull) titleParts.push(`Giao tới: ${deliveredFull}`);
+          trackingCardHtml = `<div style="display:flex; align-items:center; justify-content:space-between; gap:4px; color:${trackingBadge.color}; font-weight:700;" title="${esc(titleParts.join(' • '))}"><span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">${trackingBadge.icon} ${esc(o.tracking_status)}</span>${deliveredDm ? `<span style="flex-shrink:0; font-size:8.5px; background:#dcfce7; color:#15803d; padding:0 4px; border-radius:4px;">${esc(deliveredDm)}</span>` : ""}</div>`;
+        } else if (deliveredDm) {
+          trackingCardHtml = `<div style="color:#15803d; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc('Giao tới: ' + deliveredFull)}">📦 Giao tới: ${esc(deliveredDm)}</div>`;
+        }
 
         dayHtml += `
           <div class="order-card ${statusClass} ${matchClass}" 
@@ -3151,9 +3339,13 @@
       document.getElementById("promoteArrivedModal").classList.remove("active");
     }
 
+    let promotingArrived = false;
+
     async function submitPromoteArrived() {
+      if (promotingArrived) return;
       const arrivedId = parseInt(document.getElementById("promoteArrivedId").value || "0", 10);
       if (!arrivedId) return;
+      promotingArrived = true;
       const buyVal = parseFloat(document.getElementById("promoteBuyPrice").value || "0") || 0;
       const soldVal = parseFloat(document.getElementById("promoteSoldPrice").value || "0") || 0;
       const shipVal = document.getElementById("promoteShipFee").value;
@@ -3190,6 +3382,7 @@
         showToast("❌ Lỗi kết nối server", true);
         console.error(e);
       } finally {
+        promotingArrived = false;
         if (btn) { btn.disabled = false; btn.textContent = "✅ Lưu vào lịch"; }
       }
     }
@@ -3354,11 +3547,16 @@
         }
         if (data.found) {
           renderModalTrackingBox(data.carrier, data.statusText, data.tracking_updated_at);
+          const nextDeliveredAt = data.notified_delivered_at || (data.delivered ? data.tracking_updated_at : "");
+          if (nextDeliveredAt) renderModalDeliveredRow(nextDeliveredAt);
           ordersList.forEach(item => {
             if (String(item.id) === String(orderId) || (item.mvd && item.mvd.trim() === mvd)) {
               item.tracking_carrier = data.carrier;
               item.tracking_status = data.statusText;
               item.tracking_updated_at = data.tracking_updated_at;
+              if (nextDeliveredAt && !item.notified_delivered_at) {
+                item.notified_delivered_at = nextDeliveredAt;
+              }
             }
           });
           renderCalendar();
@@ -3400,14 +3598,18 @@
       modalTrackingState = { carrier: "", statusText: "", updatedAt: "" };
       syncNotionLinkField(true);
       syncNotionMvdField(true);
+      renderModalDeliveredRow("");
       updateModalProfit();
 
       document.getElementById("orderModal").classList.add("active");
     }
 
-    function openEditOrderModal(orderId) {
-      const o = ordersList.find(x => x.id === orderId);
+    function openEditOrderModal(orderId, fallbackOrder = null) {
+      const o = findOrderById(orderId) || fallbackOrder;
       if (!o) return;
+      if (!ordersList.some(x => Number(x.id) === Number(o.id))) {
+        ordersList.push(o);
+      }
 
       document.getElementById("modalTitle").textContent = "Đơn mua #" + o.id;
       document.getElementById("editOrderId").value = o.id;
@@ -3417,6 +3619,7 @@
 
       syncNotionLinkField(false);
       renderModalTrackingBox(o.tracking_carrier, o.tracking_status, o.tracking_updated_at);
+      renderModalDeliveredRow(getDeliveredAt(o));
 
       document.getElementById("editOrderBuyPrice").value = o.buy_price || 0;
       document.getElementById("editOrderSoldPrice").value = o.sold_price || 0;
@@ -3474,7 +3677,10 @@
       document.getElementById("orderModal").classList.remove("active");
     }
 
+    let savingOrder = false;
+
     async function saveOrderDetails() {
+      if (savingOrder) return;
       const orderId = document.getElementById("editOrderId").value;
       const rawLink = document.getElementById("editOrderLink").value.trim();
       const payload = {
@@ -3490,7 +3696,7 @@
       };
 
       if (orderId) {
-        const o = ordersList.find(x => x.id === parseInt(orderId));
+        const o = findOrderById(orderId);
         if (o) {
           payload.note = o.note || "no";
           payload.status = o.status === 'ORDERED' ? 'ORDERED' : document.getElementById("editOrderStatus").value;
@@ -3502,6 +3708,7 @@
         return;
       }
 
+      savingOrder = true;
       try {
         let r;
         if (orderId) {
@@ -3548,6 +3755,8 @@
         loadMonthData();
         showToast("❌ Lỗi kết nối server", true);
         console.error(e);
+      } finally {
+        savingOrder = false;
       }
     }
 
@@ -3670,6 +3879,206 @@
         trackLinkEl.style.display = "inline";
       } else {
         trackLinkEl.style.display = "none";
+      }
+    });
+
+    let calendarSearchRows = [];
+    let calendarSearchDebounce = null;
+    let calendarSearchSeq = 0;
+
+    function openCalendarSearchModal() {
+      const modal = document.getElementById("calendarSearchModal");
+      const input = document.getElementById("calendarSearchInput");
+      if (!modal) return;
+      modal.classList.add("active");
+      if (input) {
+        setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 30);
+      }
+    }
+
+    function closeCalendarSearchModal() {
+      const modal = document.getElementById("calendarSearchModal");
+      if (modal) modal.classList.remove("active");
+    }
+
+    function renderCalendarSearchResults(rows, queryText) {
+      const box = document.getElementById("calendarSearchResults");
+      if (!box) return;
+      if (!queryText) {
+        box.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted); font-size:13px">Nhập Item ID, Serial hoặc MVD để tìm kiếm trên toàn bộ lịch &amp; kho.</div>`;
+        return;
+      }
+      if (!rows.length) {
+        box.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted); font-size:13px">Không tìm thấy kết quả cho "<b>${esc(queryText)}</b>".</div>`;
+        return;
+      }
+      const statusColors = {
+        ORDERED: "background:#fef3c7;color:#92400e",
+        CREATED: "background:#fef9c3;color:#854d0e",
+        WAIT: "background:#e0f2fe;color:#0369a1",
+        CHECKED: "background:#dcfce7;color:#15803d",
+        SOLD: "background:#f3e8ff;color:#6b21a8",
+        SHIPPED: "background:#dcfce7;color:#166534",
+      };
+      box.innerHTML = rows.map((r, idx) => {
+        const isOrder = Number(r.is_order || 0) === 1;
+        const itemCode = extractLinkItemCode(r.link);
+        const mvdCode = extractTrackingNumber(r.mvd);
+        const deliveredDm = formatTokyoDayMonth(getDeliveredAt(r));
+        const stStyle = statusColors[r.status] || "background:#f1f5f9;color:#475569";
+        const typeBadge = isOrder
+          ? `<span style="padding:1px 6px; border-radius:6px; font-size:10.5px; font-weight:700; background:#eff6ff; color:#1d4ed8">📅 Đơn #${r.id}</span>`
+          : `<span style="padding:1px 6px; border-radius:6px; font-size:10.5px; font-weight:700; background:#f8fafc; color:#475569">📦 Kho #${r.id}</span>`;
+        const metaItems = [];
+        if (r.order_date) metaItems.push(`📅 ${esc(r.order_date)}`);
+        if (deliveredDm) metaItems.push(`<span style="color:#15803d; font-weight:700">📦 Giao: ${esc(deliveredDm)}</span>`);
+        if (itemCode) metaItems.push(`🔗 ${esc(itemCode)}`);
+        if (r.serial_clean) metaItems.push(`🔢 ${esc(r.serial_clean)}`);
+        if (mvdCode) metaItems.push(`🚚 ${esc(mvdCode)}`);
+        if (isOrder && (r.buy_price || r.sold_price)) {
+          metaItems.push(`💰 ${formatMoney(r.buy_price)} / ${formatMoney(r.sold_price)}`);
+        }
+        return `
+          <div class="cal-search-item" onclick="selectCalendarSearchResult(${idx})">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <div style="font-weight:700; font-size:13.5px; color:#1d1d1f; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(r.name || r.package_id || "#" + r.id)}</div>
+              <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                ${typeBadge}
+                <span style="padding:1px 7px; border-radius:6px; font-size:10.5px; font-weight:700; ${stStyle}">${esc(r.status || "-")}</span>
+              </div>
+            </div>
+            <div class="cal-search-meta">${metaItems.join("<span>•</span>")}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function runCalendarSearch() {
+      const input = document.getElementById("calendarSearchInput");
+      const box = document.getElementById("calendarSearchResults");
+      const q = (input?.value || "").trim();
+      if (!q) {
+        calendarSearchRows = [];
+        renderCalendarSearchResults([], "");
+        return;
+      }
+      const seq = ++calendarSearchSeq;
+      if (box) box.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted); font-size:13px">⏳ Đang tìm kiếm...</div>`;
+      try {
+        const r = await fetch(`/api/orders/search?q=${encodeURIComponent(q)}`, { cache: "no-store" });
+        const j = await r.json().catch(() => ({}));
+        if (seq !== calendarSearchSeq) return;
+        if (!r.ok) {
+          if (box) box.innerHTML = `<div style="text-align:center; padding:18px; color:#dc2626; font-size:13px">❌ ${esc(j.error || "Lỗi tìm kiếm")}</div>`;
+          return;
+        }
+        calendarSearchRows = j.rows || [];
+        renderCalendarSearchResults(calendarSearchRows, q);
+      } catch (e) {
+        if (seq !== calendarSearchSeq) return;
+        if (box) box.innerHTML = `<div style="text-align:center; padding:18px; color:#dc2626; font-size:13px">❌ Kết nối thất bại</div>`;
+      }
+    }
+
+    async function selectCalendarSearchResult(index) {
+      const row = calendarSearchRows[index];
+      if (!row) return;
+      closeCalendarSearchModal();
+
+      if (Number(row.is_order || 0) === 1) {
+        if (row.order_date && /^\d{4}-\d{2}-\d{2}$/.test(row.order_date)) {
+          const [yy, mm, dd] = row.order_date.split("-").map(Number);
+          const targetDate = new Date(yy, mm - 1, dd);
+          currentYear = yy;
+          currentMonthIdx = mm - 1;
+          narrowEndDate = new Date(yy, mm - 1, dd);
+          phoneSelectedDate = new Date(yy, mm - 1, dd);
+          if (isPhoneScreen()) phoneSubView = "day";
+          lastReconcileSig = "";
+          await loadMonthData();
+          const card = document.querySelector(`.order-card[data-order-id="${row.id}"]`);
+          if (card) {
+            card.scrollIntoView({ behavior: "smooth", block: "center" });
+            card.classList.add("search-focus-pulse");
+            setTimeout(() => card.classList.remove("search-focus-pulse"), 1800);
+          }
+        }
+        openEditOrderModal(row.id, row);
+        return;
+      }
+
+      if (unmergedArrivedList.some(a => Number(a.id) === Number(row.id))) {
+        openArrivedItemModal(row.id);
+      } else {
+        location.href = `/item.html?id=${encodeURIComponent(row.id)}`;
+      }
+    }
+
+    function bindOverlayDismiss(overlayId, closeFn) {
+      const el = document.getElementById(overlayId);
+      if (!el) return;
+      let startedOutside = false;
+      el.addEventListener("pointerdown", (e) => {
+        startedOutside = e.target === el;
+      });
+      el.addEventListener("click", (e) => {
+        if (e.target === el && startedOutside) closeFn();
+        startedOutside = false;
+      });
+    }
+
+    bindOverlayDismiss("orderModal", closeOrderModal);
+    bindOverlayDismiss("arrivedItemModal", closeArrivedItemModal);
+    bindOverlayDismiss("promoteArrivedModal", closePromoteArrivedModal);
+    bindOverlayDismiss("calendarSearchModal", closeCalendarSearchModal);
+
+    const calSearchInputEl = document.getElementById("calendarSearchInput");
+    if (calSearchInputEl) {
+      calSearchInputEl.addEventListener("input", () => {
+        clearTimeout(calendarSearchDebounce);
+        calendarSearchDebounce = setTimeout(runCalendarSearch, 250);
+      });
+      calSearchInputEl.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(calendarSearchDebounce);
+          runCalendarSearch();
+        }
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openCalendarSearchModal();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (document.getElementById("calendarSearchModal")?.classList.contains("active")) {
+          closeCalendarSearchModal();
+        } else if (document.getElementById("orderModal")?.classList.contains("active")) {
+          closeOrderModal();
+        } else if (document.getElementById("promoteArrivedModal")?.classList.contains("active")) {
+          closePromoteArrivedModal();
+        } else if (document.getElementById("arrivedItemModal")?.classList.contains("active")) {
+          closeArrivedItemModal();
+        }
+        return;
+      }
+      if (e.key !== "Enter") return;
+      const tag = (e.target?.tagName || "").toUpperCase();
+      if (tag === "TEXTAREA" || tag === "BUTTON" || tag === "A") return;
+      if (document.getElementById("orderModal")?.classList.contains("active")) {
+        e.preventDefault();
+        saveOrderDetails();
+      } else if (document.getElementById("promoteArrivedModal")?.classList.contains("active")) {
+        e.preventDefault();
+        submitPromoteArrived();
       }
     });
 

@@ -197,12 +197,13 @@ export async function checkDeliveredShipments(
     if (res?.ok) {
       changedCount += 1;
       if (status.delivered) deliveredCount += 1;
+      const deliveredAtIso = status.delivered ? parseCarrierDateToIso(status.latestDate, nowMs, checkedAt) : null;
       for (const order of group) {
         updates.push({
           sql: `UPDATE items
                 SET tracking_carrier = ?, tracking_status = ?, tracking_notified_status = ?,
                     tracking_updated_at = ?, tracking_checked_at = ?,
-                    notified_delivered_at = CASE WHEN ? = 1 THEN ? ELSE notified_delivered_at END
+                    notified_delivered_at = CASE WHEN ? = 1 THEN COALESCE(notified_delivered_at, ?) ELSE notified_delivered_at END
                 WHERE id = ?`,
           args: [
             status.carrier,
@@ -211,7 +212,7 @@ export async function checkDeliveredShipments(
             checkedAt,
             checkedAt,
             status.delivered ? 1 : 0,
-            checkedAt,
+            deliveredAtIso,
             order.id,
           ],
         });
@@ -220,6 +221,29 @@ export async function checkDeliveredShipments(
   }
   if (updates.length) await db.batch(updates);
   return { checked, changed: changedCount, delivered: deliveredCount };
+}
+
+function parseCarrierDateToIso(rawDate, nowMs, fallbackIso) {
+  const s = String(rawDate || "").trim();
+  if (!s) return fallbackIso;
+  const full = s.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (full) {
+    const iso = `${full[1]}-${full[2].padStart(2, "0")}-${full[3].padStart(2, "0")}T${(full[4] || "00").padStart(2, "0")}:${(full[5] || "00").padStart(2, "0")}:00+09:00`;
+    return Number.isFinite(Date.parse(iso)) ? iso : fallbackIso;
+  }
+  const md = s.match(/(\d{1,2})[\/月](\d{1,2})日?(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (md) {
+    const jstNow = new Date(nowMs + 9 * 3600 * 1000);
+    let year = jstNow.getUTCFullYear();
+    const build = (y) =>
+      `${y}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}T${(md[3] || "00").padStart(2, "0")}:${(md[4] || "00").padStart(2, "0")}:00+09:00`;
+    let iso = build(year);
+    const parsedMs = Date.parse(iso);
+    if (!Number.isFinite(parsedMs)) return fallbackIso;
+    if (parsedMs - nowMs > 15 * 86400 * 1000) iso = build(year - 1);
+    return Number.isFinite(Date.parse(iso)) ? iso : fallbackIso;
+  }
+  return fallbackIso;
 }
 
 /** Query carrier status on demand for one order, persist to DB, and return latest state. */
@@ -232,7 +256,7 @@ export async function refreshOrderTracking(
   const db = getDb(env);
   await ensureTrackingColumns(db);
   const { rows } = await db.execute({
-    sql: "SELECT id, mvd, tracking_carrier, tracking_status, tracking_updated_at FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
+    sql: "SELECT id, mvd, tracking_carrier, tracking_status, tracking_updated_at, notified_delivered_at FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
     args: [orderId],
   });
   const order = rows[0];
@@ -252,9 +276,11 @@ export async function refreshOrderTracking(
       latestDate: "",
       delivered: false,
       tracking_updated_at: checkedAt,
+      notified_delivered_at: order.notified_delivered_at || null,
     };
   }
 
+  const deliveredIso = status.delivered ? parseCarrierDateToIso(status.latestDate, nowMs, checkedAt) : null;
   const savedMvd = String(order.mvd || "").trim();
   if (mvd !== savedMvd) {
     return {
@@ -267,15 +293,17 @@ export async function refreshOrderTracking(
       delivered: Boolean(status.delivered),
       stage: classifyShippingStage(status.statusText, status.delivered),
       tracking_updated_at: checkedAt,
+      notified_delivered_at: deliveredIso,
     };
   }
 
   await db.execute({
     sql: `UPDATE items
           SET tracking_carrier = ?, tracking_status = ?, tracking_updated_at = ?, tracking_checked_at = ?,
-              tracking_notified_status = COALESCE(tracking_notified_status, '')
+              tracking_notified_status = COALESCE(tracking_notified_status, ''),
+              notified_delivered_at = CASE WHEN ? = 1 THEN COALESCE(notified_delivered_at, ?) ELSE notified_delivered_at END
           WHERE is_order = 1 AND is_deleted = 0 AND (id = ? OR TRIM(mvd) = ?)`,
-    args: [status.carrier, status.statusText, checkedAt, checkedAt, order.id, mvd],
+    args: [status.carrier, status.statusText, checkedAt, checkedAt, status.delivered ? 1 : 0, deliveredIso, order.id, mvd],
   });
 
   return {
@@ -287,5 +315,6 @@ export async function refreshOrderTracking(
     delivered: Boolean(status.delivered),
     stage: classifyShippingStage(status.statusText, status.delivered),
     tracking_updated_at: checkedAt,
+    notified_delivered_at: order.notified_delivered_at || deliveredIso,
   };
 }

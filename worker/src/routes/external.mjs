@@ -17,23 +17,7 @@ import { buildGetListingButton, loadTitleShortenRules } from "../listing_templat
 import { sendTelegramMessage, sendTelegramPhoto, tgApi } from "../telegram.mjs";
 import { syncTelegramButtons } from "../telegram_callbacks.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
-import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
-
-function buildCaption(captionData, linkSuffix, noteText) {
-  const data = { ...captionData, note: noteText };
-  return `<code>${escTg(JSON.stringify(data))}</code>${linkSuffix}`;
-}
-
-function trimCaption(captionData, linkSuffix, note) {
-  let captionNote = note || "";
-  let caption = buildCaption(captionData, linkSuffix, captionNote);
-  for (let i = 0; i < 60 && caption.length > 1024 && captionNote.length > 0; i++) {
-    captionNote = captionNote.slice(0, Math.max(0, captionNote.length - (caption.length - 1024) - 8));
-    caption = buildCaption(captionData, linkSuffix, captionNote);
-  }
-  if (caption.length > 1024) caption = caption.slice(0, 1021) + "...";
-  return caption;
-}
+import { formatItemTelegramCaption, resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd } from "../tg_sync.mjs";
 
 export const externalRoutes = new Hono();
 
@@ -115,7 +99,6 @@ externalRoutes.post("/external/create", async (c) => {
         : c.env.APP_URL
           ? `${c.env.APP_URL}/scan.html?token=${token}`
           : "";
-    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
     const captionData = {
       mvd: mvdCode,
       name: fields.name || "",
@@ -125,7 +108,7 @@ externalRoutes.post("/external/create", async (c) => {
       coverage: fields.coverage || "",
       note: fields.note || "",
     };
-    const caption = trimCaption(captionData, linkSuffix, fields.note);
+    const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết");
 
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
 
@@ -154,7 +137,7 @@ externalRoutes.post("/external/create", async (c) => {
       console.error("[SHORTCUT] Failed to send Telegram photo for token:", token);
       await sendTelegramMessage(
         c.env,
-        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n<code>${escTg(JSON.stringify(captionData))}</code>`,
+        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n🔢 Serial: <code>${escTg(fields.serial_clean || "-")}</code>\n${escTg(JSON.stringify(captionData))}`,
         c.env.TELEGRAM_CHAT_ID,
       );
     } else {

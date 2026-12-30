@@ -3,9 +3,17 @@ import { requireAuth, requireAdmin } from "../auth.mjs";
 import { batch, getDb } from "../db.mjs";
 import { escapeTelegramHtml, formatTokyoTime } from "../format_utils.mjs";
 import { nowISO } from "../item_utils.mjs";
+import { listTrashItems, restoreDeletedItem } from "../item_restore.mjs";
 import { syncOrderToNotion } from "../notion_sync.mjs";
 import { sendTelegramMessage, sendTelegramMessageResult } from "../telegram.mjs";
-import { deleteTelegramMessage, resyncWarehouseItemsByMvd, sendTelegramButtonsMessage, syncTelegramButtons } from "../tg_sync.mjs";
+import {
+  deleteTelegramMessage,
+  resyncWarehouseItemMvdMatch,
+  resyncWarehouseItemsByMvd,
+  sendTelegramButtonsMessage,
+  syncMatchedWarehouseItemsByMvd,
+  syncTelegramButtons,
+} from "../tg_sync.mjs";
 import { getItem, pendingRequest } from "./items.mjs";
 
 export const deleteFlowRoutes = new Hono();
@@ -141,20 +149,71 @@ deleteFlowRoutes.post("/items/:id/request-return", requireAuth, requireAdmin, as
   return c.json({ ok: true });
 });
 
+deleteFlowRoutes.get("/trash", requireAuth, requireAdmin, async (c) => {
+  try {
+    const db = getDb(c.env);
+    const q = c.req.query("q") || "";
+    const limit = Number(c.req.query("limit") || 200);
+    const rows = await listTrashItems(db, { q, limit });
+    return c.json({ rows });
+  } catch (e) {
+    console.error("List trash failed:", e);
+    return c.json({ error: e.message || "Failed to list trash" }, 500);
+  }
+});
+
+deleteFlowRoutes.post("/items/:id/restore", requireAuth, requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  try {
+    const db = getDb(c.env);
+    const actor = c.get("user") || "admin";
+    const result = await restoreDeletedItem(db, id, actor);
+    if (!result.ok) return c.json({ error: result.error }, result.httpStatus || 400);
+
+    const item = result.item;
+    if (Number(item.is_order || 0) === 1) {
+      c.executionCtx.waitUntil(syncOrderToNotion(c.env, item.id));
+      if (item.mvd && result.restoredStatus === "ORDERED") {
+        c.executionCtx.waitUntil(
+          syncMatchedWarehouseItemsByMvd(c.env, item.mvd, item.link || "", {
+            orderCategory: item.category || "",
+            orderStatus: result.restoredStatus,
+          }),
+        );
+      }
+    } else if (item.mvd) {
+      c.executionCtx.waitUntil(resyncWarehouseItemMvdMatch(c.env, item.id, actor));
+    }
+    if (item.tg_chat_id && item.tg_msg_id) {
+      c.executionCtx.waitUntil(syncTelegramButtons(c.env, item.id));
+    }
+    return c.json({ ok: true, id: item.id, status: result.restoredStatus, is_order: Number(item.is_order || 0) });
+  } catch (e) {
+    console.error("Restore item failed:", e);
+    return c.json({ error: e.message || "Restore failed" }, 500);
+  }
+});
+
 deleteFlowRoutes.post("/items/:id/delete", requireAuth, requireAdmin, async (c) => {
   const id = c.req.param("id");
   const { rows } = await getDb(c.env).execute({
-    sql: "SELECT id, package_id, name, mvd, is_order, tg_chat_id, tg_msg_id, post_task_msg_id FROM items WHERE id=?",
+    sql: "SELECT id, package_id, name, status, mvd, is_order, tg_chat_id, tg_msg_id, post_task_msg_id FROM items WHERE id=?",
     args: [id],
   });
   const item = rows[0];
   if (!item) return c.json({ error: "Not found" }, 404);
 
   const t = nowISO();
-  await getDb(c.env).execute({
-    sql: `UPDATE items SET is_deleted=1, status='DELETED', deleted_at=?, deleted_by=?, updated_at=? WHERE id=?`,
-    args: [t, c.get("user"), t, id],
-  });
+  await getDb(c.env).batch([
+    {
+      sql: `UPDATE items SET is_deleted=1, status='DELETED', deleted_at=?, deleted_by=?, updated_at=? WHERE id=?`,
+      args: [t, c.get("user"), t, id],
+    },
+    {
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'DELETED', ?, ?)",
+      args: [id, item.status || "CREATED", c.get("user") || "admin", t],
+    },
+  ]);
   c.executionCtx.waitUntil(syncOrderToNotion(c.env, id));
   if (Number(item.is_order || 0) === 1 && item.mvd) {
     c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, item.mvd));

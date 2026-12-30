@@ -33,15 +33,16 @@
     <button class="tab-btn" id="tab-shipped" onclick="setTab('shipped')">Shipped</button>
     <button class="tab-btn" id="tab-return" onclick="setTab('return')">Return</button>
     <button class="tab-btn" id="tab-not_posted" onclick="setTab('not_posted')">Not Posted 🏷️</button>
+    <button class="tab-btn" id="tab-trash" onclick="setTab('trash')" style="display:none">🗑️ Thùng rác</button>
   </div>
 
   <div class="card no-print">
     <div class="row" style="gap:16px">
       <div style="flex:1; min-width:280px">
         <label>Search</label>
-        <input id="q" placeholder="Package ID, Serial, Name..." />
+        <input id="q" placeholder="Item ID (m.../z...), Package ID, Serial, MVD, Name..." />
       </div>
-      <div style="width:160px">
+      <div class="non-trash-filter" style="width:160px">
         <label>Status Filter</label>
         <select id="status">
           <option value="">All</option>
@@ -54,7 +55,7 @@
           <option>RETURNED</option>
         </select>
       </div>
-      <div style="width:160px">
+      <div class="non-trash-filter" style="width:160px">
         <label>Inventory</label>
         <select id="inventory">
           <option value="">All</option>
@@ -63,7 +64,7 @@
           <option>NOT_IN_STOCK</option>
         </select>
       </div>
-      <div style="width:140px">
+      <div class="non-trash-filter" style="width:140px">
         <label>Posted</label>
         <select id="posted">
           <option value="">All</option>
@@ -71,7 +72,7 @@
           <option value="0">Not Posted</option>
         </select>
       </div>
-      <div style="align-self: flex-end; padding-bottom: 2px">
+      <div class="non-trash-filter" style="align-self: flex-end; padding-bottom: 2px">
         <button onclick="exportCsv()"
           style="background:var(--primary); color:white; height:42px; padding:0 16px; font-size:14px">Export</button>
       </div>
@@ -126,6 +127,24 @@
   #tab-not_posted.active { 
     background: #f59e0b; border-color: #f59e0b; 
     box-shadow: 0 4px 10px rgba(245, 158, 11, 0.25); 
+  }
+  #tab-trash.active {
+    background: #475569; border-color: #475569;
+    box-shadow: 0 4px 10px rgba(71, 85, 105, 0.25);
+  }
+  .restore-btn {
+    background: #16a34a !important;
+    color: white !important;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .restore-btn:hover {
+    background: #15803d !important;
   }
 `;
     document.head.appendChild(style);
@@ -228,6 +247,8 @@
 
       if (j.role === 'admin') {
         document.getElementById("navReconcile").style.display = "inline-block";
+        const tabTrash = document.getElementById("tab-trash");
+        if (tabTrash) tabTrash.style.display = "inline-block";
         if (j.user === 'tho') {
           document.getElementById("navWatcher").style.display = "inline-block";
           document.getElementById("navSettings").style.display = "inline-block";
@@ -245,18 +266,49 @@
     }
     checkAuth();
 
+    function syncFilterVisibility() {
+      const isTrash = currentTab === 'trash';
+      document.querySelectorAll('.non-trash-filter').forEach(el => {
+        el.style.display = isTrash ? 'none' : '';
+      });
+      if (isTrash) {
+        selectedCategory = null;
+        document.getElementById("filterPath").innerHTML = "";
+      }
+    }
+
     function setTab(tab) {
       currentTab = tab;
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-      document.getElementById(`tab-${tab}`).classList.add('active');
+      const tabBtn = document.getElementById(`tab-${tab}`);
+      if (tabBtn) tabBtn.classList.add('active');
 
-      // Nếu chọn tab khác All, reset status dropdown để tránh xung đột
       if (tab !== 'all') {
         document.getElementById("status").value = "";
         if (tab === 'not_posted') document.getElementById("posted").value = "";
       }
-
+      syncFilterVisibility();
+      lastListSig = "";
       load();
+    }
+
+    async function restoreItem(id) {
+      const row = (cachedData?.rows || []).find(x => Number(x.id) === Number(id));
+      const label = row ? (row.name || row.package_id || `#${id}`) : `#${id}`;
+      if (!confirm(`Khôi phục sản phẩm:\n"${label}"?`)) return;
+      try {
+        const r = await fetch(`/api/items/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok) {
+          showToast(`✅ Đã khôi phục (${j.status || 'OK'})!`);
+          lastListSig = "";
+          load();
+        } else {
+          showToast('❌ ' + (j.error || 'Không thể khôi phục'), true);
+        }
+      } catch (e) {
+        showToast('❌ Kết nối thất bại', true);
+      }
     }
 
     function setFilter(cat) {
@@ -279,17 +331,19 @@
         const statusEl = document.getElementById("status");
         const inventoryEl = document.getElementById("inventory");
         const postedEl = document.getElementById("posted");
+        syncFilterVisibility();
 
-        const u = new URL("/api/items", location.origin);
+        const isTrash = currentTab === 'trash';
+        const u = new URL(isTrash ? "/api/trash" : "/api/items", location.origin);
         if (qEl.value) u.searchParams.set("q", qEl.value);
-        if (inventoryEl.value) u.searchParams.set("inventory", inventoryEl.value);
-        if (postedEl.value) u.searchParams.set("posted", postedEl.value);
-
-        // Tab vs Status Dropdown
-        if (currentTab !== 'all') {
-          u.searchParams.set("tab", currentTab);
-        } else if (statusEl.value) {
-          u.searchParams.set("status", statusEl.value);
+        if (!isTrash) {
+          if (inventoryEl.value) u.searchParams.set("inventory", inventoryEl.value);
+          if (postedEl.value) u.searchParams.set("posted", postedEl.value);
+          if (currentTab !== 'all') {
+            u.searchParams.set("tab", currentTab);
+          } else if (statusEl.value) {
+            u.searchParams.set("status", statusEl.value);
+          }
         }
 
         // Save state
@@ -302,9 +356,15 @@
         else sessionStorage.removeItem("list_category");
 
         const r = await fetch(u, { cache: "no-store" });
-        if (!r.ok) return;
+        if (!r.ok) {
+          if (isTrash && r.status === 403) {
+            listLoading = false;
+            setTab('stock');
+          }
+          return;
+        }
         const fresh = await r.json();
-        const sig = JSON.stringify(fresh);
+        const sig = JSON.stringify({ tab: currentTab, fresh });
         if (silent && sig === lastListSig) return;
         lastListSig = sig;
         cachedData = fresh;
@@ -342,6 +402,76 @@
       }
     }
 
+    function renderTrash() {
+      const tblEl = document.getElementById("tbl");
+      const dashEl = document.getElementById("dashboard");
+      const rows = cachedData?.rows || [];
+      dashEl.innerHTML = `
+        <div class="card" style="margin:0 0 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px">
+          <div>
+            <strong>🗑️ Thùng rác</strong>
+            <span class="pill" style="margin-left:6px; background:#e2e8f0; color:#334155">${rows.length} mục</span>
+          </div>
+          <span style="font-size:12px; color:var(--muted)">Khôi phục sẽ trả sản phẩm/đơn lịch về trạng thái trước khi xóa &amp; đồng bộ lại Notion.</span>
+        </div>
+      `;
+      if (!rows.length) {
+        tblEl.innerHTML = `<div class="card" style="text-align:center; color:var(--muted)">Thùng rác đang trống</div>`;
+        return;
+      }
+      tblEl.innerHTML = `
+        <div class="card" style="padding:0; overflow:hidden">
+          <div class="table-wrap">
+            <table cellpadding="12">
+              <thead>
+                <tr>
+                  <th style="width:130px">Package / Loại</th>
+                  <th>Sản phẩm</th>
+                  <th class="hide-mobile" style="width:150px">Serial / MVD</th>
+                  <th style="width:170px">Đã xóa</th>
+                  <th style="width:120px; text-align:right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => {
+                  const isOrder = Number(r.is_order || 0) === 1;
+                  const typePill = isOrder
+                    ? `<span class="pill" style="background:#e0f2fe; color:#0369a1; font-size:10px">📅 Đơn lịch</span>`
+                    : `<span class="pill" style="background:#fef3c7; color:#92400e; font-size:10px">📦 Kho</span>`;
+                  const orderMeta = isOrder
+                    ? `<div style="font-size:11px; color:#666; margin-top:3px">📅 ${esc(r.order_date || '-')} • Mua: <b>${formatMoney(r.buy_price)}</b> • Bán: <b>${formatMoney(r.sold_price)}</b></div>`
+                    : "";
+                  return `
+                    <tr>
+                      <td>
+                        <div style="font-weight:700"><a href="/item.html?id=${r.id}">${esc(r.package_id || `#${r.id}`)}</a></div>
+                        <div style="margin-top:3px">${typePill}</div>
+                      </td>
+                      <td style="max-width:300px">
+                        <div style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${esc(r.name)}">${esc(r.name || '-')}</div>
+                        ${orderMeta}
+                      </td>
+                      <td class="hide-mobile" style="font-size:12px; color:var(--muted)">
+                        <div style="font-family:monospace">${esc(r.serial_clean || '-')}</div>
+                        <div>MVD: ${esc(r.mvd || '-')}</div>
+                      </td>
+                      <td style="font-size:12px; color:var(--muted)">
+                        <div>${fmtTime(r.deleted_at || r.updated_at)}</div>
+                        <div>bởi <b>${esc(r.deleted_by || '-')}</b></div>
+                      </td>
+                      <td style="text-align:right">
+                        <button class="restore-btn" onclick="restoreItem(${Number(r.id)})">♻️ Khôi phục</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
     function render() {
       if (!cachedData) return;
       const tblEl = document.getElementById("tbl");
@@ -349,6 +479,10 @@
 
       if (cachedData.error) {
         tblEl.innerHTML = `<div class="card" style="color:#ef4444">${esc(cachedData.error)}</div>`;
+        return;
+      }
+      if (currentTab === 'trash') {
+        renderTrash();
         return;
       }
 
@@ -508,8 +642,10 @@
 
       const isFromDetail = document.referrer.includes("item.html");
 
-      // Khôi phục state chỉ khi F5, Back hoặc quay lại từ trang chi tiết
-      if (isReloadOrBack || isFromDetail) {
+      const urlTab = new URLSearchParams(location.search).get("tab");
+      if (urlTab && document.getElementById(`tab-${urlTab}`)) {
+        currentTab = urlTab;
+      } else if (isReloadOrBack || isFromDetail) {
         qEl.value = sessionStorage.getItem("list_q") || "";
         statusEl.value = sessionStorage.getItem("list_status") || "";
         inventoryEl.value = sessionStorage.getItem("list_inventory") || "";

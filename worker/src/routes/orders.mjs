@@ -10,7 +10,7 @@ import {
   unpromoteOrderToArrived,
 } from "../order_promote.mjs";
 import { archiveNotionPageById, syncOrderToNotion } from "../notion_sync.mjs";
-import { normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
+import { extractProductCode, extractTrackingCode, normalizeProductLink, parseAndNormalizeDate, resolveShipFee } from "../order_utils.mjs";
 import { ensureTrackingColumns, refreshOrderTracking } from "../shipment_tracker.mjs";
 import {
   resyncWarehouseItemMvdMatch,
@@ -43,6 +43,49 @@ export const orderRoutes = new Hono()
     } catch (e) {
       console.error("Get orders failed:", e);
       return c.json({ error: e.message || "Failed to get orders" }, 500);
+    }
+  })
+  .get("/orders/search", requireAuth, requireAdmin, async (c) => {
+    try {
+      const rawQ = String(c.req.query("q") || "").trim();
+      if (!rawQ) return c.json({ rows: [] });
+      const safeLimit = Math.max(1, Math.min(50, Number(c.req.query("limit") || 30)));
+      const db = getDb(c.env);
+      await Promise.all([ensureOrderPromoteColumns(db), ensureTrackingColumns(db)]);
+
+      const clauses = [];
+      const args = [];
+      const strippedId = rawQ.replace(/^#/, "");
+      if (/^\d+$/.test(strippedId)) {
+        clauses.push("id = ?");
+        args.push(Number(strippedId));
+      }
+      const tokens = new Set([rawQ]);
+      const prodCode = extractProductCode(rawQ);
+      if (prodCode) tokens.add(prodCode);
+      const trackCode = extractTrackingCode(rawQ);
+      if (trackCode && trackCode !== rawQ) tokens.add(trackCode);
+
+      for (const tok of tokens) {
+        const like = `%${tok.toLowerCase()}%`;
+        clauses.push(
+          "(LOWER(COALESCE(package_id, '')) LIKE ? OR LOWER(COALESCE(serial_clean, '')) LIKE ? OR LOWER(COALESCE(serial_raw, '')) LIKE ? OR LOWER(COALESCE(mvd, '')) LIKE ? OR LOWER(COALESCE(link, '')) LIKE ? OR LOWER(COALESCE(name, '')) LIKE ?)",
+        );
+        args.push(like, like, like, like, like, like);
+      }
+      const { rows } = await db.execute({
+        sql: `SELECT * FROM items
+              WHERE is_deleted = 0 AND (${clauses.join(" OR ")})
+              ORDER BY is_order DESC, COALESCE(order_date, created_at) DESC, id DESC
+              LIMIT ${safeLimit}`,
+        args,
+      });
+      return c.json({
+        rows: rows.map((r) => (r.link ? { ...r, link: normalizeProductLink(r.link) } : r)),
+      });
+    } catch (e) {
+      console.error("Search orders failed:", e);
+      return c.json({ error: e.message || "Failed to search orders" }, 500);
     }
   })
   .get("/orders/pending", requireAuth, requireAdmin, async (c) => {

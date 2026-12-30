@@ -816,23 +816,13 @@ app.post("/api/external/create", async (req, res) => {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/scan.html?token=${token}`
           : "";
-    const linkSuffix = detailUrl ? `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết</a>` : "";
     const captionData = {
       mvd: mvdCode, name: fields.name || "", serial: fields.serial_clean || "",
       condition: fields.condition || "", battery: fields.battery || "",
       coverage: fields.coverage || "", note: fields.note || ""
     };
-    const buildCaption = (noteText) => {
-      const data = { ...captionData, note: noteText };
-      return `<code>${escTg(JSON.stringify(data))}</code>${linkSuffix}`;
-    };
-    let captionNote = fields.note || "";
-    let caption = buildCaption(captionNote);
-    for (let i = 0; i < 60 && caption.length > 1024 && captionNote.length > 0; i++) {
-      captionNote = captionNote.slice(0, Math.max(0, captionNote.length - (caption.length - 1024) - 8));
-      caption = buildCaption(captionNote);
-    }
-    if (caption.length > 1024) caption = caption.slice(0, 1021) + "...";
+    const { formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
+    const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết");
 
     console.log(`[SHORTCUT] Caption length: ${caption.length} (max 1024)`);
     console.log(`[SHORTCUT] Caption: ${caption.substring(0, 200)}...`);
@@ -864,7 +854,7 @@ app.post("/api/external/create", async (req, res) => {
       // Fallback: gửi text (đúng 1 lần) để group vẫn nhận được thông tin
       // khi ảnh tem nhãn gửi thất bại — thay cho việc retry ảnh (dễ gây tin trùng)
       await sendTelegramMessage(
-        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n<code>${escTg(JSON.stringify(captionData))}</code>`,
+        `⚠️ <b>[SHORTCUT] Gửi tem nhãn thất bại</b>\n📦 ID: <code>${package_id}</code>\n🔢 Serial: <code>${escTg(fields.serial_clean || "-")}</code>\n${escTg(JSON.stringify(captionData))}`,
         process.env.TELEGRAM_CHAT_ID
       );
     } else {
@@ -1225,6 +1215,44 @@ app.post("/api/external/update-order-shipment", async (req, res) => {
   } catch (e) {
     console.error("Update shipment API failed:", e);
     res.status(500).json({ error: e.message || "Update shipment failed" });
+  }
+});
+
+app.get("/api/orders/search", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const rawQ = String(req.query.q || "").trim();
+    if (!rawQ) return res.json({ rows: [] });
+    const safeLimit = Math.max(1, Math.min(50, Number(req.query.limit || 30)));
+    const clauses = [];
+    const args = [];
+    const strippedId = rawQ.replace(/^#/, "");
+    if (/^\d+$/.test(strippedId)) {
+      clauses.push("id = ?");
+      args.push(Number(strippedId));
+    }
+    const tokens = new Set([rawQ]);
+    const prodCode = extractProductCode(rawQ);
+    if (prodCode) tokens.add(prodCode);
+    const trackCode = extractTrackingCodeServer(rawQ);
+    if (trackCode && trackCode !== rawQ) tokens.add(trackCode);
+    for (const tok of tokens) {
+      const like = `%${tok.toLowerCase()}%`;
+      clauses.push(
+        "(LOWER(COALESCE(package_id, '')) LIKE ? OR LOWER(COALESCE(serial_clean, '')) LIKE ? OR LOWER(COALESCE(serial_raw, '')) LIKE ? OR LOWER(COALESCE(mvd, '')) LIKE ? OR LOWER(COALESCE(link, '')) LIKE ? OR LOWER(COALESCE(name, '')) LIKE ?)"
+      );
+      args.push(like, like, like, like, like, like);
+    }
+    const { rows } = await db.execute({
+      sql: `SELECT * FROM items
+            WHERE is_deleted = 0 AND (${clauses.join(" OR ")})
+            ORDER BY is_order DESC, COALESCE(order_date, created_at) DESC, id DESC
+            LIMIT ${safeLimit}`,
+      args,
+    });
+    res.json({ rows });
+  } catch (e) {
+    console.error("Search orders failed:", e);
+    res.status(500).json({ error: e.message || "Failed to search orders" });
   }
 });
 
@@ -3167,10 +3195,20 @@ function buildItemQuery(req) {
   const like = `%${q}%`;
 
   if (q) {
-    where.push(
-      `(package_id LIKE ? OR name LIKE ? OR serial_clean LIKE ? OR tracking_code LIKE ?)`
-    );
-    params.push(like, like, like, like);
+    const cleanQ = String(q).trim();
+    const strippedId = cleanQ.replace(/^#/, "");
+    const likeClean = `%${cleanQ}%`;
+    if (/^\d+$/.test(strippedId)) {
+      where.push(
+        `(id = ? OR package_id LIKE ? OR name LIKE ? OR serial_clean LIKE ? OR tracking_code LIKE ? OR mvd LIKE ? OR link LIKE ?)`
+      );
+      params.push(Number(strippedId), likeClean, likeClean, likeClean, likeClean, likeClean, likeClean);
+    } else {
+      where.push(
+        `(package_id LIKE ? OR name LIKE ? OR serial_clean LIKE ? OR tracking_code LIKE ? OR mvd LIKE ? OR link LIKE ?)`
+      );
+      params.push(likeClean, likeClean, likeClean, likeClean, likeClean, likeClean);
+    }
   }
 
   if (tab === 'stock') {
@@ -4241,28 +4279,130 @@ app.post("/api/items/:id/request-return", requireAuth, requireAdmin, async (req,
   res.json({ ok: true });
 });
 
+app.get("/api/trash", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const search = String(req.query.q || "").trim();
+    const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 200));
+    const where = [
+      "items.is_deleted = 1",
+      "COALESCE(items.package_id, '') NOT LIKE '__park_pkg_%'",
+      "NOT EXISTS (SELECT 1 FROM items active WHERE active.merged_from_id = items.id AND active.is_deleted = 0)",
+    ];
+    const args = [];
+    if (search) {
+      where.push("(items.package_id LIKE ? OR items.serial_clean LIKE ? OR items.name LIKE ? OR items.mvd LIKE ?)");
+      const like = `%${search}%`;
+      args.push(like, like, like, like);
+    }
+    const { rows } = await db.execute({
+      sql: `SELECT items.id, items.package_id, items.name, items.serial_clean, items.mvd, items.category,
+                   items.status, items.is_order, items.order_date, items.buy_price, items.sold_price, items.profit,
+                   items.is_posted, items.link, items.deleted_at, items.deleted_by, items.updated_at
+            FROM items
+            WHERE ${where.join(" AND ")}
+            ORDER BY COALESCE(items.deleted_at, items.updated_at) DESC, items.id DESC
+            LIMIT ${limit}`,
+      args,
+    });
+    res.json({ rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Failed to list trash" });
+  }
+});
+
+app.post("/api/items/:id/restore", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid item id" });
+    const { rows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ? AND is_deleted = 1", args: [id] });
+    const item = rows[0];
+    if (!item) return res.status(404).json({ error: "Không tìm thấy sản phẩm trong thùng rác" });
+    if (String(item.package_id || "").startsWith("__park_pkg_")) {
+      return res.status(400).json({ error: "Item này đã được sát nhập vào đơn khác — không thể khôi phục trực tiếp" });
+    }
+    const { rows: owners } = await db.execute({
+      sql: "SELECT id FROM items WHERE merged_from_id = ? AND is_deleted = 0 LIMIT 1",
+      args: [item.id],
+    });
+    if (owners[0]) {
+      return res.status(400).json({ error: `Item này đang được sát nhập vào đơn #${owners[0].id} — hãy dùng 'Hủy sát nhập'` });
+    }
+    if (item.serial_clean) {
+      const { rows: dup } = await db.execute({
+        sql: "SELECT id, package_id FROM items WHERE LOWER(serial_clean) = LOWER(?) AND is_deleted = 0 AND id != ? LIMIT 1",
+        args: [item.serial_clean, item.id],
+      });
+      if (dup[0]) return res.status(409).json({ error: `Serial ${item.serial_clean} đang tồn tại (${dup[0].package_id})` });
+    }
+    const allowed = new Set(["CREATED", "WAIT", "CHECKED", "ORDERED", "SOLD", "SHIPPED", "RETURN", "RETURNED", "HENBIN", "REQUEST_RETURN"]);
+    let restoredStatus = String(item.status || "").toUpperCase();
+    if (!allowed.has(restoredStatus)) {
+      restoredStatus = "";
+      const { rows: logs } = await db.execute({
+        sql: "SELECT from_status, to_status FROM status_logs WHERE item_id = ? ORDER BY id DESC LIMIT 10",
+        args: [item.id],
+      });
+      for (const l of logs) {
+        const toSt = String(l.to_status || "").toUpperCase();
+        const fromSt = String(l.from_status || "").toUpperCase();
+        if (toSt === "DELETED" && allowed.has(fromSt)) { restoredStatus = fromSt; break; }
+        if (allowed.has(toSt)) { restoredStatus = toSt; break; }
+      }
+      if (!restoredStatus) {
+        restoredStatus = Number(item.is_order || 0) === 1
+          ? (item.merged_from_id || Number(item.promoted_from_arrived || 0) === 1 ? "CHECKED" : "ORDERED")
+          : (item.shipped_at ? "SHIPPED" : "CREATED");
+      }
+    }
+    const t = nowISO();
+    const actor = req.user || "admin";
+    await db.batch([
+      {
+        sql: "UPDATE items SET is_deleted = 0, deleted_at = NULL, deleted_by = NULL, status = ?, updated_at = ? WHERE id = ? AND is_deleted = 1",
+        args: [restoredStatus, t, item.id],
+      },
+      {
+        sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, ?, ?, ?)",
+        args: [item.id, item.status || "DELETED", restoredStatus, actor, t],
+      },
+    ]);
+    if (item.tg_chat_id && item.tg_msg_id) {
+      syncTelegramButtons(item.id).catch(() => {});
+    }
+    res.json({ ok: true, id: item.id, status: restoredStatus, is_order: Number(item.is_order || 0) });
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Restore failed" });
+  }
+});
+
 app.post("/api/items/:id/delete", requireAuth, requireAdmin, async (req, res) => {
   const id = req.params.id;
   const { rows } = await db.execute({
-    sql: "SELECT id, package_id, name, tg_chat_id, tg_msg_id, post_task_msg_id FROM items WHERE id=?",
+    sql: "SELECT id, package_id, name, status, tg_chat_id, tg_msg_id, post_task_msg_id FROM items WHERE id=?",
     args: [id]
   });
   const item = rows[0];
   if (!item) return res.status(404).json({ error: "Not found" });
 
   const t = nowISO();
-  await db.execute({
-    sql: `
-    UPDATE items
-    SET is_deleted=1,
-        status='DELETED',
-        deleted_at=?,
-        deleted_by=?,
-        updated_at=?
-    WHERE id=?
-  `,
-    args: [t, req.user, t, id]
-  });
+  await db.batch([
+    {
+      sql: `
+      UPDATE items
+      SET is_deleted=1,
+          status='DELETED',
+          deleted_at=?,
+          deleted_by=?,
+          updated_at=?
+      WHERE id=?
+    `,
+      args: [t, req.user, t, id]
+    },
+    {
+      sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'DELETED', ?, ?)",
+      args: [id, item.status || "CREATED", req.user || "admin", t]
+    }
+  ]);
 
   // Gửi thông báo Telegram về việc đã xóa
   const msg = `🔔 <b>HỆ THỐNG: ĐÃ XÓA SẢN PHẨM (TỪ WEB)</b>\n\n` +
@@ -4497,7 +4637,6 @@ async function syncTelegramButtons(itemId) {
       coverage: item.coverage || "",
       note: item.note || ""
     };
-    let caption = `<code>${escTg(JSON.stringify(captionData))}</code>`;
 
     let prodLink = String(item.link || "").trim();
     if (!prodLink && item.mvd) {
@@ -4510,7 +4649,8 @@ async function syncTelegramButtons(itemId) {
         : process.env.APP_URL
           ? `${process.env.APP_URL}/item.html?id=${item.id}`
           : "";
-    if (detailUrl) caption += `\n\n🔗 <a href="${escTg(detailUrl)}">Xem chi tiết trên Web</a>`;
+    const { formatItemTelegramCaption } = await import("./worker/src/tg_sync.mjs");
+    const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết trên Web");
 
     const { buildGetListingButton } = await import("./worker/src/listing_template.mjs");
     const firstRow = [

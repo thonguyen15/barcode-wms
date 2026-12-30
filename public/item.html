@@ -319,6 +319,18 @@
       await fetch(`/api/items/${encodeURIComponent(id)}/delete`, { method: "POST" });
       location.href = "/list.html";
     }
+    async function restoreItem() {
+      if (!confirm("Khôi phục sản phẩm này từ Thùng rác?")) return;
+      const r = await fetch(`/api/items/${encodeURIComponent(id)}/restore`, { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) {
+        alert(j.error || "Không thể khôi phục sản phẩm");
+        return;
+      }
+      lastItemSig = "";
+      await loadItem();
+      loadHistory();
+    }
 
     let lastItemSig = "";
     let lastHistorySig = "";
@@ -365,19 +377,32 @@
       } else {
         diffDays = Math.ceil(Math.abs(new Date() - new Date(it.created_at)) / 86400000);
       }
+      const isDeleted = Number(it.is_deleted || 0) === 1 || it.status === "DELETED";
+      const deletedWhen = it.deleted_at ? new Date(it.deleted_at).toLocaleString() : "";
+      const deletedBanner = isDeleted ? `
+      <div style="margin-bottom:16px; padding:12px 14px; border-radius:12px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px">
+        <div style="font-size:13px; font-weight:600">
+          🗑️ Sản phẩm này đang nằm trong Thùng rác${it.deleted_by ? ` (xóa bởi ${esc(it.deleted_by)})` : ""}${deletedWhen ? ` • ${esc(deletedWhen)}` : ""}
+        </div>
+        <div style="display:flex; gap:8px; align-items:center">
+          ${isAdmin ? `<button onclick="restoreItem()" style="background:#dcfce7; color:#15803d; border:1px solid #86efac; font-weight:700">♻️ Khôi phục sản phẩm</button>` : ""}
+          ${isAdmin ? `<a href="/list.html?tab=trash" style="font-size:13px; font-weight:600; color:#991b1b; text-decoration:underline">← Thùng rác</a>` : ""}
+        </div>
+      </div>` : "";
       document.getElementById("box").innerHTML = `
     <div class="card" style="margin-top:0">
+      ${deletedBanner}
       <div class="row" style="margin-bottom:20px">
-        ${isStaff ? `
+        ${!isDeleted && isStaff ? `
           ${it.status === 'CREATED' ? `<button onclick="setStatus('SOLD')" style="background:#f3e8ff; color:#6b21a8">💰 Đánh dấu Đã Bán (Sold)</button>` : ''}
           ${it.status === 'SOLD' ? `<button onclick="setStatus('CREATED')" style="background:#fef9c3; color:#854d0e">↩️ Hủy Đã Bán (Về Kho)</button>` : ''}
           <button onclick="setStatus('${it.status === 'SHIPPED' ? 'CREATED' : 'SHIPPED'}')">${it.status === 'SHIPPED' ? '↩️ Hủy Giao hàng' : '🚚 Giao hàng'}</button>
           <button onclick="setStatus('RETURN')" style="background:#fff7ed; color:#c2410c">↩️ Return</button>
           <button onclick="setInventory('IN_STOCK')" style="background:#eff6ff; color:#1d4ed8">📦 Vào kho</button>
         ` : ""}
-        <button onclick="togglePosted()" style="background:#fef9c3; color:#854d0e">🏷️ ${currentItem.is_posted ? 'Hủy đăng bán' : 'Đánh dấu đã đăng'}</button>
-        ${(it.status === 'WAIT' || it.status === 'CHECKED') ? `<button onclick="toggleCheck()" style="background:${it.status === 'CHECKED' ? '#dcfce7' : '#fee2e2'}; color:${it.status === 'CHECKED' ? '#15803d' : '#b91c1c'}">${it.status === 'CHECKED' ? '🟢 Log' : '🔴 Log'}</button>` : ""}
-        ${isAdmin ? `<button onclick="delItem()" style="background:#fef2f2; color:#b91c1c; border:1px solid #fee2e2">Xoá cứng</button>` : ""}
+        ${!isDeleted ? `<button onclick="togglePosted()" style="background:#fef9c3; color:#854d0e">🏷️ ${currentItem.is_posted ? 'Hủy đăng bán' : 'Đánh dấu đã đăng'}</button>` : ""}
+        ${!isDeleted && (it.status === 'WAIT' || it.status === 'CHECKED') ? `<button onclick="toggleCheck()" style="background:${it.status === 'CHECKED' ? '#dcfce7' : '#fee2e2'}; color:${it.status === 'CHECKED' ? '#15803d' : '#b91c1c'}">${it.status === 'CHECKED' ? '🟢 Log' : '🔴 Log'}</button>` : ""}
+        ${!isDeleted && isAdmin ? `<button onclick="delItem()" style="background:#fef2f2; color:#b91c1c; border:1px solid #fee2e2">Xoá cứng</button>` : ""}
         ${(() => {
           const raw = String(it.link || "").trim();
           const badMercariZ = raw.match(/^(?:https?:\/\/)?jp\.mercari\.com\/item\/(z\d{4,})(?:[/?#].*)?$/i);
@@ -389,8 +414,8 @@
       <div class="detail-grid">
         <div class="detail-item"><div class="detail-label">Mã Kiện</div><div class="detail-value" style="color:var(--primary)">${esc(it.package_id)}</div></div>
         <div class="detail-item"><div class="detail-label">Mã Vận Đơn</div><div class="detail-value">${renderMvdLink(it.mvd, it.tracking_carrier)}</div></div>
-        <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="pill" style="${{ SHIPPED: 'background:#dcfce7;color:#166534', RETURN: 'background:#f1f5f9;color:#64748b', RETURNED: 'background:#f1f5f9;color:#64748b', CREATED: 'background:#fef9c3;color:#854d0e', WAIT: 'background:#e0f2fe;color:#0369a1', CHECKED: 'background:#dcfce7;color:#15803d', REQUEST_RETURN: 'background:#ffedd5;color:#9a3412', SOLD: 'background:#f3e8ff;color:#6b21a8' }[it.status] || ''}">
-          ${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠', SOLD: '🔵' }[it.status] || '❓'} ${esc(it.status)}
+        <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="pill" style="${{ SHIPPED: 'background:#dcfce7;color:#166534', RETURN: 'background:#f1f5f9;color:#64748b', RETURNED: 'background:#f1f5f9;color:#64748b', CREATED: 'background:#fef9c3;color:#854d0e', WAIT: 'background:#e0f2fe;color:#0369a1', CHECKED: 'background:#dcfce7;color:#15803d', REQUEST_RETURN: 'background:#ffedd5;color:#9a3412', SOLD: 'background:#f3e8ff;color:#6b21a8', DELETED: 'background:#fee2e2;color:#b91c1c' }[it.status] || ''}">
+          ${{ SHIPPED: '🟢', RETURN: '⚫', RETURNED: '⚫', CREATED: '🟡', WAIT: '⏳', CHECKED: '✅', REQUEST_RETURN: '🟠', SOLD: '🔵', DELETED: '🗑️' }[it.status] || '❓'} ${esc(it.status)}
         </span></div></div>
         <div class="detail-item"><div class="detail-label">Loại hàng</div><div class="detail-value"><span class="pill" style="background:var(--primary-light)">${esc(it.category)}</span></div></div>
         <div class="detail-item"><div class="detail-label">Tồn kho</div><div class="detail-value"><span class="pill">${esc(it.inventory_status)}</span></div></div>

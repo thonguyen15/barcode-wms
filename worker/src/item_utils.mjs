@@ -91,11 +91,18 @@ export function buildItemQuery(query) {
   const { q, status, inventory, tab, posted } = query;
   const where = ["is_deleted = 0"];
   const params = [];
-  const like = `%${q}%`;
 
   if (q) {
-    where.push("(package_id LIKE ? OR name LIKE ? OR serial_clean LIKE ? OR tracking_code LIKE ?)");
-    params.push(like, like, like, like);
+    const cleanQ = String(q).trim();
+    const strippedId = cleanQ.replace(/^#/, "");
+    const likeClean = `%${cleanQ}%`;
+    if (/^\d+$/.test(strippedId)) {
+      where.push("(id = ? OR package_id LIKE ? OR name LIKE ? OR serial_clean LIKE ? OR tracking_code LIKE ? OR mvd LIKE ? OR link LIKE ?)");
+      params.push(Number(strippedId), likeClean, likeClean, likeClean, likeClean, likeClean, likeClean);
+    } else {
+      where.push("(package_id LIKE ? OR name LIKE ? OR serial_clean LIKE ? OR tracking_code LIKE ? OR mvd LIKE ? OR link LIKE ?)");
+      params.push(likeClean, likeClean, likeClean, likeClean, likeClean, likeClean);
+    }
   }
   if (tab === "stock") {
     where.push("status IN ('CREATED', 'WAIT', 'CHECKED')");

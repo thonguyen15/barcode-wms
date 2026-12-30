@@ -20,6 +20,38 @@ const STATUS_DOT = {
   REQUEST_RETURN: "🟠",
 };
 
+/** Format Telegram item caption with plain JSON (not tap-copy) and tap-to-copy serial. */
+export function formatItemTelegramCaption(captionData, detailUrl = "", linkLabel = "Xem chi tiết trên Web") {
+  const serial = String(captionData?.serial || "").trim();
+  const suffixParts = [];
+  if (serial) suffixParts.push(`🔢 <code>${escapeTelegramHtml(serial)}</code>`);
+  if (detailUrl) suffixParts.push(`🔗 <a href="${escapeTelegramHtml(detailUrl)}">${escapeTelegramHtml(linkLabel)}</a>`);
+  const suffix = suffixParts.length ? `\n\n${suffixParts.join("\n")}` : "";
+
+  const data = {
+    mvd: String(captionData?.mvd || ""),
+    name: String(captionData?.name || ""),
+    serial,
+    condition: String(captionData?.condition || ""),
+    battery: String(captionData?.battery || ""),
+    coverage: String(captionData?.coverage || ""),
+    note: String(captionData?.note || ""),
+  };
+  const render = () => `${escapeTelegramHtml(JSON.stringify(data))}${suffix}`;
+  const trimFields = ["note", "condition", "coverage", "name"];
+  let caption = render();
+  for (const field of trimFields) {
+    for (let i = 0; i < 40 && caption.length > 1024 && data[field].length > 0; i++) {
+      const over = caption.length - 1024;
+      const nextLen = Math.max(0, data[field].length - over - 8);
+      data[field] = nextLen > 3 ? `${data[field].slice(0, nextLen - 3)}...` : "";
+      caption = render();
+    }
+    if (caption.length <= 1024) break;
+  }
+  return caption;
+}
+
 /** Re-render the Telegram photo caption and inline buttons of an item; never throws. */
 export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, titleRules = null } = {}) {
   if (!env?.TELEGRAM_BOT_TOKEN) return false;
@@ -45,7 +77,6 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
       coverage: item.coverage || "",
       note: item.note || "",
     };
-    let caption = `<code>${escapeTelegramHtml(JSON.stringify(captionData))}</code>`;
     let prodLink = normalizeProductLink(item.link || "");
     const [matchedOrder, resolvedRules] = await Promise.all([
       !prodLink && item.mvd ? findMatchedOrderByMvd(db, item.mvd, { category: item.category }) : Promise.resolve(null),
@@ -58,7 +89,7 @@ export async function syncTelegramButtons(env, itemId, { prefetchedItem = null, 
         : env.APP_URL
           ? `${env.APP_URL}/item.html?id=${item.id}`
           : "";
-    if (detailUrl) caption += `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">Xem chi tiết trên Web</a>`;
+    const caption = formatItemTelegramCaption(captionData, detailUrl, "Xem chi tiết trên Web");
 
     const replyMarkup = {
       inline_keyboard: [
