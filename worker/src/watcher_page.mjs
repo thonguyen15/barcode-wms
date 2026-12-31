@@ -8,12 +8,14 @@ export const WATCHER_PAGE_HTML = `<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Watcher Mercari</title>
 <style>
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #0f1218; color: #e2e6ee; }
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
 header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #161b24; border-bottom: 1px solid #232a36; }
 header h1 { font-size: 18px; margin: 0; color: #7ab8ff; }
 header a { color: #8b94a3; text-decoration: none; font-size: 13px; }

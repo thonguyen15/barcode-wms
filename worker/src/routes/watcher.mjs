@@ -61,7 +61,7 @@ watcherPageRoute.get("/m/:id", (c) => {
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mở ${id} trên Mercari</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1218;color:#e2e6ee;font-family:-apple-system,sans-serif;text-align:center;padding:24px}

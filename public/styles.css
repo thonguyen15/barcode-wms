@@ -26,6 +26,8 @@ html, body {
   height: 100%; 
   background: var(--bg);
   scroll-behavior: smooth;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -270,6 +272,13 @@ tr:last-child td { border-bottom: none; }
   border-radius: var(--radius);
   overflow: hidden;
   box-shadow: var(--shadow-lg);
+}
+
+/* Prevent iOS Safari auto-zoom on input focus */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* Hide print elements */
