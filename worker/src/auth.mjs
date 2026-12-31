@@ -3,7 +3,8 @@ import { createMiddleware } from "hono/factory";
 import { verifyPassword } from "./password.mjs";
 
 export const SESSION_COOKIE = "wms_auth";
-export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+export const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_SECONDS * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 const USER_SOURCES = [
   ["ADMIN_USER", "ADMIN_PASS_HASH", "admin"],

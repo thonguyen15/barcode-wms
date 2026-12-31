@@ -14,8 +14,11 @@ const SUPER_ADMIN_PAGES = new Set(["/watcher.html", "/settings.html"]);
 /** Send visitors without a session to the login page before an HTML page is served. */
 export const pageGuard = createMiddleware(async (c, next) => {
   const pathname = c.req.path;
-  if (pathname === "/") return c.redirect(LOGIN_PAGE, 302);
-  if (pathname === LOGIN_PAGE) return next();
+  if (pathname === "/" || pathname === LOGIN_PAGE) {
+    const user = await resolveUser(c.env, getCookie(c, SESSION_COOKIE));
+    if (user) return c.redirect(LIST_PAGE, 302);
+    return pathname === "/" ? c.redirect(LOGIN_PAGE, 302) : next();
+  }
   if (!pathname.endsWith(".html")) return next();
   const user = await resolveUser(c.env, getCookie(c, SESSION_COOKIE));
   if (!user) return c.redirect(LOGIN_PAGE, 302);

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
-import { authenticateUser, createSession, requireAuth, SESSION_COOKIE } from "../auth.mjs";
+import { authenticateUser, createSession, requireAuth, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "../auth.mjs";
 import { notifyLogin } from "../login_notify.mjs";
 
 const LOGIN_RATE_LIMIT_PERIOD_S = 60;
@@ -20,7 +20,10 @@ export const authRoutes = new Hono()
     const user = await authenticateUser(c.env, body.username, body.password);
     if (!user) return c.json({ error: "Invalid credentials" }, 401);
 
-    setCookie(c, SESSION_COOKIE, await createSession(user.username, c.env.SESSION_SECRET), COOKIE_OPTIONS);
+    setCookie(c, SESSION_COOKIE, await createSession(user.username, c.env.SESSION_SECRET), {
+      ...COOKIE_OPTIONS,
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
     c.executionCtx.waitUntil(notifyLogin(c.env, c.req.raw, user.username, user.role));
     return c.json({ ok: true });
   })

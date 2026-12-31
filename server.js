@@ -93,6 +93,8 @@ const RETURN_GROUP_CHAT_ID = process.env.RETURN_GROUP_CHAT_ID;
 const TASK_GROUP_CHAT_ID = process.env.TASK_GROUP_CHAT_ID || RETURN_GROUP_CHAT_ID;
 const NOTIFICATION_GROUP_CHAT_ID = process.env.NOTIFICATION_GROUP_CHAT_ID || process.env.TELEGRAM_CHAT_ID;
 
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
 function sign(val) {
   return crypto.createHmac("sha256", SESSION_SECRET).update(val).digest("hex");
 }
@@ -108,7 +110,10 @@ function readSessionCookie(cookieVal) {
   if (!b64 || !sig) return null;
   if (sign(b64) !== sig) return null;
   try {
-    return JSON.parse(Buffer.from(b64, "base64url").toString("utf8"));
+    const sess = JSON.parse(Buffer.from(b64, "base64url").toString("utf8"));
+    if (!sess || typeof sess.u !== "string" || typeof sess.iat !== "number") return null;
+    if (Date.now() - sess.iat > SESSION_MAX_AGE_MS) return null;
+    return sess;
   } catch {
     return null;
   }
@@ -202,7 +207,16 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // ====== Root ======
 app.get("/api/ping", (req, res) => res.send("pong"));
-app.get("/", (req, res) => res.redirect("/login.html"));
+app.get("/", (req, res) => {
+  const sess = readSessionCookie(req.cookies?.wms_auth);
+  if (sess?.u && USERS[sess.u]) return res.redirect("/list.html");
+  return res.redirect("/login.html");
+});
+app.get("/login.html", (req, res, next) => {
+  const sess = readSessionCookie(req.cookies?.wms_auth);
+  if (sess?.u && USERS[sess.u]) return res.redirect("/list.html");
+  return next();
+});
 
 // ====== Login/Logout ======
 app.post("/api/login", loginLimiter, async (req, res) => {
@@ -221,6 +235,7 @@ app.post("/api/login", loginLimiter, async (req, res) => {
   res.cookie("wms_auth", makeSessionCookie(username), {
     httpOnly: true,
     sameSite: "strict",
+    maxAge: SESSION_MAX_AGE_MS,
   });
 
   // Gửi thông báo đăng nhập qua Telegram (không block response)
@@ -615,12 +630,48 @@ function describeUserAgent(ua) {
 async function notifyLogin(req, username, role) {
   const ip = req.headers["cf-connecting-ip"] || req.ip || "-";
   const ua = req.headers["user-agent"] || "";
+  const device = describeUserAgent(ua);
+  const nowIso = new Date().toISOString();
+  const { normalizeLoginIpKey } = await import("./worker/src/login_notify.mjs");
+  const ipKey = normalizeLoginIpKey(ip);
+  const userKey = String(username || "").trim().toLowerCase() || "unknown";
+  let isNew = true;
+  if (ipKey) {
+    try {
+      let known = {};
+      const { rows } = await db.execute({
+        sql: "SELECT value FROM kv_store WHERE key = 'known_login_ips_json' LIMIT 1",
+        args: [],
+      });
+      if (rows[0]?.value) {
+        const parsed = JSON.parse(String(rows[0].value));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) known = parsed;
+      }
+      const userMap = known[userKey] && typeof known[userKey] === "object" ? known[userKey] : {};
+      if (userMap[ipKey]) {
+        isNew = false;
+      } else {
+        userMap[ipKey] = { first_seen: nowIso, last_seen: nowIso, ip: String(ip), device };
+        const entries = Object.entries(userMap)
+          .sort((a, b) => String(b[1]?.last_seen || "").localeCompare(String(a[1]?.last_seen || "")))
+          .slice(0, 50);
+        known[userKey] = Object.fromEntries(entries);
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO kv_store (key, value) VALUES ('known_login_ips_json', ?)",
+          args: [JSON.stringify(known)],
+        });
+      }
+    } catch (e) {
+      console.error("Known login IP check failed:", e);
+    }
+  }
+  if (!isNew) return;
   const msg =
-    `🔐 <b>THÔNG BÁO ĐĂNG NHẬP WEB</b>\n\n` +
+    `⚠️ <b>ĐĂNG NHẬP WEB TỪ ĐỊA CHỈ LẠ</b>\n\n` +
     `👤 Tài khoản: <b>${escTg(username)}</b> (${escTg(role)})\n` +
-    `🕒 Thời gian: ${fmtTimeLocal(new Date().toISOString())}\n` +
+    `🕒 Thời gian: ${fmtTimeLocal(nowIso)}\n` +
     `🌐 IP: <code>${escTg(ip)}</code>\n` +
-    `💻 Thiết bị: ${escTg(describeUserAgent(ua))}`;
+    `💻 Thiết bị: ${escTg(device)}`;
   await sendTelegramMessage(msg, NOTIFICATION_GROUP_CHAT_ID);
 }
 async function nextPackageId() {
