@@ -399,25 +399,61 @@
     }
 
     /* Arrived Items List style */
-    .arrived-list {
+    .arrived-body {
       flex: 1;
-      overflow-y: auto;
-      padding: 16px;
+      min-height: 0;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      overflow: hidden;
+    }
+
+    html body .reconcile-container .arrived-panel button.arrived-collapse-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #475569;
+      font-size: 13px;
+      line-height: 1;
+      box-shadow: none;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.12s;
+    }
+
+    html body .reconcile-container .arrived-panel button.arrived-collapse-btn:hover {
+      background: #eef2f7;
+      color: #1d1d1f;
+    }
+
+    .arrived-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
       background: #fafafa;
     }
 
     .arrived-card {
       background: white;
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      font-size: 13px;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12.5px;
       cursor: pointer;
       position: relative;
       box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
       transition: all 0.2s;
     }
 
@@ -437,57 +473,102 @@
       color: #9f1239 !important;
     }
 
-    .arrived-card.claim-red .arrived-name {
+    .arrived-card.claim-red .arrived-name,
+    .arrived-card.claim-red .arrived-name-link {
       color: #9f1239;
     }
 
     /* Suggested Match highlights */
     .arrived-card.suggested-match {
-      border: 2px dashed #0071E3;
-      box-shadow: 0 0 10px rgba(0, 113, 227, 0.15);
+      border: 1.5px dashed #0071E3;
+      box-shadow: 0 0 8px rgba(0, 113, 227, 0.12);
     }
 
-    .suggested-label {
-      position: absolute;
-      top: -10px;
-      right: 12px;
-      background: #0071E3;
-      color: white;
-      font-size: 9px;
-      font-weight: 800;
-      padding: 2px 6px;
-      border-radius: 10px;
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    .arrived-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
     }
 
     .arrived-name {
       font-weight: 700;
-      margin-bottom: 6px;
+      font-size: 13px;
+      line-height: 1.3;
       color: var(--text);
+      min-width: 0;
+      flex: 1;
+      overflow-wrap: anywhere;
     }
 
-    .arrived-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      font-size: 11px;
-      color: var(--muted);
-      margin-bottom: 6px;
+    .arrived-name-link {
+      color: inherit;
+      text-decoration: underline;
+      text-decoration-color: rgba(0, 113, 227, 0.35);
+      text-underline-offset: 2px;
+      cursor: pointer;
     }
 
-    .arrived-label {
-      font-weight: 600;
-      color: #555;
+    .arrived-name-link:hover {
+      color: #0071E3;
+      text-decoration-color: #0071E3;
+    }
+
+    .arrived-status-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+      line-height: 1.4;
+    }
+
+    .arrived-status-pill.pill-match {
+      background: #eff6ff;
+      color: #0071E3;
+      border: 1px solid #bfdbfe;
+    }
+
+    .arrived-status-pill.pill-sibling {
+      background: #f0fdf4;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+    }
+
+    .arrived-status-pill.pill-mismatch {
+      background: #fffbeb;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+
+    .arrived-meta-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 3px 10px;
+      font-size: 11.5px;
+      color: #52525b;
+      line-height: 1.35;
+    }
+
+    .arrived-meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      min-width: 0;
     }
 
     .arrived-note {
       font-size: 11px;
       background: rgba(0, 0, 0, 0.03);
-      padding: 4px 8px;
+      padding: 3px 7px;
       border-radius: 6px;
-      margin-top: 4px;
       font-style: italic;
       color: #666;
+      line-height: 1.35;
     }
 
     .arrived-card.claim-red .arrived-note {
@@ -495,50 +576,42 @@
       color: #be123c;
     }
 
-    .action-row {
-      display: flex;
-      justify-content: flex-end;
-      gap: 6px;
-      margin-top: 8px;
-    }
-
-    .quick-merge-btn {
+    html body .modal-overlay .modal-content button.quick-merge-btn {
       background: #0071E3;
       color: white;
       border: none;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 2px;
+      gap: 3px;
+      box-shadow: none;
     }
 
-    .telegram-link-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      background: #e0f2fe;
-      color: #0369a1;
-      border: 1px solid #bae6fd;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      text-decoration: none;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .telegram-link-btn:hover {
-      background: #bae6fd;
-      color: #0284c7;
-    }
-
-    .quick-merge-btn:hover {
+    html body .modal-overlay .modal-content button.quick-merge-btn:hover {
       background: #005bb5;
+    }
+
+    html body .modal-overlay .modal-content button.promote-action-btn {
+      background: #16a34a;
+      color: white;
+      border: none;
+      padding: 7px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      box-shadow: none;
+    }
+
+    html body .modal-overlay .modal-content button.promote-action-btn:hover {
+      background: #15803d;
     }
 
     .order-mvd-link {
@@ -1557,6 +1630,49 @@
       .notion-mvd-display #editOrderTrackingStatus {
         order: 3;
       }
+
+      .arrived-panel .panel-header {
+        padding: 8px 12px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .arrived-panel.mobile-collapsed .panel-header {
+        border-bottom: none;
+      }
+
+      .arrived-panel.mobile-collapsed .arrived-body {
+        display: none;
+      }
+
+      html body .reconcile-container .arrived-panel button.arrived-collapse-btn {
+        display: inline-flex;
+      }
+
+      html body .reconcile-container .arrived-panel:not(.mobile-collapsed) button.arrived-collapse-btn {
+        transform: rotate(180deg);
+      }
+
+      .arrived-panel .search-box {
+        padding: 6px 10px;
+      }
+
+      .arrived-list {
+        flex-direction: column;
+        overflow-x: hidden;
+        overflow-y: auto;
+        max-height: 245px;
+        scroll-snap-type: none;
+        gap: 6px;
+        padding: 8px 10px;
+      }
+
+      .arrived-card {
+        flex: 0 0 auto;
+        width: 100%;
+        padding: 8px 10px;
+      }
     }
 
     @media (max-width: 1024px) {
@@ -1800,18 +1916,25 @@
     </div>
 
     <!-- Right panel: Danh sách hàng về chưa đối chiếu -->
-    <div class="arrived-panel">
-      <div class="panel-header">
-        <h3>Hàng chưa xác nhập</h3>
-        <span
-          style="font-size:11px; background:var(--primary-light); color:var(--primary); font-weight:800; padding:2px 8px; border-radius:10px"
-          id="unmergedCount">0 máy</span>
+    <div class="arrived-panel mobile-collapsed" id="arrivedPanel">
+      <div class="panel-header" onclick="onArrivedHeaderClick()">
+        <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+          <h3>Hàng chưa xác nhập</h3>
+          <span
+            style="font-size:11px; background:var(--primary-light); color:var(--primary); font-weight:800; padding:2px 8px; border-radius:10px; white-space:nowrap;"
+            id="unmergedCount">0 máy</span>
+        </div>
+        <button type="button" class="arrived-collapse-btn" id="arrivedCollapseBtn"
+          onclick="event.stopPropagation(); toggleArrivedPanel()" aria-expanded="false"
+          title="Thu gọn / Mở rộng danh sách">▾</button>
       </div>
-      <div class="search-box">
-        <input type="text" id="arrivedSearch" placeholder="Tìm theo MVD, Serial, Tên..."
-          oninput="renderArrivedList()" />
+      <div class="arrived-body" id="arrivedPanelBody">
+        <div class="search-box">
+          <input type="text" id="arrivedSearch" placeholder="Tìm theo MVD, Serial, Tên..."
+            oninput="renderArrivedList()" />
+        </div>
+        <div class="arrived-list" id="arrivedList"></div>
       </div>
-      <div class="arrived-list" id="arrivedList"></div>
     </div>
   </div>
 
@@ -3037,6 +3160,22 @@
       }
     }
 
+    function toggleArrivedPanel(forceOpen) {
+      const panel = document.getElementById("arrivedPanel");
+      const btn = document.getElementById("arrivedCollapseBtn");
+      if (!panel) return;
+      const shouldCollapse = typeof forceOpen === "boolean"
+        ? !forceOpen
+        : !panel.classList.contains("mobile-collapsed");
+      panel.classList.toggle("mobile-collapsed", shouldCollapse);
+      if (btn) btn.setAttribute("aria-expanded", String(!shouldCollapse));
+    }
+
+    function onArrivedHeaderClick() {
+      if (!isPhoneScreen()) return;
+      toggleArrivedPanel();
+    }
+
     // Render Arrived Physical items (Right Panel)
     function renderArrivedList() {
       const listDiv = document.getElementById("arrivedList");
@@ -3090,13 +3229,13 @@
             if (isOtherMonth && matchedList.length === 1) {
               badgeText += " • tháng khác";
             }
-            autoMatchHtml = `<div class="suggested-label">${badgeText}</div>`;
+            autoMatchHtml = `<span class="arrived-status-pill pill-match">${badgeText}</span>`;
           } else {
             mergedSibling = ordersList.find(o => o.status !== "ORDERED" && isMvdMatch(o.mvd, item.mvd)) || null;
             if (mergedSibling) {
-              autoMatchHtml = `<div class="sibling-badge-label">📦 Cùng MVD đơn đã khớp</div>`;
+              autoMatchHtml = `<span class="arrived-status-pill pill-sibling">📦 Cùng MVD</span>`;
             } else if (categoryMismatch) {
-              autoMatchHtml = `<div class="mismatch-badge-label">⚠️ Khác loại đơn chờ</div>`;
+              autoMatchHtml = `<span class="arrived-status-pill pill-mismatch">⚠️ Khác loại</span>`;
             }
           }
         }
@@ -3150,35 +3289,33 @@
           });
         };
 
-        let telegramBtn = "";
-        if (item.tg_chat_id && item.tg_msg_id) {
-          const cleanChatId = String(item.tg_chat_id).replace("-100", "");
-          const tgUrl = `https://t.me/c/${cleanChatId}/${item.tg_msg_id}`;
-          telegramBtn = `<a href="${tgUrl}" target="_blank" class="telegram-link-btn" onclick="event.stopPropagation()">✈️ Telegram</a>`;
+        const tgUrl = (item.tg_chat_id && item.tg_msg_id)
+          ? `https://t.me/c/${String(item.tg_chat_id).replace("-100", "")}/${item.tg_msg_id}`
+          : "";
+        const nameHtml = tgUrl
+          ? `<a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="arrived-name-link" onclick="event.stopPropagation()" title="Mở tin nhắn Telegram">${esc(item.name)}</a>`
+          : esc(item.name);
+
+        const metaParts = [];
+        if (item.mvd) {
+          metaParts.push(`<span class="arrived-meta-item">🚚 ${renderMvdLink(item.mvd, item.tracking_carrier)}</span>`);
         }
+        if (item.battery && String(item.battery).trim() !== "-") {
+          metaParts.push(`<span class="arrived-meta-item">🔋 ${esc(item.battery)}</span>`);
+        }
+        if (item.serial_clean) {
+          metaParts.push(`<span class="arrived-meta-item">🔢 ${renderCopyableSerial(item.serial_clean)}</span>`);
+        }
+        const cleanNote = String(item.note || "").trim();
+        const showNote = cleanNote && cleanNote.toLowerCase() !== "no";
 
-        const quickMergeBtnHtml = isAutoMatched
-          ? (matchedList.length === 1
-            ? `<button class="quick-merge-btn" onclick="event.stopPropagation(); mergeItems(${matchedList[0].id}, ${item.id})">⚡ Khớp nhanh</button>`
-            : `<button class="quick-merge-btn" onclick="event.stopPropagation(); openArrivedItemModal(${item.id})">⚡ Chọn đơn (${matchedList.length})</button>`)
-          : (mergedSibling || categoryMismatch)
-            ? `<button class="promote-action-btn" onclick="event.stopPropagation(); openPromoteArrivedModal(${item.id}, '${esc(mergedSibling?.order_date || '')}')">➕ Thêm vào lịch</button>`
-            : "";
-
-        // Render card info
         card.innerHTML = `
-          ${autoMatchHtml}
-          <div class="arrived-name">${esc(item.name)}</div>
-          <div class="arrived-grid" style="grid-template-columns: 1fr 1fr; margin-bottom: 0;">
-            <div><span class="arrived-label">Mã vận đơn:</span><br>${renderMvdLink(item.mvd, item.tracking_carrier)}</div>
-            <div><span class="arrived-label">Pin (BT):</span><br>${esc(item.battery || '-')}</div>
+          <div class="arrived-card-top">
+            <div class="arrived-name">${nameHtml}</div>
+            ${autoMatchHtml}
           </div>
-          ${item.serial_clean ? `<div style="margin-top:6px; font-size:11.5px; display:flex; align-items:center; gap:5px;"><span class="arrived-label">SN:</span> ${renderCopyableSerial(item.serial_clean)}</div>` : ''}
-          ${item.note ? `<div class="arrived-note">Note: ${esc(item.note)}</div>` : ''}
-          <div class="action-row">
-            ${telegramBtn}
-            ${quickMergeBtnHtml}
-          </div>
+          ${metaParts.length ? `<div class="arrived-meta-row">${metaParts.join("")}</div>` : ""}
+          ${showNote ? `<div class="arrived-note">${esc(cleanNote)}</div>` : ""}
         `;
 
         listDiv.appendChild(card);
@@ -3529,7 +3666,15 @@
         }
       }
 
-      document.getElementById("arrivedViewName").textContent = item.name || "-";
+      const nameViewEl = document.getElementById("arrivedViewName");
+      const itemTgUrl = (item.tg_chat_id && item.tg_msg_id)
+        ? `https://t.me/c/${String(item.tg_chat_id).replace("-100", "")}/${item.tg_msg_id}`
+        : "";
+      if (itemTgUrl) {
+        nameViewEl.innerHTML = `<a href="${esc(itemTgUrl)}" target="_blank" rel="noopener noreferrer" class="arrived-name-link" title="Mở tin nhắn Telegram">${esc(item.name || "-")}</a>`;
+      } else {
+        nameViewEl.textContent = item.name || "-";
+      }
       document.getElementById("arrivedViewMvd").innerHTML = renderMvdLink(item.mvd, item.tracking_carrier);
       document.getElementById("arrivedViewSerial").innerHTML = renderCopyableSerial(item.serial_clean);
       document.getElementById("arrivedViewCondition").textContent = item.condition || "-";
