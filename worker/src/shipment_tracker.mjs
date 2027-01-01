@@ -97,6 +97,7 @@ export async function checkDeliveredShipments(
           FROM items
           WHERE is_order = 1
             AND is_deleted = 0
+            AND status = 'ORDERED'
             AND merged_from_id IS NULL
             AND mvd IS NOT NULL
             AND TRIM(mvd) != ''
@@ -152,7 +153,10 @@ export async function checkDeliveredShipments(
     const shouldAlert = shouldNotifyShippingStage(stage);
 
     if (!shouldAlert) {
-      if (status.statusText !== prevSaved || status.carrier !== String(group[0].tracking_carrier ?? "")) {
+      const needsSync = group.some(
+        (o) => String(o.tracking_status ?? "").trim() !== status.statusText || String(o.tracking_carrier ?? "") !== status.carrier,
+      );
+      if (needsSync) {
         for (const order of group) {
           updates.push({
             sql: `UPDATE items

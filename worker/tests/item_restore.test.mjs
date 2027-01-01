@@ -13,16 +13,14 @@ function makeTrashDb(initialItems = [], initialLogs = []) {
     executed.push({ sql, args });
 
     if (/SELECT items\.id, items\.package_id[\s\S]*FROM items/i.test(sql)) {
-      const mergedFromActive = new Set(
-        items
-          .filter((r) => Number(r.is_deleted || 0) === 0 && r.merged_from_id != null)
-          .map((r) => Number(r.merged_from_id)),
+      const mergedFromAny = new Set(
+        items.filter((r) => r.merged_from_id != null).map((r) => Number(r.merged_from_id)),
       );
       let rows = items.filter(
         (r) =>
           Number(r.is_deleted || 0) === 1 &&
           !String(r.package_id || "").startsWith("__park_pkg_") &&
-          !mergedFromActive.has(Number(r.id)),
+          !mergedFromAny.has(Number(r.id)),
       );
       if (args.length === 4) {
         const needle = String(args[0]).replace(/^%|%$/g, "").toLowerCase();
@@ -46,9 +44,9 @@ function makeTrashDb(initialItems = [], initialLogs = []) {
       return { rows: row ? [{ ...row }] : [] };
     }
 
-    if (/SELECT id, package_id FROM items WHERE merged_from_id = \? AND is_deleted = 0/i.test(sql)) {
-      const row = items.find((r) => Number(r.merged_from_id) === Number(args[0]) && Number(r.is_deleted || 0) === 0);
-      return { rows: row ? [{ id: row.id, package_id: row.package_id }] : [] };
+    if (/SELECT id, package_id, is_deleted FROM items WHERE merged_from_id = \?/i.test(sql)) {
+      const row = items.find((r) => Number(r.merged_from_id) === Number(args[0]));
+      return { rows: row ? [{ id: row.id, package_id: row.package_id, is_deleted: row.is_deleted }] : [] };
     }
 
     if (/SELECT id, package_id FROM items WHERE LOWER\(serial_clean\) = LOWER\(\?\) AND is_deleted = 0 AND id != \?/i.test(sql)) {

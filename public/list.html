@@ -156,8 +156,9 @@
     }
 
     function formatMoney(val) {
-      if (val === undefined || val === null || isNaN(val) || val === 0) return "0";
-      return new Intl.NumberFormat("vi-VN").format(val);
+      const n = Number(val);
+      if (!Number.isFinite(n) || n === 0) return "¥0";
+      return `${n < 0 ? "-" : ""}¥${new Intl.NumberFormat("vi-VN").format(Math.abs(n))}`;
     }
 
     const STATUS_ICON  = { SHIPPED:'🟢', RETURN:'⚫', RETURNED:'⚫', CREATED:'🟡', WAIT:'⏳', CHECKED:'✅', REQUEST_RETURN:'🟠', SOLD:'🔵' };

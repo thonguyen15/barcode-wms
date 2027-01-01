@@ -39,6 +39,7 @@ export function createPoller({
   const state = new Map();
   const requestTimes = [];
   const claimedItemIds = new Set();
+  const claimedPriceDropKeys = new Set();
   let cachedWatches = null;
   let lastWatchesAt = 0;
   let lastSnapshotAt = 0;
@@ -205,12 +206,20 @@ export function createPoller({
       for (const c of priceDropCandidates) {
         const hist = histMap.get(String(c.item.id));
         if (hist && hist.hasFiltered && !hist.hasSent) {
+          const pdKey = `${c.item.id}:${c.newPrice}`;
+          if (claimedPriceDropKeys.has(pdKey)) continue;
+          claimedPriceDropKeys.add(pdKey);
+          if (claimedPriceDropKeys.size > CLAIMED_MAX) claimedPriceDropKeys.delete(claimedPriceDropKeys.values().next().value);
           priceDropItems.push({
             ...c.item,
             priceDrop: { oldPrice: c.oldPrice, newPrice: c.newPrice, dropPercent: c.dropPercent },
           });
         } else if (typeof store.updateSeenPrice === "function") {
-          seenPriceUpdates.push(store.updateSeenPrice(c.item.id, c.newPrice));
+          seenPriceUpdates.push(
+            Promise.resolve(store.updateSeenPrice(c.item.id, c.newPrice)).catch((err) => {
+              log({ level: "warn", msg: "update_seen_price_error", watchId: watch.id, itemId: c.item.id, err: err.message });
+            }),
+          );
         }
       }
     }
@@ -265,8 +274,19 @@ export function createPoller({
         const tail = fresh.slice(MAX_ALERT_ITEMS);
         const recordSent = async (items, res) => {
           const sentAt = new Date().toISOString();
-          const storedMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
+          const defaultMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
+          const byId = new Map(Array.isArray(res.itemResults) ? res.itemResults.map((r) => [String(r.id), r]) : []);
+          let sentCount = 0;
           for (const item of items) {
+            const perItem = byId.get(String(item.id));
+            const itemMode = perItem
+              ? perItem.filtered
+                ? perItem.reason
+                  ? `filtered:${perItem.reason}`
+                  : "filtered"
+                : res.mode
+              : defaultMode;
+            if (!String(itemMode || "").startsWith("filtered")) sentCount += 1;
             await store.insertAlert({
               watchId: watch.id,
               itemId: item.id,
@@ -274,31 +294,40 @@ export function createPoller({
               price: item.price,
               createdUnix: Number(item.created),
               sentAt,
-              mode: storedMode,
+              mode: itemMode,
             });
           }
+          return sentCount;
         };
         const trySend = async (items) => {
           try {
             const res = await alert(watch, items);
             if (res && res.ok) {
+              const sentCount = await recordSent(items, res);
               if (res.mode !== "filtered") {
-                alertedTodayCount += items.length;
+                alertedTodayCount += sentCount;
               }
-              await recordSent(items, res);
               if (typeof store.updateSeenPrice === "function") {
                 for (const item of items) {
                   if (item.priceDrop) {
-                    await store.updateSeenPrice(item.id, item.priceDrop.newPrice);
+                    await Promise.resolve(store.updateSeenPrice(item.id, item.priceDrop.newPrice)).catch((err) => {
+                      log({ level: "warn", msg: "update_seen_price_error", watchId: watch.id, itemId: item.id, err: err.message });
+                    });
                   }
                 }
               }
             } else {
               failedIds.push(...items.filter((it) => !it.priceDrop).map((it) => it.id));
+              for (const it of items) {
+                if (it.priceDrop) claimedPriceDropKeys.delete(`${it.id}:${it.priceDrop.newPrice}`);
+              }
               log({ level: "warn", msg: "alert_failed", watchId: watch.id, count: items.length, mode: res?.mode, description: res?.description });
             }
           } catch (err) {
             failedIds.push(...items.filter((it) => !it.priceDrop).map((it) => it.id));
+            for (const it of items) {
+              if (it.priceDrop?.claimKey) claimedPriceDropKeys.delete(it.priceDrop.claimKey);
+            }
             log({ level: "warn", msg: "alert_failed", watchId: watch.id, count: items.length, err: err.message });
           }
         };

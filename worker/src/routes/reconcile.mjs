@@ -23,42 +23,22 @@ async function ensureReconcileTables(db) {
     db.batch([
       {
         sql: `CREATE TABLE IF NOT EXISTS purchase_orders (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          mercari_item_id TEXT UNIQUE NOT NULL,
-          title TEXT,
-          total_buy_price REAL NOT NULL DEFAULT 0,
-          mvd TEXT,
-          ship_fee REAL DEFAULT 0,
-          order_date TEXT,
-          item_count INTEGER NOT NULL DEFAULT 1,
-          status TEXT NOT NULL DEFAULT 'ORDERED',
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
+          id INTEGER PRIMARY KEY AUTOINCREMENT, mercari_item_id TEXT UNIQUE NOT NULL, title TEXT,
+          total_buy_price REAL NOT NULL DEFAULT 0, mvd TEXT, ship_fee REAL DEFAULT 0, order_date TEXT,
+          item_count INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'ORDERED',
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         )`,
         args: [],
       },
       {
         sql: `CREATE TABLE IF NOT EXISTS purchase_order_items (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          order_id INTEGER NOT NULL,
-          mercari_item_id TEXT NOT NULL,
-          mvd TEXT,
-          name TEXT NOT NULL,
-          category TEXT NOT NULL,
-          model_key TEXT,
-          buy_price REAL NOT NULL DEFAULT 0,
-          expected_sell_price REAL NOT NULL DEFAULT 0,
-          reconcile_status TEXT NOT NULL DEFAULT 'PENDING',
-          matched_wms_item_id INTEGER,
-          matched_package_id TEXT,
-          serial_clean TEXT,
-          match_note TEXT,
-          sold_price REAL DEFAULT 0,
-          sold_at TEXT,
-          profit REAL DEFAULT 0,
-          notion_synced_at TEXT,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
+          id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, mercari_item_id TEXT NOT NULL,
+          mvd TEXT, name TEXT NOT NULL, category TEXT NOT NULL, model_key TEXT,
+          buy_price REAL NOT NULL DEFAULT 0, expected_sell_price REAL NOT NULL DEFAULT 0,
+          reconcile_status TEXT NOT NULL DEFAULT 'PENDING', matched_wms_item_id INTEGER,
+          matched_package_id TEXT, serial_clean TEXT, match_note TEXT, sold_price REAL DEFAULT 0,
+          sold_at TEXT, profit REAL DEFAULT 0, notion_synced_at TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         )`,
         args: [],
       },
@@ -322,7 +302,7 @@ reconcileRoutes.post("/reconcile/match", async (c) => {
 
   if (!arrivedItems) {
     const { rows: rawWmsRows } = await db.execute(
-      "SELECT id, package_id, name, serial_clean, category, mvd FROM items WHERE mvd IS NOT NULL AND TRIM(mvd) != '' AND is_deleted = 0 AND COALESCE(is_order, 0) = 0 ORDER BY id ASC LIMIT 300",
+      "SELECT id, package_id, name, serial_clean, category, mvd FROM items WHERE mvd IS NOT NULL AND TRIM(mvd) != '' AND is_deleted = 0 AND COALESCE(is_order, 0) = 0 AND status IN ('CREATED', 'WAIT', 'CHECKED') ORDER BY id DESC LIMIT 300",
     );
     arrivedItems = rawWmsRows
       .filter((r) => isMvdMatch(r.mvd, mvd))
@@ -368,11 +348,14 @@ reconcileRoutes.post("/reconcile/match", async (c) => {
     });
   }
   if (stmts.length) {
-    const orderId = orderItems[0].order_id;
-    stmts.push({
-      sql: "UPDATE purchase_orders SET status = ?, updated_at = ? WHERE id = ?",
-      args: [unmatchedOrders.length ? "PARTIAL_ARRIVED" : "ARRIVED", now, orderId],
-    });
+    const unmatchedByOrder = new Set(unmatchedOrders.map((o) => Number(o.order_id)));
+    const touchedOrderIds = [...new Set(matches.map((m) => Number(m.orderItem.order_id)))];
+    for (const oid of touchedOrderIds) {
+      stmts.push({
+        sql: "UPDATE purchase_orders SET status = ?, updated_at = ? WHERE id = ?",
+        args: [unmatchedByOrder.has(oid) ? "PARTIAL_ARRIVED" : "ARRIVED", now, oid],
+      });
+    }
     await db.batch(stmts);
   }
 
@@ -427,13 +410,14 @@ reconcileRoutes.post("/reconcile/sold", async (c) => {
 
   const refName = String(poItem?.name || wmsItem?.name || "");
   const hasExplicitShip = body.ship_fee !== undefined && body.ship_fee !== null && String(body.ship_fee).trim() !== "";
-  const shipFee = hasExplicitShip
+  const rawShipFee = hasExplicitShip
     ? Number(body.ship_fee)
     : Number(wmsItem?.ship_fee) > 0
       ? Number(wmsItem.ship_fee)
       : await resolveShipFee(db, refName);
+  const shipFee = Number.isFinite(rawShipFee) && rawShipFee >= 0 ? rawShipFee : 0;
   const buyPrice = Number(poItem?.buy_price ?? wmsItem?.buy_price ?? 0);
-  const profit = Math.round(soldPrice * 0.9 - buyPrice - (Number.isFinite(shipFee) ? shipFee : 0));
+  const profit = Math.round(soldPrice * 0.9 - buyPrice - shipFee);
   const now = nowISO();
 
   const stmts = [];
@@ -445,7 +429,7 @@ reconcileRoutes.post("/reconcile/sold", async (c) => {
   }
   if (wmsItem) {
     const wmsBuy = Number(wmsItem.buy_price ?? buyPrice);
-    const wmsProfit = Math.round(soldPrice * 0.9 - wmsBuy - (Number.isFinite(shipFee) ? shipFee : 0));
+    const wmsProfit = Math.round(soldPrice * 0.9 - wmsBuy - shipFee);
     stmts.push({
       sql: "UPDATE items SET status = 'SOLD', sold_price = ?, ship_fee = ?, profit = ?, updated_at = ? WHERE id = ?",
       args: [soldPrice, shipFee, wmsProfit, now, wmsItem.id],

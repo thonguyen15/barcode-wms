@@ -30,13 +30,13 @@ externalRoutes.post("/external/create", async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
     const fields = {
-      name: (body.name ?? "").trim(),
-      serial_raw: (body.serial ?? "").trim(),
-      condition: (body.condition ?? "Unknown").trim(),
-      mvd: (body.mvd ?? "").trim(),
-      note: (body.note ?? "").trim(),
-      battery: (body.battery ?? "").trim(),
-      coverage: (body.coverage ?? "").trim(),
+      name: String(body.name ?? "").trim(),
+      serial_raw: String(body.serial ?? "").trim(),
+      condition: String(body.condition ?? "Unknown").trim(),
+      mvd: String(body.mvd ?? "").trim(),
+      note: String(body.note ?? "").trim(),
+      battery: String(body.battery ?? "").trim(),
+      coverage: String(body.coverage ?? "").trim(),
     };
     fields.serial_clean = (fields.serial_raw.match(/[A-Z0-9]{4,}/i)?.[0] ?? "").trim().toUpperCase();
 
@@ -116,7 +116,7 @@ externalRoutes.post("/external/create", async (c) => {
     const firstRow = [
       buildStatusCopySerialButton(initialStatus, fields.serial_clean),
       { text: "↩️", callback_data: `request_return_tg:${newItem.id}` },
-      buildGetListingButton({ ...fields, id: newItem.id }, titleRules),
+      buildGetListingButton({ ...fields, category, id: newItem.id }, titleRules),
     ];
     const replyMarkup = {
       inline_keyboard: [
@@ -409,7 +409,19 @@ externalRoutes.post("/external/update-order-shipment", async (c) => {
     if (prevMvds.length) {
       c.executionCtx.waitUntil(Promise.all(prevMvds.map((pm) => resyncWarehouseItemsByMvd(c.env, pm))));
     }
-    c.executionCtx.waitUntil(syncMatchedWarehouseItemsByMvd(c.env, updated_mvd, order.link || ""));
+    const openMatched = matchedOrders.filter((o) => String(o.status || "") === "ORDERED");
+    if (openMatched.length) {
+      c.executionCtx.waitUntil(
+        Promise.all(
+          openMatched.map((o) =>
+            syncMatchedWarehouseItemsByMvd(c.env, updated_mvd, o.link || "", {
+              orderCategory: o.category || "",
+              orderStatus: "ORDERED",
+            }),
+          ),
+        ),
+      );
+    }
     c.executionCtx.waitUntil(Promise.all(matchedOrders.map((o) => syncOrderToNotion(c.env, o.id))));
 
     return c.json({

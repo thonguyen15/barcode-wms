@@ -49,7 +49,8 @@ export const orderRoutes = new Hono()
     try {
       const rawQ = String(c.req.query("q") || "").trim();
       if (!rawQ) return c.json({ rows: [] });
-      const safeLimit = Math.max(1, Math.min(50, Number(c.req.query("limit") || 30)));
+      const parsedLimit = Number(c.req.query("limit"));
+      const safeLimit = Math.max(1, Math.min(50, Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.floor(parsedLimit) : 30));
       const db = getDb(c.env);
       await Promise.all([ensureOrderPromoteColumns(db), ensureTrackingColumns(db)]);
 
@@ -103,22 +104,22 @@ export const orderRoutes = new Hono()
   .post("/orders", requireAuth, requireAdmin, async (c) => {
     try {
       const body = await c.req.json().catch(() => ({}));
-      const name = (body.name ?? "").trim();
-      const buy_price = parseFloat(body.buy_price ?? 0);
-      const sold_price = parseFloat(body.sold_price ?? 0);
+      const name = String(body.name ?? "").trim();
+      const parsedBuy = parseFloat(body.buy_price ?? 0);
+      const buy_price = Number.isFinite(parsedBuy) ? parsedBuy : 0;
+      const parsedSold = parseFloat(body.sold_price ?? 0);
+      const sold_price = Number.isFinite(parsedSold) ? parsedSold : 0;
       const link = normalizeProductLink(body.link ?? "");
-      const note = (body.note ?? "no").trim();
-      const mvd = (body.mvd ?? "").trim();
+      const note = String(body.note ?? "no").trim();
+      const mvd = String(body.mvd ?? "").trim();
 
       if (!name) return c.json({ error: "Product name is required" }, 400);
 
       const order_date = parseAndNormalizeDate(body.order_date);
       const env = c.env;
       const db = getDb(env);
-      const ship_fee =
-        body.ship_fee !== undefined && parseFloat(body.ship_fee) !== 0
-          ? parseFloat(body.ship_fee)
-          : await resolveShipFee(db, name);
+      const parsedShip = parseFloat(body.ship_fee);
+      const ship_fee = Number.isFinite(parsedShip) && parsedShip !== 0 ? parsedShip : await resolveShipFee(db, name);
       const package_id = await nextPackageId(env);
       const token = genToken();
       const t = nowISO();
@@ -319,6 +320,15 @@ export const orderRoutes = new Hono()
       if (result.hasTelegram && result.physicalItemId) {
         c.executionCtx.waitUntil(syncTelegramButtons(c.env, result.physicalItemId));
       }
+      const unmergedMvd = String(order.original_order_mvd || order.mvd || "").trim();
+      if (unmergedMvd) {
+        c.executionCtx.waitUntil(
+          syncMatchedWarehouseItemsByMvd(c.env, unmergedMvd, normalizeProductLink(order.link || ""), {
+            orderCategory: order.original_order_category || order.category || "",
+            orderStatus: "ORDERED",
+          }),
+        );
+      }
       c.executionCtx.waitUntil(syncOrderToNotion(c.env, order.id));
 
       return c.json({ ok: true, unmerged_order_id: result.unmergedOrderId });
@@ -420,12 +430,25 @@ export const orderRoutes = new Hono()
     const id = c.req.param("id");
     try {
       const db = getDb(c.env);
-      const { rows: oldRows } = await db.execute({ sql: "SELECT mvd FROM items WHERE id = ?", args: [id] });
-      const oldMvd = String(oldRows[0]?.mvd || "").trim();
-      await db.execute({
-        sql: "UPDATE items SET is_deleted = 1, deleted_at = ?, deleted_by = ? WHERE id = ?",
-        args: [nowISO(), c.get("user"), id],
+      const { rows: oldRows } = await db.execute({
+        sql: "SELECT id, mvd, status FROM items WHERE id = ? AND is_order = 1 AND is_deleted = 0",
+        args: [id],
       });
+      const existing = oldRows[0];
+      if (!existing) return c.json({ error: "Order not found" }, 404);
+      const oldMvd = String(existing.mvd || "").trim();
+      const t = nowISO();
+      const actor = c.get("user") || "admin";
+      await db.batch([
+        {
+          sql: "UPDATE items SET is_deleted = 1, status = 'DELETED', deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND is_order = 1",
+          args: [t, actor, t, id],
+        },
+        {
+          sql: "INSERT INTO status_logs(item_id, from_status, to_status, actor, created_at) VALUES(?, ?, 'DELETED', ?, ?)",
+          args: [id, existing.status || "ORDERED", actor, t],
+        },
+      ]);
       if (oldMvd) {
         c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, oldMvd));
       }

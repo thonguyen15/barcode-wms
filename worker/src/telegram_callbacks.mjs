@@ -12,7 +12,7 @@ import {
   handleRequestReturnTg,
   handleReturnDone,
 } from "./telegram_requests.mjs";
-import { resyncWarehouseItemsByMvd, syncTelegramButtons } from "./tg_sync.mjs";
+import { resyncWarehouseItemsByMvd, syncMatchedWarehouseItemsByMvd, syncTelegramButtons } from "./tg_sync.mjs";
 
 export { syncTelegramButtons };
 
@@ -59,22 +59,26 @@ function isActionAllowed(env, action, userId) {
   return false;
 }
 
-/** Heal tg_chat_id/tg_msg_id in background when the clicked message differs. */
-function scheduleSelfHealReferences(env, cb, item, ctx) {
+/** Heal tg_chat_id/tg_msg_id when the clicked photo card differs, skipping text reminder messages. */
+async function healPhotoCardReferences(env, cb, item, ctx, { wait = false } = {}) {
   if (!item || !cb?.message?.chat?.id || !cb?.message?.message_id) return item;
+  if (!Array.isArray(cb.message.photo) || cb.message.photo.length === 0) return item;
   const currentChatId = String(cb.message.chat.id);
   const currentMsgId = String(cb.message.message_id);
+  if (item.post_task_msg_id && String(item.post_task_msg_id) === currentMsgId) return item;
   if (item.tg_chat_id === currentChatId && String(item.tg_msg_id || "") === currentMsgId) return item;
   console.log(
     `[SELF-HEALING] Updating TG references for item ${item.id}: chat_id ${item.tg_chat_id} -> ${currentChatId}, msg_id ${item.tg_msg_id} -> ${currentMsgId}`,
   );
-  runInBackground(
-    ctx,
-    getDb(env).execute({
-      sql: "UPDATE items SET tg_chat_id = ?, tg_msg_id = ? WHERE id = ?",
-      args: [currentChatId, currentMsgId, item.id],
-    }),
-  );
+  const updatePromise = getDb(env).execute({
+    sql: "UPDATE items SET tg_chat_id = ?, tg_msg_id = ? WHERE id = ?",
+    args: [currentChatId, currentMsgId, item.id],
+  });
+  if (wait) {
+    await updatePromise;
+  } else {
+    runInBackground(ctx, updatePromise);
+  }
   return { ...item, tg_chat_id: currentChatId, tg_msg_id: currentMsgId };
 }
 
@@ -119,6 +123,14 @@ async function handleMeru(env, cb, itemId, ctx) {
   runInBackground(ctx, syncOrderToNotion(env, result.notionItemId || result.targetItemId));
   if (result.merged && result.mergedMvd) {
     runInBackground(ctx, resyncWarehouseItemsByMvd(env, result.mergedMvd));
+  } else if (result.unmerged && result.unmergedMvd) {
+    runInBackground(
+      ctx,
+      syncMatchedWarehouseItemsByMvd(env, result.unmergedMvd, result.unmergedLink || "", {
+        orderCategory: result.unmergedCategory || "",
+        orderStatus: "ORDERED",
+      }),
+    );
   }
   await Promise.all([
     syncTelegramButtons(env, result.targetItemId),
@@ -198,6 +210,37 @@ export function ephemeralMessage(env, chatId, text, ctx, deleteAfterMs) {
   })();
   ctx.waitUntil(task);
 }
+async function handleTaskCallback(env, cb, action, taskId) {
+  const id = Number(taskId);
+  if (!Number.isFinite(id) || id <= 0) {
+    await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy nhắc việc", true);
+    return;
+  }
+  const db = getDb(env);
+  if (action === "task_done" || action === "task_cancel") {
+    const nextStatus = action === "task_done" ? "DONE" : "CANCELLED";
+    const label = action === "task_done" ? "✅ Đã hoàn tất nhắc việc!" : "❌ Đã huỷ nhắc việc!";
+    await db.execute({ sql: "UPDATE tasks SET status = ? WHERE id = ?", args: [nextStatus, id] });
+    await Promise.all([
+      cb.message?.chat?.id && cb.message?.message_id
+        ? tgApi(env, "editMessageText", {
+            chat_id: cb.message.chat.id,
+            message_id: cb.message.message_id,
+            text: `${escTg(cb.message.text || "")}\n\n<b>${label}</b>`,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: [] },
+          }).catch(() => {})
+        : Promise.resolve(),
+      answerCallbackQuery(env, cb.id, label),
+    ]);
+    return;
+  }
+  const mins = action === "task_snooze60" ? 60 : 15;
+  const nextDue = new Date(Date.now() + mins * 60000).toISOString();
+  await db.execute({ sql: "UPDATE tasks SET status = 'PENDING', due_at = ? WHERE id = ?", args: [nextDue, id] });
+  await answerCallbackQuery(env, cb.id, `⏰ Đã hoãn thêm ${mins} phút!`);
+}
+
 /** Dispatch one Telegram callback_query to its action handler. */
 export async function handleCallbackQuery(env, cb, ctx = null) {
   const [action, rawItemId] = String(cb.data || "").split(":");
@@ -213,7 +256,7 @@ export async function handleCallbackQuery(env, cb, ctx = null) {
     if (ITEM_CALLBACK_ACTIONS.has(action) && rawItemId && !isNaN(Number(rawItemId))) {
       const resolved = await resolveActiveItem(env, rawItemId);
       itemId = resolved.itemId;
-      prefetchedItem = scheduleSelfHealReferences(env, cb, resolved.item, ctx);
+      prefetchedItem = await healPhotoCardReferences(env, cb, resolved.item, ctx, { wait: action === "meru" });
     }
 
     if (action === "copy_item") return await handleCopyItem(env, cb, prefetchedItem);
@@ -226,6 +269,9 @@ export async function handleCallbackQuery(env, cb, ctx = null) {
     if (action === "return_done") return await handleReturnDone(env, cb, itemId, ctx);
     if (action === "approve_delete") return await handleApproveDelete(env, cb, itemId, ctx);
     if (action === "reject_delete") return await handleRejectDelete(env, cb, itemId, ctx);
+    if (action === "task_done" || action === "task_cancel" || action === "task_snooze15" || action === "task_snooze60") {
+      return await handleTaskCallback(env, cb, action, rawItemId);
+    }
 
     await answerCallbackQuery(env, cb.id);
   } catch (err) {

@@ -19,6 +19,7 @@ import {
   resyncWarehouseItemMvdMatch,
   resyncWarehouseItemsByMvd,
   sendTelegramButtonsMessage,
+  syncMatchedWarehouseItemsByMvd,
   syncTelegramButtons,
 } from "../tg_sync.mjs";
 
@@ -301,6 +302,17 @@ itemRoutes.post("/items/:id", requireAuth, async (c) => {
     if ((it[k] ?? "") !== updates[k]) changes[k] = { from: it[k] ?? "", to: updates[k] };
   }
 
+  const nextSerialClean = (updates.serial_clean ?? it.serial_clean ?? "").trim();
+  if (nextSerialClean && nextSerialClean.toLowerCase() !== String(it.serial_clean || "").toLowerCase()) {
+    const { rows: dupRows } = await getDb(c.env).execute({
+      sql: "SELECT id, package_id FROM items WHERE LOWER(serial_clean) = LOWER(?) AND is_deleted = 0 AND id != ? LIMIT 1",
+      args: [nextSerialClean, id],
+    });
+    if (dupRows[0]) {
+      return c.json({ error: `Serial ${nextSerialClean} đã tồn tại ở sản phẩm khác (${dupRows[0].package_id}).` }, 409);
+    }
+  }
+
   const updatedAt = nowISO();
   await getDb(c.env).execute({
     sql: `UPDATE items SET name=?, serial_raw=?, serial_clean=?, condition=?, mvd=?, note=?, battery=?, coverage=?, updated_at=? WHERE id=?`,
@@ -434,6 +446,13 @@ itemRoutes.post("/items/:id/meru-logged", requireAuth, async (c) => {
   c.executionCtx.waitUntil(syncOrderToNotion(c.env, result.notionItemId || result.targetItemId));
   if (result.merged && result.mergedMvd) {
     c.executionCtx.waitUntil(resyncWarehouseItemsByMvd(c.env, result.mergedMvd));
+  } else if (result.unmerged && result.unmergedMvd) {
+    c.executionCtx.waitUntil(
+      syncMatchedWarehouseItemsByMvd(c.env, result.unmergedMvd, result.unmergedLink || "", {
+        orderCategory: result.unmergedCategory || "",
+        orderStatus: "ORDERED",
+      }),
+    );
   }
   return c.json({
     ok: true,

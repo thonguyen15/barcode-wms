@@ -241,10 +241,15 @@ export function createAlertDispatcher({
         }),
       ),
     );
+    const itemResults = results.map((r, idx) => ({
+      id: items[idx]?.id,
+      filtered: Boolean(r?.filtered),
+      reason: r?.reason || "",
+    }));
     const enrichedItems = results.filter((r) => r && !r.filtered).map((r) => r.item);
     if (!enrichedItems.length) {
       const reason = results.find((r) => r && r.filtered && r.reason)?.reason || "";
-      return { ok: true, mode: "filtered", reason };
+      return { ok: true, mode: "filtered", reason, itemResults };
     }
 
     let payload;
@@ -268,6 +273,7 @@ export function createAlertDispatcher({
     const recipients = alertRecipients();
     if (!recipients.length) return { ok: false, mode: "failed", description: "no recipients" };
     const telegram = getTelegram();
+    if (!telegram) return { ok: false, mode: "failed", description: "telegram_bot_token is not set" };
     const primaryId = String(settings.get("alert_chat_id"));
     let primaryRes = { ok: false, mode: "failed", description: "no recipients" };
     let firstOk = null;
@@ -318,11 +324,14 @@ export function createAlertDispatcher({
         .catch((err) => log({ level: "warn", msg: "groq_bg_failed", err: err.message }));
     }
 
-    return firstOk || primaryRes;
+    const finalRes = firstOk || primaryRes;
+    return { ...finalRes, itemResults };
   }
 
   async function alertError(watch, err) {
-    const res = await sendAlertMessage(getTelegram(), {
+    const telegram = getTelegram();
+    if (!telegram) return;
+    const res = await sendAlertMessage(telegram, {
       chatId: settings.get("alert_chat_id"),
       text: `⚠️ Watch "${watch.name}" lỗi: ${String(err.message).slice(0, 200)}`,
       plain: true,
@@ -334,6 +343,7 @@ export function createAlertDispatcher({
 
   async function sendToRecipients(text) {
     const telegram = getTelegram();
+    if (!telegram) return { ok: false, mode: "failed", description: "telegram_bot_token is not set" };
     const recipients = alertRecipients();
     if (!telegram || !recipients.length) return { ok: false };
     const results = await Promise.all(

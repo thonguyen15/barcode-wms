@@ -226,8 +226,9 @@
         : esc(code);
     }
     function formatMoney(val) {
-      if (val === undefined || val === null || isNaN(val) || val === 0) return "0";
-      return new Intl.NumberFormat("vi-VN").format(val);
+      const n = Number(val);
+      if (!Number.isFinite(n) || n === 0) return "¥0";
+      return `${n < 0 ? "-" : ""}¥${new Intl.NumberFormat("vi-VN").format(Math.abs(n))}`;
     }
     function fmtTime(s) { if (!s) return "-"; try { return new Date(s).toLocaleString(); } catch (e) { return s; } }
     function showToast(msg, isError = false) {

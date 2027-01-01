@@ -303,7 +303,9 @@ async function pollTelegramLoop(gen) {
               }
             })
             .catch(async (err) => {
-              await telegram.sendMessage({ chat_id: chatId, text: `❌ Check profile lỗi: ${err.message}` });
+              await telegram.sendMessage({ chat_id: chatId, text: `❌ Check profile lỗi: ${err.message}` }).catch((e) => {
+                log({ level: "warn", msg: "checkprofile_error_notify_failed", err: e.message });
+              });
             });
           continue;
         }

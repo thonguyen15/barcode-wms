@@ -179,10 +179,16 @@ export async function handleReturnDone(env, cb, reqId, ctx = null) {
   const db = getDb(env);
   const { rows: reqRows } = await db.execute({ sql: "SELECT * FROM delete_requests WHERE id = ?", args: [reqId] });
   const request = reqRows[0];
-  if (!request) return;
+  if (!request || request.status !== "PENDING") {
+    await answerCallbackQuery(env, cb.id, "⚠️ Yêu cầu này đã được xử lý rồi.", true);
+    return;
+  }
   const { rows: itemRows } = await db.execute({ sql: "SELECT * FROM items WHERE id = ?", args: [request.item_id] });
   const item = itemRows[0];
-  if (!item) return;
+  if (!item) {
+    await answerCallbackQuery(env, cb.id, "❌ Không tìm thấy sản phẩm", true);
+    return;
+  }
 
   const t = nowISO();
   const actor = getTgActorName(cb.from);
@@ -196,7 +202,8 @@ export async function handleReturnDone(env, cb, reqId, ctx = null) {
   ]);
 
   runInBackground(ctx, syncOrderToNotion(env, item.id));
-  const newText = cb.message.text.replace("YÊU CẦU RETURN & XÓA", "✅ ĐÃ HOÀN TẤT RETURN") + `\n\n✅ Đã xử lý bởi: <b>${escTg(cb.from.first_name)}</b>`;
+  const safeBase = escTg(String(cb.message.text || "").replace("YÊU CẦU RETURN & XÓA", "✅ ĐÃ HOÀN TẤT RETURN"));
+  const newText = `${safeBase}\n\n✅ Đã xử lý bởi: <b>${escTg(cb.from.first_name)}</b>`;
   const updatedItem = { ...item, status: "RETURN", updated_at: t };
   await Promise.all([
     request.task_chat_id && request.task_msg_id

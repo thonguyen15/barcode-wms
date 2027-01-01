@@ -72,17 +72,20 @@ export function parsePayload(text) {
   } catch {
     throw new Error("Không parse được JSON. Hãy dán đúng format JSON.");
   }
-  const serialRaw = obj.serial ?? "";
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw new Error("JSON phải là một object hợp lệ.");
+  }
+  const serialRaw = String(obj.serial ?? "").trim();
   const serialClean = (serialRaw.match(/[A-Z0-9]{6,}/i)?.[0] ?? "").trim().toUpperCase();
   return {
-    name: (obj.name ?? "").trim(),
-    serial_raw: String(serialRaw).trim(),
+    name: String(obj.name ?? "").trim(),
+    serial_raw: serialRaw,
     serial_clean: serialClean,
-    condition: (obj.condition ?? "").trim(),
-    mvd: (obj.mvd ?? "").trim(),
-    note: (obj.note ?? "").trim(),
-    battery: (obj.battery ?? "").trim(),
-    coverage: (obj.coverage ?? "").trim(),
+    condition: String(obj.condition ?? "").trim(),
+    mvd: String(obj.mvd ?? "").trim(),
+    note: String(obj.note ?? "").trim(),
+    battery: String(obj.battery ?? "").trim(),
+    coverage: String(obj.coverage ?? "").trim(),
   };
 }
 

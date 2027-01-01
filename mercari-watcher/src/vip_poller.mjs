@@ -116,8 +116,17 @@ export function createVipPoller({
         const res = await alert(vipWatch, batch);
         if (res && res.ok) {
           const sentAt = new Date(now()).toISOString();
-          const storedMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
+          const defaultMode = res.mode === "filtered" && res.reason ? `filtered:${res.reason}` : res.mode;
+          const byId = new Map(Array.isArray(res.itemResults) ? res.itemResults.map((r) => [String(r.id), r]) : []);
           for (const item of batch) {
+            const perItem = byId.get(String(item.id));
+            const itemMode = perItem
+              ? perItem.filtered
+                ? perItem.reason
+                  ? `filtered:${perItem.reason}`
+                  : "filtered"
+                : res.mode
+              : defaultMode;
             await store.insertAlert({
               watchId: 0,
               itemId: item.id,
@@ -125,7 +134,7 @@ export function createVipPoller({
               price: item.price,
               createdUnix: Number(item.created),
               sentAt,
-              mode: storedMode,
+              mode: itemMode,
             });
           }
         } else {

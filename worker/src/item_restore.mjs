@@ -20,7 +20,7 @@ export async function listTrashItems(db, { q = "", limit = 200 } = {}) {
   const where = [
     "items.is_deleted = 1",
     "COALESCE(items.package_id, '') NOT LIKE '__park_pkg_%'",
-    "NOT EXISTS (SELECT 1 FROM items active WHERE active.merged_from_id = items.id AND active.is_deleted = 0)",
+    "NOT EXISTS (SELECT 1 FROM items owner WHERE owner.merged_from_id = items.id)",
   ];
   const args = [];
   if (search) {
@@ -83,14 +83,17 @@ export async function restoreDeletedItem(db, itemId, actor) {
     return { ok: false, httpStatus: 400, error: "Item này đã được sát nhập vào đơn khác — không thể khôi phục trực tiếp" };
   }
   const { rows: mergedOwners } = await db.execute({
-    sql: "SELECT id, package_id FROM items WHERE merged_from_id = ? AND is_deleted = 0 LIMIT 1",
+    sql: "SELECT id, package_id, is_deleted FROM items WHERE merged_from_id = ? LIMIT 1",
     args: [item.id],
   });
   if (mergedOwners[0]) {
+    const ownerDeleted = Number(mergedOwners[0].is_deleted || 0) === 1;
     return {
       ok: false,
       httpStatus: 400,
-      error: `Item này đang được sát nhập vào đơn #${mergedOwners[0].id} — hãy dùng 'Hủy sát nhập' trên trang Đối chiếu`,
+      error: ownerDeleted
+        ? `Item này thuộc đơn đã sát nhập #${mergedOwners[0].id} — hãy khôi phục đơn #${mergedOwners[0].id} thay vì khôi phục trực tiếp`
+        : `Item này đang được sát nhập vào đơn #${mergedOwners[0].id} — hãy dùng 'Hủy sát nhập' trên trang Đối chiếu`,
     };
   }
   if (item.serial_clean) {

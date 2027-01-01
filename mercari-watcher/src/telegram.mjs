@@ -121,6 +121,7 @@ export function clipHtmlCaption(html, maxLen = 1024) {
 }
 
 export async function sendAlertMessage(telegram, { text, keyboard, photoUrl, photoBuffer, plain = false, chatId }) {
+  if (!telegram) return { ok: false, mode: "failed", description: "telegram client is not configured" };
   if (!chatId) return { ok: false, mode: "failed", description: "alert_chat_id is not set" };
   const parseMode = plain ? undefined : "HTML";
   const safeCaption = plain ? String(text || "").slice(0, 1024) : clipHtmlCaption(text, 1024);

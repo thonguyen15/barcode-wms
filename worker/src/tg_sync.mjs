@@ -34,7 +34,8 @@ export function buildStatusCopySerialButton(status, serial) {
 /** Format Telegram item caption with tap-to-copy JSON (no blue MVD phone link) and optional detail link. */
 export function formatItemTelegramCaption(captionData, detailUrl = "", linkLabel = "Xem chi tiết trên Web") {
   const serial = String(captionData?.serial || "").trim();
-  const suffix = detailUrl ? `\n\n🔗 <a href="${escapeTelegramHtml(detailUrl)}">${escapeTelegramHtml(linkLabel)}</a>` : "";
+  const safeUrl = detailUrl ? escapeTelegramHtml(detailUrl).replace(/"/g, "&quot;") : "";
+  const suffix = safeUrl ? `\n\n🔗 <a href="${safeUrl}">${escapeTelegramHtml(linkLabel)}</a>` : "";
 
   const data = {
     mvd: String(captionData?.mvd || ""),

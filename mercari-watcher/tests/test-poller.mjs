@@ -447,7 +447,7 @@ test("due watches poll concurrently and alert starts before slow insertSeenMany 
       events.push("alert_start");
       return { ok: true, mode: "photo" };
     },
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => baseTs,
   });
 
@@ -478,7 +478,7 @@ test("concurrent overlapping watches dedupe alerts and waitAlerts false never bl
       alerted.push(...items.map((it) => it.id));
       return { ok: true, mode: "photo" };
     },
-    alertError: async () => {},
+    alertError: async () => { },
     now: () => ts,
   });
 

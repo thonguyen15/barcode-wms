@@ -13,12 +13,23 @@ export function parseTaskInput(raw) {
   const VN_OFFSET = 7 * 3600000;
   const nowVN = () => Date.now() + VN_OFFSET;
 
-  const relMatch = raw.match(/(\d+h)?(\d+p)?\s*$/i);
-  const clockMatch = raw.match(/(?:lúc\s*)?(\d{1,2})[h:](\d{2})/i);
+  const relCombo = raw.match(/(\d+)h\s*(\d+)p\s*$/i);
   const hOnly = raw.match(/(\d+)h\s*$/i);
   const mOnly = raw.match(/(\d+)p\s*$/i);
+  const clockMatch = raw.match(/(?:lúc\s*)?(\d{1,2})[h:](\d{2})\s*$/i);
 
-  if (clockMatch) {
+  if (relCombo) {
+    const h = parseInt(relCombo[1], 10);
+    const m = parseInt(relCombo[2], 10);
+    dueMs = Date.now() + (h * 3600 + m * 60) * 1000;
+    title = raw.replace(relCombo[0], "").trim();
+  } else if (hOnly) {
+    dueMs = Date.now() + parseInt(hOnly[1], 10) * 3600000;
+    title = raw.replace(hOnly[0], "").trim();
+  } else if (mOnly) {
+    dueMs = Date.now() + parseInt(mOnly[1], 10) * 60000;
+    title = raw.replace(mOnly[0], "").trim();
+  } else if (clockMatch) {
     const hh = parseInt(clockMatch[1], 10);
     const mm = parseInt(clockMatch[2], 10);
     const todayVN = new Date(nowVN());
@@ -26,17 +37,6 @@ export function parseTaskInput(raw) {
     if (due.getTime() <= Date.now()) due = new Date(due.getTime() + 86400000);
     dueMs = due.getTime();
     title = raw.replace(clockMatch[0], "").replace(/\s*(lúc)?\s*$/, "").trim();
-  } else if (hOnly && mOnly && relMatch[1] && relMatch[2]) {
-    const h = parseInt(relMatch[1], 10);
-    const m = parseInt(relMatch[2], 10);
-    dueMs = Date.now() + (h * 3600 + m * 60) * 1000;
-    title = raw.replace(relMatch[0].trim(), "").trim();
-  } else if (hOnly) {
-    dueMs = Date.now() + parseInt(hOnly[1], 10) * 3600000;
-    title = raw.replace(hOnly[0].trim(), "").trim();
-  } else if (mOnly) {
-    dueMs = Date.now() + parseInt(mOnly[1], 10) * 60000;
-    title = raw.replace(mOnly[0].trim(), "").trim();
   }
   return { dueMs, title };
 }
@@ -94,13 +94,13 @@ async function resolveReplyTarget(env, msg, chatId) {
 function extractUpdates(obj, item) {
   const rawSerial = obj.serial !== undefined ? obj.serial : obj.serial_raw !== undefined ? obj.serial_raw : item.serial_raw;
   return {
-    name: (obj.name !== undefined ? obj.name : item.name) || "",
-    serial_raw: (rawSerial !== undefined ? rawSerial : item.serial_raw) || "",
-    condition: (obj.condition !== undefined ? obj.condition : item.condition) || "",
-    mvd: (obj.mvd !== undefined ? obj.mvd : item.mvd) || "",
-    note: (obj.note !== undefined ? obj.note : item.note) || "",
-    battery: (obj.battery !== undefined ? obj.battery : item.battery) || "",
-    coverage: (obj.coverage !== undefined ? obj.coverage : item.coverage) || "",
+    name: String((obj.name !== undefined ? obj.name : item.name) ?? ""),
+    serial_raw: String((rawSerial !== undefined ? rawSerial : item.serial_raw) ?? ""),
+    condition: String((obj.condition !== undefined ? obj.condition : item.condition) ?? ""),
+    mvd: String((obj.mvd !== undefined ? obj.mvd : item.mvd) ?? ""),
+    note: String((obj.note !== undefined ? obj.note : item.note) ?? ""),
+    battery: String((obj.battery !== undefined ? obj.battery : item.battery) ?? ""),
+    coverage: String((obj.coverage !== undefined ? obj.coverage : item.coverage) ?? ""),
   };
 }
 
@@ -171,33 +171,44 @@ async function applyItemEdit(env, ctx, item, obj, chatId, msg, helperMsgId) {
     ephemeralMessage(env, chatId, `✅ Đã cập nhật sản phẩm <code>${item.package_id}</code>!`, ctx, 3000);
   } catch (err) {
     console.error("Edit reply processing failed:", err);
-    ephemeralMessage(env, chatId, `❌ Lỗi: ${err.message}`, ctx, 5000);
+    ephemeralMessage(env, chatId, `❌ Lỗi: ${escTg(err.message)}`, ctx, 5000);
   }
 }
 
+function formatVietnamHHMM(ms) {
+  const d = new Date(ms + 7 * 3600000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} (VN)`;
+}
+
 async function createTask(env, msg, raw) {
+  const chatId = String(msg.chat.id);
   const { dueMs, title } = parseTaskInput(raw);
   if (!dueMs || !title) {
     await sendTelegramMessage(
       env,
       `⚠️ Không hiểu thời gian. Ví dụ:\n<code>nhắc: Kiểm hàng 30p</code>\n<code>nhắc: Gọi khách 1h30p</code>\n<code>nhắc: Meeting 14:30</code>`,
+      chatId,
     );
     return;
   }
   const due_at = new Date(dueMs).toISOString();
   const created_at = nowISO();
   const from = msg.from?.username ? `@${msg.from.username}` : msg.from?.first_name || "TG";
-  const chatId = String(msg.chat.id);
 
   const result = await getDb(env).execute({
     sql: "INSERT INTO tasks (title, due_at, chat_id, created_by, status, created_at) VALUES (?,?,?,?,?,?)",
     args: [title, due_at, chatId, from, "PENDING", created_at],
   });
   const taskId = Number(result.lastInsertRowid);
-  const dueStr = formatTokyoHHMM(dueMs);
+  const dueStr = formatVietnamHHMM(dueMs);
 
-  await sendTelegramMessage(env, `⏰ <b>Đã đặt nhắc:</b> ${escTg(title)}\n🕐 Nhắc lúc: <b>${dueStr}</b>`, {
-    inline_keyboard: [[{ text: "❌ Huỷ nhắc", callback_data: `task_cancel:${taskId}` }]],
+  await tgApi(env, "sendMessage", {
+    chat_id: chatId,
+    text: `⏰ <b>Đã đặt nhắc:</b> ${escTg(title)}\n🕐 Nhắc lúc: <b>${dueStr}</b>`,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [[{ text: "❌ Huỷ nhắc", callback_data: `task_cancel:${taskId}` }]],
+    },
   });
 }
 
@@ -207,16 +218,16 @@ export async function handleTextMessage(env, ctx, msg) {
   const text = msg.text.trim();
   const chatId = String(msg.chat.id);
 
-  if (msg.reply_to_message) {
-    const { item, helperMsgId } = await resolveReplyTarget(env, msg, chatId);
-    if (item) {
-      let obj = null;
-      try {
-        obj = JSON.parse(text);
-      } catch {
-        obj = null;
-      }
-      if (obj) {
+  if (msg.reply_to_message && text.startsWith("{")) {
+    let obj = null;
+    try {
+      obj = JSON.parse(text);
+    } catch {
+      obj = null;
+    }
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      const { item, helperMsgId } = await resolveReplyTarget(env, msg, chatId);
+      if (item) {
         await applyItemEdit(env, ctx, item, obj, chatId, msg, helperMsgId);
         return;
       }

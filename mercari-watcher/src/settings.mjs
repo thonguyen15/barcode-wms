@@ -131,7 +131,8 @@ export function createSettings({ store, env = process.env, log = () => { }, refr
 
   async function refresh() {
     const all = await store.getAllSettings();
-    for (const key of SETTINGS_KEYS) {
+    const keys = new Set([...SETTINGS_KEYS, ...Object.keys(all), ...Object.keys(cache)]);
+    for (const key of keys) {
       const next = key in all ? all[key] : null;
       const prev = key in cache && cache[key] !== null ? cache[key] : null;
       if (next !== prev) {

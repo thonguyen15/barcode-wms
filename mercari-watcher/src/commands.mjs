@@ -117,14 +117,16 @@ export function extractSellerIdsFromText(text) {
 
 /** Build inline keyboard with Block Seller and Report Item buttons. */
 export function blockSellerKeyboard(item) {
-  const sellerId = String(item?.sellerId || item?.shopId || "").trim().slice(0, 24);
-  const itemId = String(item?.id || "").trim().slice(0, 22);
+  const sellerId = String(item?.sellerId || item?.shopId || "").trim().slice(0, 40);
+  const maxItemLen = Math.max(0, 64 - 14 - sellerId.length);
+  const itemId = String(item?.id || "").trim().slice(0, Math.min(22, maxItemLen));
   const row = [];
   if (sellerId) {
-    row.push({ text: "🚫 Block người bán", callback_data: `block_seller:${sellerId}:${itemId}` });
+    row.push({ text: "🚫 Block người bán", callback_data: itemId ? `block_seller:${sellerId}:${itemId}` : `block_seller:${sellerId}` });
   }
-  if (itemId) {
-    row.push({ text: "🚩 Report SP", callback_data: `report_item:${itemId}` });
+  const fullItemId = String(item?.id || "").trim().slice(0, 40);
+  if (fullItemId) {
+    row.push({ text: "🚩 Report SP", callback_data: `report_item:${fullItemId}` });
   }
   return row.length ? [row] : undefined;
 }

@@ -1,4 +1,4 @@
-import { getDb } from "./db.mjs";
+import { ensureOnce, getDb } from "./db.mjs";
 import { buildNotionProperties, extractNotionId, findNotionProperty, parseMonthKey } from "./notion_mapper.mjs";
 import { extractProductCode, normalizeProductLink } from "./order_utils.mjs";
 
@@ -10,11 +10,13 @@ const SCHEMA_CACHE_TTL_MS = 5 * 60 * 1000;
 const schemaCache = new Map();
 const monthCache = new Map();
 
-/** Ensure notion_page_id column exists on the items table. */
+/** Ensure notion_page_id column exists on the items table once per isolate. */
 export async function ensureNotionColumns(db) {
-  try {
-    await db.execute("ALTER TABLE items ADD COLUMN notion_page_id TEXT");
-  } catch {}
+  await ensureOnce(db, "notion_page_id_col", async () => {
+    try {
+      await db.execute("ALTER TABLE items ADD COLUMN notion_page_id TEXT");
+    } catch {}
+  });
 }
 
 /** Load Notion sync configuration from kv_store with env fallback. */

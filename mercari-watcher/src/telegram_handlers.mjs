@@ -21,6 +21,8 @@ export function createTelegramHandlers({
   suggestExcludeKeywords = defaultSuggestExcludeKeywords,
   log = () => {},
 }) {
+  let reportWriteQueue = Promise.resolve();
+
   async function handleVipGroupMessage(msg) {
     const vipGroupId = String(settings.get("vip_group_chat_id") || "").trim();
     if (!vipGroupId || String(msg.chat?.id) !== vipGroupId) return false;
@@ -117,8 +119,23 @@ export function createTelegramHandlers({
           reportedAt: nowIso,
         }));
         if (addedEntries.length) {
-          const nextPending = [...addedEntries, ...pending].slice(0, 100);
-          await store.setSetting("reported_keyword_suggestions", JSON.stringify(nextPending), String(cbUserId));
+          reportWriteQueue = reportWriteQueue
+            .catch(() => {})
+            .then(async () => {
+              const latestSettings = await store.getAllSettings().catch(() => ({}));
+              let latestPending = [];
+              try {
+                const parsed = JSON.parse(latestSettings.reported_keyword_suggestions || "[]");
+                if (Array.isArray(parsed)) latestPending = parsed;
+              } catch {}
+              const seenKw = new Set(latestPending.map((p) => String(p?.keyword || "").toLowerCase()));
+              const uniqueAdded = addedEntries.filter((e) => !seenKw.has(String(e.keyword || "").toLowerCase()));
+              if (uniqueAdded.length) {
+                const nextPending = [...uniqueAdded, ...latestPending].slice(0, 100);
+                await store.setSetting("reported_keyword_suggestions", JSON.stringify(nextPending), String(cbUserId));
+              }
+            });
+          await reportWriteQueue;
         }
         if (cbChatId) {
           const kwText = addedEntries.length
@@ -232,7 +249,9 @@ export function createTelegramHandlers({
     if (text.startsWith("/vip ")) {
       const sellerId = text.slice("/vip ".length).trim();
       if (!sellerId) return false;
-      await store.addVipSeller({ sellerId, addedBy: userId });
+      const tasks = [store.addVipSeller({ sellerId, addedBy: userId })];
+      if (blockedSellers.has(sellerId)) tasks.push(store.unblockSeller(sellerId));
+      await Promise.all(tasks);
       vipSellers.add(sellerId);
       blockedSellers.delete(sellerId);
       await send(`⭐ Đã thêm Seller ruột ${sellerId} (quét gộp 15s/lần).`);

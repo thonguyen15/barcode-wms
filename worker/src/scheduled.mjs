@@ -21,7 +21,7 @@ export async function scheduled(event, env, ctx) {
 }
 
 async function fireDueReminders(env, hasBudget) {
-  const now = nowISO();
+  const now = new Date().toISOString();
   const { rows } = await getDb(env).execute({
     sql: "SELECT * FROM tasks WHERE status = 'PENDING' AND due_at <= ? ORDER BY due_at ASC LIMIT ?",
     args: [now, REMINDER_LIMIT],
